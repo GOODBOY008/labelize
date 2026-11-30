@@ -141,23 +141,31 @@ informational.
 | epl2_showcase | epl | 0.01 | 1.5 | Renderer baseline reference (Labelary has no EPL); ECC auto table per EPL2 manual |
 | tspl_bitmap_hex | tspl | 0.00 | 0.0 | Analytical 32x8 stripe grid; full-length #108 repro; see TSPL_BASELINES.md |
 | tspl_bitmap_manual | tspl | 0.00 | 0.0 | Analytical transcription of TSC manual cell grid; 16x16; see TSPL_BASELINES.md |
-| tspl_graphics | tspl | 0.00 | 1.5 | Renderer baseline reference (no public TSPL reference renderer); SIZE-driven canvas 608x400 |
-| tspl_shipping | tspl | 0.00 | 1.5 | Renderer baseline reference; SIZE-driven canvas 812x480 |
-| tspl_text_styles | tspl | 0.00 | 1.5 | Renderer baseline reference; SIZE-driven canvas 813x407 |
+| tspl_spec_regions | tspl | 0.00 | 0.0 | Analytical 36×24 dot mask for a bar, erased hole and overlapping reverse region |
+| tspl_spec_direction_0 | tspl | 0.00 | 0.0 | Analytical 41×27 dot mask for the offset mark rotated 180° |
+| tspl_spec_direction_1 | tspl | 0.00 | 0.0 | Analytical 41×27 dot mask for the upright offset mark |
+| tspl_graphics | tspl | 0.00 | 0.01 | Renderer snapshot on a 608×400 canvas |
+| tspl_graphics_doc_style | tspl | 0.00 | 0.01 | Renderer snapshot for compound PDF417 options on a 608×400 canvas |
+| tspl_shipping | tspl | 0.00 | 0.01 | Renderer snapshot on an 812×480 canvas |
+| tspl_text_styles | tspl | 0.00 | 0.01 | Renderer snapshot on an 813×407 canvas |
 | tspl_real_probe_text | tspl | 0.54 | 2.0 | labelixa reference (filament-db probe) |
 | tspl_real_drybox | tspl | 6.75 | 8.5 | labelixa reference; REVERSE + magnified-text open questions |
 | tspl_real_te210 | tspl | 7.12 | 9.0 | labelixa reference (TSC TE210 hardware capture); labelixa skips ITF14 |
 | tspl_real_sklad | tspl | 7.29 | 9.0 | labelixa reference; ${placeholder} literal text |
 | tspl_real_probe_full | tspl | 10.88 | 12.5 | labelixa reference; REVERSE band skipped by labelixa (~2.4pp) + ymul-width quirk (see TSPL_BASELINES.md) |
+| cpcl_spec_inverse_order | cpcl | 0.00 | 0.0 | Independent dot mask for line geometry and inversion in command order |
+| cpcl_spec_diagonals | cpcl | 0.00 | 0.0 | Independent row spans for ascending and descending 45° strokes, including their endpoints |
+| cpcl_spec_cg | cpcl | 0.00 | 0.0 | Independent 56×32 dot mask for counted raw graphics and the following marker |
+| cpcl_spec_eg | cpcl | 0.00 | 0.0 | Same 56×32 dot mask with hexadecimal graphics |
 | cpcl_2d_graphics | cpcl | 0.00 | 0.01 | Renderer baseline reference (labelixa skips QR/PDF-417/Aztec/EG/ML); header-driven canvas 576x480 |
 | cpcl_manual_examples | cpcl | 13.28 | 15.0 | labelixa CPCL reference; font substitute shapes + barcode geometry distance |
-| cpcl_shipping | cpcl | 16.12 | 17.5 | labelixa CPCL reference; magnified font 5 + barcode interpretation-line distance |
+| cpcl_shipping | cpcl | 16.46 | 17.5 | labelixa CPCL reference; magnified font 5 + barcode interpretation-line distance |
 | dpl_shipping | dpl | 0.00 | 0.01 | Renderer baseline reference (no public DPL reference renderer); unit canvas 812x1624 |
 | dpl_2d_graphics | dpl | 0.00 | 0.01 | Renderer baseline reference; QR/DataMatrix/PDF-417/MaxiCode/Aztec coverage |
 | dpl_text_styles | dpl | 0.00 | 0.01 | Renderer baseline reference; fonts 0-9, rotations, scalable sizes, C/R offsets |
 | cpcl_real_asset_tag | cpcl | 17.76 | 18.5 | labelixa reference (Labelixa/thermal-printer-examples corpus, MIT) |
-| cpcl_real_route_label | cpcl | 12.24 | 13.0 | labelixa reference; TEXT270 + BOX + Code 128 |
-| cpcl_real_receipt | cpcl | 9.54 | 10.5 | labelixa reference; text block + Code 128 |
+| cpcl_real_route_label | cpcl | 12.45 | 13.0 | labelixa reference; TEXT270 + BOX + Code 128 |
+| cpcl_real_receipt | cpcl | 9.68 | 10.5 | labelixa reference; text block + Code 128 |
 | dpl_real_manual_component | dpl | 14.49 | 16.0 | evolabel layout-view reference (manual Appendix B Fig B-1); font-substitute width delta |
 | dpl_real_manual_order | dpl | 9.74 | 13.0 | evolabel layout-view reference (manual Appendix B VB sample, adapted) |
 | ean13 | zpl | 0.71 | 2.0 | Module-centered interpretation line (bars pixel-perfect) |

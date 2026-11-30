@@ -84,6 +84,23 @@ fn cli_vector_png_matches_goldens_for_all_five_languages() {
 }
 
 #[test]
+fn cli_vector_cpcl_lines_match_the_independent_dot_masks() {
+    let dir = Scratch::new();
+    let output = dir.0.join("output.png");
+    for name in ["cpcl_spec_inverse_order", "cpcl_spec_diagonals"] {
+        let input = golden::root()
+            .join("testdata/unit")
+            .join(format!("{name}.cpcl"));
+        successful(convert(&input, &output, &["--mode", "vector"]));
+        golden::assert_png(
+            &std::fs::read(&output).unwrap(),
+            &input.with_extension("png"),
+            name,
+        );
+    }
+}
+
+#[test]
 fn cli_pdf_preserves_mixed_sizes_quantity_order_and_numbered_outputs() {
     let dir = Scratch::new();
     let input = golden::root().join("testdata/vector/mixed_sizes.tspl");

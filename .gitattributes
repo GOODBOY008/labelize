@@ -4,6 +4,7 @@
 
 # Counted graphic payloads include literal command prefixes and CR/LF/TAB bytes.
 /testdata/unit/zpl_binary_graphics.zpl binary
+/testdata/unit/cpcl_spec_cg.cpcl binary
 /testdata/invalid/usps_apo_truncated.zpl binary
 
 # This DPL fixture uses literal CR record separators and a final CRLF.

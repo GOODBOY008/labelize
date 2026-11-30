@@ -37,7 +37,6 @@ use crate::elements::graphic_diagonal_line::GraphicDiagonalLine;
 use crate::elements::graphic_field::GraphicField;
 use crate::elements::graphic_field::GraphicFieldFormat;
 use crate::elements::graphic_field::GraphicFieldMode;
-use crate::elements::invert_region::InvertRegion;
 use crate::elements::label_element::LabelElement;
 use crate::elements::label_info::LabelInfo;
 use crate::elements::label_position::LabelPosition;
@@ -144,6 +143,12 @@ impl CpclSession {
     /// Vertical size in renderer dots.
     fn h(&self, v: f64) -> i32 {
         (self.y_mm(v) * self.dpmm + 0.5) as i32
+    }
+
+    /// A line extends through the last device dot, including thickness zero.
+    fn line_span(&self, distance_mm: f64, device_dpi: f64) -> i32 {
+        let size_mm = distance_mm.max(0.0) + 1.0 / header_dpmm(device_dpi);
+        ((size_mm * self.dpmm).round() as i32).max(1)
     }
 
     fn position(&self, x: f64, y: f64) -> LabelPosition {
@@ -685,6 +690,19 @@ fn option_pairs<'a>(fields: impl Iterator<Item = &'a str>) -> Vec<(String, f64)>
     pairs
 }
 
+// QR/PDF417 ignore the sign of element pitches. Only an exact zero disables
+// printing; nonzero sub-dot pitches retain the existing one-dot minimum.
+fn barcode_element_pitch(value: f64, previous: i32) -> i32 {
+    if !value.is_finite() {
+        return previous;
+    }
+    if value == 0.0 {
+        0
+    } else {
+        value.abs().max(1.0) as i32
+    }
+}
+
 fn parse_2d_pdf417(
     s: &mut CpclSession,
     rest: &str,
@@ -709,8 +727,8 @@ fn parse_2d_pdf417(
     };
     for (key, v) in pairs {
         match key.as_str() {
-            "XD" => barcode.module_width = v.max(1.0) as i32,
-            "YD" => barcode.row_height = v.max(1.0) as i32,
+            "XD" => barcode.module_width = barcode_element_pitch(v, barcode.module_width),
+            "YD" => barcode.row_height = barcode_element_pitch(v, barcode.row_height),
             "C" => barcode.columns = v.max(0.0) as i32,
             "S" => barcode.security = v.clamp(0.0, 8.0) as i32,
             _ => {}
@@ -718,10 +736,11 @@ fn parse_2d_pdf417(
     }
 
     let raw = collect_until(lines, "ENDPDF")?;
-    let data = String::from_utf8_lossy(&raw).into_owned();
-    if data.is_empty() {
+    // Zero element pitch suppresses printing. Its data still ends at ENDPDF.
+    if raw.is_empty() || barcode.module_width == 0 || barcode.row_height == 0 {
         return Ok(Flow::Continue);
     }
+    let data = String::from_utf8_lossy(&raw).into_owned();
     s.elements
         .push(LabelElement::BarcodePdf417(BarcodePdf417WithData {
             reverse_print: ReversePrint::default(),
@@ -747,17 +766,17 @@ fn parse_2d_qr(
     let mut magnification = 6i32;
     for (key, v) in pairs {
         if key == "U" {
-            magnification = v.max(1.0) as i32;
+            magnification = barcode_element_pitch(v, magnification);
         }
         // `M` selects QR model 1/2; the encoder emits model-2 symbols
         // either way (model 1 is legacy and physically near-identical).
     }
 
     let raw = collect_until(lines, "ENDQR")?;
-    let data = String::from_utf8_lossy(&raw);
-    if data.is_empty() {
+    if raw.is_empty() || magnification == 0 {
         return Ok(Flow::Continue);
     }
+    let data = String::from_utf8_lossy(&raw);
     let (payload, ec) = super::qr_payload::resolve_cpcl_qr_payload(&data)?;
     s.elements.push(LabelElement::BarcodeQr(BarcodeQrWithData {
         reverse_print: ReversePrint::default(),
@@ -1167,8 +1186,7 @@ fn parse_box(s: &mut CpclSession, args: &[&str]) -> Result<(), String> {
 
 /// `LINE`/`INVERSE-LINE {x0} {y0} {x1} {y1} {thickness}`. Axis-aligned
 /// lines become filled boxes; diagonals use the diagonal element. The
-/// inverse variant inverts what earlier objects drew under the line's
-/// rectangle (the IR applies InvertRegion in stream order).
+/// inverse variant reverses the same stroke against the ink already drawn.
 fn parse_line_graphic(s: &mut CpclSession, args: &[&str], inverse: bool) -> Result<(), String> {
     let name = if inverse { "INVERSE-LINE" } else { "LINE" };
     if args.len() < 5 {
@@ -1183,75 +1201,41 @@ fn parse_line_graphic(s: &mut CpclSession, args: &[&str], inverse: bool) -> Resu
     let y1 = parse_num(args[3])?;
     let thickness = parse_num(args[4])?;
 
-    let left = s.x(x0.min(x1));
-    let top = s.y(y0.min(y1));
-    let width = s.w((x1 - x0).abs()).max(1);
-    let height = s.h((y1 - y0).abs()).max(1);
-    let thickness_dots = s.w(thickness).max(1);
+    let position = s.position(x0.min(x1), y0.min(y1));
+    let reverse_print = ReversePrint { value: inverse };
+    let dx = (x1 - x0).abs();
+    let dy = (y1 - y0).abs();
 
-    if inverse {
-        let (rw, rh) = if y0 == y1 {
-            (width, thickness_dots)
-        } else if x0 == x1 {
-            (thickness_dots, height)
+    let element = if y0 == y1 || x0 == x1 {
+        let (span_x, span_y) = if y0 == y1 {
+            (dx, thickness)
         } else {
-            (width.max(thickness_dots), height.max(thickness_dots))
+            (thickness, dy)
         };
-        s.elements.push(LabelElement::InvertRegion(InvertRegion {
-            position: LabelPosition {
-                x: left,
-                y: top,
-                calculate_from_bottom: false,
-                automatic_position: false,
-                from_bottom: false,
-            },
-            width: rw,
-            height: rh,
-        }));
-        return Ok(());
-    }
-
-    let element = if y0 == y1 {
-        LabelElement::GraphicBox(filled_box(left, top, width, thickness_dots))
-    } else if x0 == x1 {
-        LabelElement::GraphicBox(filled_box(left, top, thickness_dots, height))
-    } else {
-        LabelElement::DiagonalLine(GraphicDiagonalLine {
-            reverse_print: ReversePrint::default(),
-            position: LabelPosition {
-                x: left,
-                y: top,
-                calculate_from_bottom: false,
-                automatic_position: false,
-                from_bottom: false,
-            },
+        let width = s.line_span(s.x_mm(span_x), s.hdpi);
+        let height = s.line_span(s.y_mm(span_y), s.vdpi);
+        LabelElement::GraphicBox(GraphicBox {
+            reverse_print,
+            position,
             width,
             height,
-            border_thickness: thickness_dots,
+            border_thickness: width.min(height),
+            corner_rounding: 0,
+            line_color: LineColor::Black,
+        })
+    } else {
+        LabelElement::DiagonalLine(GraphicDiagonalLine {
+            reverse_print,
+            position,
+            width: s.w(dx).max(1),
+            height: s.h(dy).max(1),
+            border_thickness: s.line_span(s.x_mm(thickness), s.hdpi),
             line_color: LineColor::Black,
             top_to_bottom: (x1 > x0) == (y1 > y0),
         })
     };
     s.elements.push(element);
     Ok(())
-}
-
-fn filled_box(x: i32, y: i32, width: i32, height: i32) -> GraphicBox {
-    GraphicBox {
-        reverse_print: ReversePrint::default(),
-        position: LabelPosition {
-            x,
-            y,
-            calculate_from_bottom: false,
-            automatic_position: false,
-            from_bottom: false,
-        },
-        width: width.max(1),
-        height: height.max(1),
-        border_thickness: width.min(height).max(1),
-        corner_rounding: 0,
-        line_color: LineColor::Black,
-    }
 }
 
 /// The byte cursor resolves counted payloads before any UTF-8 conversion.

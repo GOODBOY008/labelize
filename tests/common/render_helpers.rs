@@ -67,31 +67,14 @@ pub fn render_epl_to_png(epl: &str, options: DrawerOptions) -> Vec<u8> {
     render_label_to_png(&labels[0], options)
 }
 
-/// Parse TSPL and render the first label to PNG bytes. The options' dims
-/// come from the fixture's own `SIZE` when it declares one, falling back to
-/// the given `options` — pass `unit_options()`/`default_options()` as the
-/// fallback like the ZPL/EPL helpers do.
-pub fn render_tspl_to_png(tspl: &str, options: DrawerOptions) -> Vec<u8> {
-    let parser = TsplParser::new();
-    let labels = parser.parse(tspl.as_bytes()).expect("TSPL parse failed");
-    assert!(!labels.is_empty(), "no labels produced from TSPL");
-    let label = &labels[0];
-    let resolved = DrawerOptions {
-        label_width_mm: label.label_width_mm.unwrap_or(options.label_width_mm),
-        label_height_mm: label.label_height_mm.unwrap_or(options.label_height_mm),
-        ..options
-    };
-    render_label_to_png(label, resolved)
-}
-
-/// Parse CPCL and render the first label to PNG bytes. The options' dims
-/// come from the label's own header height / PAGE-WIDTH when declared,
-/// falling back to the given `options`.
-pub fn render_cpcl_to_png(cpcl: &str, options: DrawerOptions) -> Vec<u8> {
-    let parser = CpclParser::new();
-    let labels = parser.parse(cpcl.as_bytes()).expect("CPCL parse failed");
-    assert!(!labels.is_empty(), "no labels produced from CPCL");
-    let label = &labels[0];
+/// Render with the TSPL SIZE or CPCL header dimensions when declared.
+pub fn render_sized_to_png(
+    language: labelize::Language,
+    source: &[u8],
+    options: DrawerOptions,
+) -> Vec<u8> {
+    let labels = language.parse(source, options.dpmm).expect("parse fixture");
+    let label = labels.first().expect("no labels in fixture");
     let resolved = DrawerOptions {
         label_width_mm: label.label_width_mm.unwrap_or(options.label_width_mm),
         label_height_mm: label.label_height_mm.unwrap_or(options.label_height_mm),

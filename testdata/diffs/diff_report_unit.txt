@@ -26,9 +26,13 @@
 ║ cpcl_2d_graphics               │ cpcl │    0.00% │       576x480 │       576x480 │ PERFECT      ║
 ║ cpcl_manual_examples           │ cpcl │   13.28% │       576x240 │       576x240 │ MODERATE(<15%) ║
 ║ cpcl_real_asset_tag            │ cpcl │   17.76% │       400x200 │       400x200 │ HIGH(>=15%)  ║
-║ cpcl_real_receipt              │ cpcl │    9.54% │       400x600 │       400x600 │ MODERATE(<15%) ║
-║ cpcl_real_route_label          │ cpcl │   12.24% │       400x400 │       400x400 │ MODERATE(<15%) ║
-║ cpcl_shipping                  │ cpcl │   16.12% │       576x560 │       576x560 │ HIGH(>=15%)  ║
+║ cpcl_real_receipt              │ cpcl │    9.68% │       400x600 │       400x600 │ MODERATE(<15%) ║
+║ cpcl_real_route_label          │ cpcl │   12.45% │       400x400 │       400x400 │ MODERATE(<15%) ║
+║ cpcl_shipping                  │ cpcl │   16.46% │       576x560 │       576x560 │ HIGH(>=15%)  ║
+║ cpcl_spec_cg                   │ cpcl │    0.00% │         56x32 │         56x32 │ PERFECT      ║
+║ cpcl_spec_diagonals            │ cpcl │    0.00% │         35x29 │         35x29 │ PERFECT      ║
+║ cpcl_spec_eg                   │ cpcl │    0.00% │         56x32 │         56x32 │ PERFECT      ║
+║ cpcl_spec_inverse_order        │ cpcl │    0.00% │         44x28 │         44x28 │ PERFECT      ║
 ║ datamatrix_dimensions          │ zpl  │    0.00% │      813x1626 │      813x1626 │ PERFECT      ║
 ║ dein_ticket_packliste          │ zpl  │    1.23% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ dhlparceluk_dhl_text           │ zpl  │    0.12% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
@@ -110,6 +114,9 @@
 ║ tspl_real_sklad                │ tspl │    7.29% │       320x456 │       320x456 │ MODERATE(<15%) ║
 ║ tspl_real_te210                │ tspl │    7.12% │       800x576 │       800x576 │ MODERATE(<15%) ║
 ║ tspl_shipping                  │ tspl │    0.00% │       812x480 │       812x480 │ PERFECT      ║
+║ tspl_spec_direction_0          │ tspl │    0.00% │         41x27 │         41x27 │ PERFECT      ║
+║ tspl_spec_direction_1          │ tspl │    0.00% │         41x27 │         41x27 │ PERFECT      ║
+║ tspl_spec_regions              │ tspl │    0.00% │         36x24 │         36x24 │ PERFECT      ║
 ║ tspl_text_styles               │ tspl │    0.00% │       813x407 │       813x407 │ PERFECT      ║
 ║ upce                           │ zpl  │    0.73% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
 ║ ups_maxicode                   │ zpl  │    0.62% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
@@ -124,5 +131,5 @@
 ║ zpl_saved_image_edges          │ zpl  │    0.00% │      813x1626 │      813x1626 │ PERFECT      ║
 ║ zpl_saved_image_move           │ zpl  │    0.00% │      813x1626 │      813x1626 │ PERFECT      ║
 ╠══════════════════════════════════════════════════════════════════════════════╣
-║ Summary: 120 total │ 29 perfect │ 65 good │ 13 minor │ 11 moderate │ 2 high │ 0 skip │ 0 err
+║ Summary: 127 total │ 36 perfect │ 65 good │ 13 minor │ 11 moderate │ 2 high │ 0 skip │ 0 err
 ╚══════════════════════════════════════════════════════════════════════════════╝

@@ -1,5 +1,7 @@
 //! Verify bytes through the forward renderer, beyond parser element assertions.
-use labelize::{format_source, parse_labels, DrawerOptions, Language, Renderer};
+use labelize::{
+    format_source, parse_labels, render_png, DrawerOptions, Language, RenderOptions, Renderer,
+};
 use rxing::{common::BitMatrix, datamatrix::decoder::Decoder};
 use std::io::Cursor;
 
@@ -36,6 +38,28 @@ fn cpcl_binary_graphic_pixels_match_every_input_bit_before_and_after_formatting(
                 assert_eq!(image.get_pixel(x, y)[0] == 0, ink, "pixel ({x}, {y})");
             }
         }
+    }
+}
+
+#[test]
+fn cpcl_metric_header_offset_applies_to_a_dot_positioned_graphic() {
+    // The header sets a 2 mm offset and 6 mm height. Switch to native
+    // 200-dpi dots after setting the width, then draw at (1 mm, 2 mm).
+    let source = b"! 2 200 200 6 1\r\nIN-MILLIMETERS\r\nPAGE-WIDTH 10\r\nIN-DOTS\r\nEG 1 1 8 16 80\r\nPRINT\r\n";
+    for (dpmm, size, first_ink) in [(8, (80, 48), (24, 16)), (12, (120, 72), (36, 24))] {
+        let options = RenderOptions {
+            language: Some(Language::Cpcl),
+            dpmm,
+            ..Default::default()
+        };
+        let png = render_png(source, options).unwrap();
+        let image = image::load_from_memory(&png.bytes).unwrap().to_luma8();
+        assert_eq!(image.dimensions(), size, "{dpmm} dpmm");
+        let position = image
+            .enumerate_pixels()
+            .find(|(_, _, pixel)| pixel[0] == 0)
+            .map(|(x, y, _)| (x, y));
+        assert_eq!(position, Some(first_ink), "{dpmm} dpmm");
     }
 }
 

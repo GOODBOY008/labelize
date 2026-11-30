@@ -9,6 +9,8 @@
 /// Run with:
 ///   cargo test --test e2e_diff_report diff_report -- --nocapture
 mod common;
+#[path = "common/language_goldens.rs"]
+mod language_goldens;
 #[path = "common/reverse_golden.rs"]
 mod reverse_golden;
 
@@ -39,55 +41,30 @@ const CANVAS_H: u32 = 1626;
 /// 813×1626 with white so the reference always matches our renderer canvas and
 /// size-mismatch noise is eliminated from diff results.
 /// EPL: always uses the renderer (Labelary is ZPL-only).
-fn ensure_ref_png(path: &std::path::Path, content: &str, ext: &str) {
+fn ensure_ref_png(path: &std::path::Path, content: &[u8], ext: &str) {
     if path.exists() {
         return;
     }
     let opts = render_helpers::default_options();
     let name = path.file_stem().unwrap().to_string_lossy().to_string();
+    let text = || std::str::from_utf8(content).expect("text fixture");
     let png = if ext == "tspl" {
         // TSPL: renderer baseline (no public reference renderer exists); the
         // fixture's own SIZE command drives the canvas via render_tspl_to_png.
         eprintln!("[bootstrap] {}: TSPL — renderer baseline", name);
-        render_helpers::render_tspl_to_png(content, opts)
+        render_helpers::render_sized_to_png(labelize::Language::Tspl, content, opts)
     } else if ext == "cpcl" {
-        // CPCL: labelixa renders a CPCL subset; fall back to the renderer
-        // baseline when the service is unavailable.
-        match common::labelixa_client::labelixa_render_cpcl(content) {
-            Some(fetched) => {
-                let labels = render_helpers::parse_cpcl(content.as_bytes());
-                let (w, h) = labels
-                    .first()
-                    .and_then(|l| l.label_width_mm.zip(l.label_height_mm))
-                    .map(|(w, h)| {
-                        (
-                            (w * opts.dpmm as f64).ceil() as u32,
-                            (h * opts.dpmm as f64).ceil() as u32,
-                        )
-                    })
-                    .unwrap_or((812, 1624));
-                let padded = labelary_client::pad_png_to_size(&fetched, w, h);
-                eprintln!(
-                    "[bootstrap] {}: fetched from labelixa (cpcl), padded to {}×{}",
-                    name, w, h
-                );
-                padded
-            }
-            None => {
-                eprintln!("[bootstrap] {}: CPCL — renderer baseline", name);
-                render_helpers::render_cpcl_to_png(content, opts)
-            }
-        }
+        language_goldens::bootstrap_preview(labelize::Language::Cpcl, content, opts, (812, 1624))
     } else if ext == "dpl" {
         // DPL: renderer baseline (no public reference renderer exists).
         eprintln!("[bootstrap] {}: DPL — renderer baseline", name);
-        render_helpers::render_dpl_to_png(content.as_bytes(), opts)
+        render_helpers::render_dpl_to_png(content, opts)
     } else if ext != "epl" {
         // Labelary renders this size natively at 813×1626 — the exact default_options
         // canvas (see LABELARY_LABEL_SIZE_IN for why the mm-derived inch values must
         // not be used).
         let (w, h) = render_helpers::LABELARY_LABEL_SIZE_IN;
-        labelary_client::labelary_render(content, opts.dpmm as u8, w, h)
+        labelary_client::labelary_render(text(), opts.dpmm as u8, w, h)
             .map(|fetched| {
                 let normalized = labelary_client::pad_png_to_size(&fetched, CANVAS_W, CANVAS_H);
                 eprintln!(
@@ -101,11 +78,11 @@ fn ensure_ref_png(path: &std::path::Path, content: &str, ext: &str) {
                     "[bootstrap] {}: Labelary unavailable — renderer baseline",
                     name
                 );
-                render_helpers::render_zpl_to_png(content, opts)
+                render_helpers::render_zpl_to_png(text(), opts)
             })
     } else {
         eprintln!("[bootstrap] {}: EPL — renderer baseline", name);
-        render_helpers::render_epl_to_png(content, opts)
+        render_helpers::render_epl_to_png(text(), opts)
     };
     std::fs::create_dir_all(path.parent().unwrap()).ok();
     std::fs::write(path, &png).expect("write auto-generated ref PNG");
@@ -139,10 +116,15 @@ fn scan_dirs(dirs: &[std::path::PathBuf]) -> Vec<ReportEntry> {
         let ext = path.extension().unwrap().to_string_lossy().to_string();
         let ref_png = path.parent().unwrap().join(format!("{}.png", name));
 
-        let content = std::fs::read_to_string(path).unwrap_or_default();
+        let content =
+            std::fs::read(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        let text = || std::str::from_utf8(&content).expect("text fixture");
 
         // Auto-generate the reference PNG if missing (Labelary → renderer fallback).
-        ensure_ref_png(&ref_png, &content, &ext);
+        let fixed = language_goldens::fixed_tolerance(&ext, &name);
+        if fixed.is_none() {
+            ensure_ref_png(&ref_png, &content, &ext);
+        }
 
         if !ref_png.exists() {
             // Should only happen if both Labelary and renderer failed unexpectedly.
@@ -160,14 +142,22 @@ fn scan_dirs(dirs: &[std::path::PathBuf]) -> Vec<ReportEntry> {
         let opts = render_helpers::default_options();
 
         let actual_png = match ext.as_str() {
-            "epl" => std::panic::catch_unwind(|| {
-                render_helpers::render_epl_to_png(&content, opts.clone())
-            }),
+            "epl" => {
+                std::panic::catch_unwind(|| render_helpers::render_epl_to_png(text(), opts.clone()))
+            }
             "tspl" => std::panic::catch_unwind(|| {
-                render_helpers::render_tspl_to_png(&content, opts.clone())
+                render_helpers::render_sized_to_png(
+                    labelize::Language::Tspl,
+                    &content,
+                    opts.clone(),
+                )
             }),
             "cpcl" => std::panic::catch_unwind(|| {
-                render_helpers::render_cpcl_to_png(&content, opts.clone())
+                render_helpers::render_sized_to_png(
+                    labelize::Language::Cpcl,
+                    &content,
+                    opts.clone(),
+                )
             }),
             // DPL declares no label size: the synthetic fixtures' goldens
             // use the unit canvas, while the real-provenance corpus
@@ -184,19 +174,16 @@ fn scan_dirs(dirs: &[std::path::PathBuf]) -> Vec<ReportEntry> {
                         ..render_helpers::unit_options()
                     });
                     render_helpers::render_dpl_to_png(
-                        content.as_bytes(),
+                        &content,
                         opts.unwrap_or_else(render_helpers::unit_options),
                     )
                 } else {
-                    render_helpers::render_dpl_to_png(
-                        content.as_bytes(),
-                        render_helpers::unit_options(),
-                    )
+                    render_helpers::render_dpl_to_png(&content, render_helpers::unit_options())
                 }
             }),
-            _ => std::panic::catch_unwind(|| {
-                render_helpers::render_zpl_to_png(&content, opts.clone())
-            }),
+            _ => {
+                std::panic::catch_unwind(|| render_helpers::render_zpl_to_png(text(), opts.clone()))
+            }
         };
 
         let actual_png = match actual_png {
@@ -215,7 +202,11 @@ fn scan_dirs(dirs: &[std::path::PathBuf]) -> Vec<ReportEntry> {
         };
 
         let expected_png = std::fs::read(&ref_png).expect("read reference");
-        let result = image_compare::compare_images(&actual_png, &expected_png, 0.0);
+        let result = if fixed == Some(0.0) {
+            image_compare::compare_images_exact(&actual_png, &expected_png)
+        } else {
+            image_compare::compare_images(&actual_png, &expected_png, 0.0)
+        };
 
         if let Some(ref diff_img) = result.diff_image {
             image_compare::save_diff_image(&name, diff_img);
@@ -374,13 +365,27 @@ fn diff_report_labels() {
 #[test]
 fn diff_report_unit() {
     let dir = render_helpers::testdata_dir();
-    let dirs = vec![dir.join("unit")];
-    let entries = scan_dirs(&dirs);
+    let unit_dir = dir.join("unit");
+    for &(ext, name, _) in language_goldens::FIXED_REFERENCES {
+        language_goldens::require_fixture(&unit_dir, ext, name);
+    }
+    let entries = scan_dirs(&[unit_dir]);
     let report = format_report("Unit Diff Report (813×1626)", &entries);
 
     println!("\n{}", report);
     save_report("diff_report_unit.txt", &report);
     check_high_diffs(&entries);
+    for &(ext, name, tolerance) in language_goldens::FIXED_REFERENCES {
+        let row = entries
+            .iter()
+            .find(|row| row.ext == ext && row.name == name)
+            .unwrap_or_else(|| panic!("missing independent {ext} report entry: {name}"));
+        assert!(
+            (0.0..=tolerance).contains(&row.diff_percent),
+            "{name}: {:.2}% difference from independent reference (limit {tolerance}%)",
+            row.diff_percent
+        );
+    }
 }
 
 #[test]
