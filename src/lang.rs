@@ -233,7 +233,7 @@ pub fn detect_language(bytes: &[u8]) -> Language {
 
 /// EPL lines are a command letter plus comma-separated parameters: `q812`,
 /// `A50,50,0,1,1,1,N,"Hi"`, a bare `N`, or one of the two-letter graphic
-/// commands (`GW`, `LO`, `LW`, `LS`). Longer uppercase runs (`TEXT x,y`,
+/// commands (`GW`, `LO`, `LE`, `LW`, `LS`). Longer uppercase runs (`TEXT x,y`,
 /// `SIZE 4,6`) are the TSPL signature, not EPL.
 fn looks_like_epl_line(line: &str) -> bool {
     let command: String = line
@@ -244,7 +244,7 @@ fn looks_like_epl_line(line: &str) -> bool {
     match command.len() {
         0 => false,
         1 => rest.is_empty() || starts_parameter(rest),
-        2 => matches!(command.as_str(), "GW" | "LO" | "LW" | "LS") && starts_parameter(rest),
+        2 => matches!(command.as_str(), "GW" | "LO" | "LE" | "LW" | "LS") && starts_parameter(rest),
         _ => false,
     }
 }
@@ -281,6 +281,7 @@ mod tests {
         );
         assert_eq!(detect_language(b"GW50,10,2,10,"), Language::Epl);
         assert_eq!(detect_language(b"LO10,20,100,5"), Language::Epl);
+        assert_eq!(detect_language(b"LE10,20,100,5"), Language::Epl);
     }
 
     #[test]

@@ -6,6 +6,7 @@ Use this ledger to distinguish captured inputs, adapted templates, synthetic
 fixtures, external reference images and renderer baselines. Test execution and
 reference-update rules live in [Testing](TESTING.md).
 
+- [Independent page and drawing references](#independent-page-and-drawing-references) cover all five languages.
 - [ZPL and EPL](#zpl-and-epl): carrier captures, production templates and demos.
 - [TSPL](#tspl): real input sources and reference capture provenance.
 - [CPCL and DPL](#cpcl-and-dpl): vendor examples, manual samples and payload tests.
@@ -14,6 +15,54 @@ Specialized fixtures keep their provenance beside the data:
 [reverse encoding](../testdata/reverse/README.md),
 [vector output](../testdata/vector/README.md), and
 [Legacy DataMatrix](DATAMATRIX.md#legacy-ecc-000-140).
+
+## Independent page and drawing references
+
+The five jobs in [testdata/page-order](../testdata/page-order/) print the same
+two 64×40-dot pages at 8 dpmm. The first has an upper-left corner mark and a
+detached bar. The second moves the marks across the label. Two hand-specified
+sets of rectangles produce the expected PNGs. `e2e_page_order` checks language
+detection, page count, print order, and every pixel in the original and
+formatted jobs. Regenerate the page references with
+`python3 testdata/page-order/generate_references.py` (Pillow).
+
+The six single-label references below run through both `e2e_golden` and
+`e2e_diff_report`. Tests require the committed inputs and PNGs, compare exact
+dimensions and pixel values, and run offline. Run the drawing cases with
+`cargo test --test e2e_golden spec_` and the two-page jobs with
+`cargo test --test e2e_page_order`.
+
+| Fixtures | What the images verify | Source |
+|---|---|---|
+| `epl_spec_line_order`, `epl_spec_gw` | Black, white and overlapping XOR regions in draw order. Cleared-bit ink, byte order and the next command after a counted binary graphic. | [Zebra EPL2 Programming Guide, pp. 110, 117–120](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/epl2-pm-en.pdf#page=110) and [Zebra's GW byte example](https://cpws.zebra.com/cpws/docs/eltron/gw_command.htm) ([archived copy](https://web.archive.org/web/20220927071426id_/https://support.zebra.com/cpws/docs/eltron/gw_command.htm)) |
+| `dpl_spec_offsets`, `dpl_spec_recall` | Bottom-left placement across metric and imperial offsets. Repeat rows in a native image download, two independent magnifications, and clipping at the right paper edge. | [Honeywell DPL Command Reference, label-formatting commands](https://prod-edam.honeywell.com/content/dam/honeywell-edam/sps/ppr/en-us/public/products/printers/common/documents/sps-ppr-dpl-88-2360-01-b.pdf) and [Datamax I & W Class manual, Appendix O](https://www.waigha.com/files/datamax/I/i__w_programmers_manual_c.pdf#page=161) |
+| `zpl_spec_field_reverse`, `zpl_spec_by_defaults` | Reversal of overlapping fields at a shifted label home and reset after `^FS`. Code 39 module/ratio/height inheritance and a single-field height override. | [Zebra field reverse](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-fr.html) and [barcode field defaults](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-by.html) |
+
+The EPL `GW` input carries 24 raw bytes, including embedded line endings.
+The parser and formatter tests exercise both the comma and line-feed
+delimiters after the height and verify that the next command starts after
+exactly the declared byte count. In vector PDF this fixture embeds a 24×8
+image with an alpha mask. At one pixel per printer dot, Cairo reproduced the
+reference exactly. Poppler Splash and PDFium sampled some bitmap edges
+differently. At five pixels per dot, all three viewers matched the reference
+at every source-dot center.
+
+The EPL and DPL reference images use an 812×1624 canvas. Their independent
+generators are `testdata/unit/generate_epl_spec_references.py` and
+`testdata/unit/generate_dpl_spec_references.py` (Python and Pillow).
+The ZPL PNGs are unmodified Labelary captures from 2026-12-01 at 813×1626.
+The [capture manifest](../testdata/unit/zpl-spec-provenance.json) records the SHA-256 digests of the posted jobs and returned PNGs.
+To repeat a capture for inspection, run the following from the repository root
+with either ZPL fixture name. The command writes a separate file.
+
+```sh
+name=zpl_spec_field_reverse
+curl --fail --silent --show-error -H 'Accept: image/png' \
+  -H 'Content-Type: application/x-www-form-urlencoded' \
+  --data-binary "@testdata/unit/${name}.zpl" \
+  https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/ \
+  -o "/tmp/${name}.png"
+```
 
 ## ZPL and EPL
 

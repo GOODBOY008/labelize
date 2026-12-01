@@ -60,9 +60,9 @@ pub fn render_zpl_to_png(zpl: &str, options: DrawerOptions) -> Vec<u8> {
 }
 
 /// Parse EPL and render the first label to PNG bytes.
-pub fn render_epl_to_png(epl: &str, options: DrawerOptions) -> Vec<u8> {
+pub fn render_epl_to_png(epl: &[u8], options: DrawerOptions) -> Vec<u8> {
     let parser = EplParser::new();
-    let labels = parser.parse(epl.as_bytes()).expect("EPL parse failed");
+    let labels = parser.parse(epl).expect("EPL parse failed");
     assert!(!labels.is_empty(), "no labels produced from EPL");
     render_label_to_png(&labels[0], options)
 }

@@ -32,7 +32,6 @@ pub struct GraphicField {
     pub magnification_y: i32,
     /// Blend with existing canvas content (default: overwrite).
     pub mode: GraphicFieldMode,
-    /// Polarity of the packed data: cleared bits print black (TSC BITMAP
-    /// convention). The default — set bits print black — matches ^GF/GW.
+    /// When true, cleared bits print black. Otherwise set bits print black.
     pub zero_bits_black: bool,
 }

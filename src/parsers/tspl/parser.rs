@@ -175,7 +175,7 @@ impl TsplParser {
                 magnification_x: 1,
                 magnification_y: 1,
                 mode,
-                // TSC BITMAP prints cleared bits — the inverse of ^GF/GW.
+                // TSC BITMAP prints cleared bits.
                 zero_bits_black: true,
             }));
         Ok(())

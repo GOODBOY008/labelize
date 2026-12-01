@@ -137,6 +137,12 @@ informational.
 | dhlpaket | zpl | 1.13 | 3.5 | Font metrics |
 | dhlparceluk | zpl | 3.28 | 4.5 | Font metrics (rotated I/B pen-anchor offset fixed) |
 | dpdpl | zpl | 3.76 | 5.5 | Font metrics (R-block ^FB anchor now reserves the max_lines box like Labelary) |
+| zpl_spec_field_reverse | zpl | 0.00 | 0.0 | Labelary capture for field XOR and reset under a shifted label home |
+| zpl_spec_by_defaults | zpl | 0.00 | 0.0 | Labelary capture for Code 39 module width, ratio and height defaults |
+| epl_spec_line_order | epl | 0.00 | 0.0 | Analytical mask of overlapping black, white and XOR rectangles |
+| epl_spec_gw | epl | 0.00 | 0.0 | Independent dot rows for a counted raw graphic and following marker |
+| dpl_spec_offsets | dpl | 0.00 | 0.0 | Analytical coordinates for lower-left metric and imperial placements |
+| dpl_spec_recall | dpl | 0.00 | 0.0 | Original artwork with repeated rows, magnification and right-edge clipping |
 | dpduk | epl | 3.80 | 6.5 | EPL reference from Go renderer |
 | epl2_showcase | epl | 0.01 | 1.5 | Renderer baseline reference (Labelary has no EPL); ECC auto table per EPL2 manual |
 | tspl_bitmap_hex | tspl | 0.00 | 0.0 | Analytical 32x8 stripe grid; full-length #108 repro; see TSPL_BASELINES.md |

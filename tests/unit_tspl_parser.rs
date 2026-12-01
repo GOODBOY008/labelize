@@ -363,7 +363,7 @@ fn bitmap_modes_map_and_carry_tsc_polarity() {
     assert_eq!(modes(0).0, GraphicFieldMode::Overwrite);
     assert_eq!(modes(1).0, GraphicFieldMode::Or);
     assert_eq!(modes(2).0, GraphicFieldMode::Xor);
-    // TSC BITMAP prints cleared bits (inverse of ^GF/GW) — resolved in the
+    // TSC BITMAP prints cleared bits — resolved in the
     // element so the renderer stays language-blind.
     for i in 0..3 {
         assert!(modes(i).1, "BITMAP must carry zero-bits-black polarity");

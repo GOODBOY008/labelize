@@ -1,4 +1,6 @@
 mod common;
+#[path = "common/language_goldens.rs"]
+mod language_goldens;
 
 use common::image_compare;
 use common::labelary_client;
@@ -130,6 +132,10 @@ fn update_unit_golden_pngs() {
 
     for zpl_path in &paths {
         let name = zpl_path.file_stem().unwrap().to_string_lossy().to_string();
+        if language_goldens::fixed_tolerance("zpl", &name).is_some() {
+            language_goldens::require_fixture(&unit_dir, "zpl", &name);
+            continue;
+        }
         let zpl = std::fs::read_to_string(zpl_path).expect("read zpl");
         eprint!("  {}: ", name);
 
@@ -211,6 +217,11 @@ fn bootstrap_golden_pngs() {
             let name = zpl_path.file_stem().unwrap().to_string_lossy().to_string();
             let png_path = cfg.dir.join(format!("{}.png", name));
 
+            if language_goldens::fixed_tolerance("zpl", &name).is_some() {
+                language_goldens::require_fixture(&cfg.dir, "zpl", &name);
+                skipped += 1;
+                continue;
+            }
             if png_path.exists() {
                 skipped += 1;
                 continue;

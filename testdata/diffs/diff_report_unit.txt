@@ -41,12 +41,16 @@
 ║ dpl_real_manual_component      │ dpl  │   14.49% │      1181x590 │      1181x590 │ MODERATE(<15%) ║
 ║ dpl_real_manual_order          │ dpl  │    9.74% │      944x1358 │      944x1358 │ MODERATE(<15%) ║
 ║ dpl_shipping                   │ dpl  │    0.00% │      812x1624 │      812x1624 │ PERFECT      ║
+║ dpl_spec_offsets               │ dpl  │    0.00% │      812x1624 │      812x1624 │ PERFECT      ║
+║ dpl_spec_recall                │ dpl  │    0.00% │      812x1624 │      812x1624 │ PERFECT      ║
 ║ dpl_text_styles                │ dpl  │    0.00% │      812x1624 │      812x1624 │ PERFECT      ║
 ║ ean13                          │ zpl  │    0.71% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
 ║ ean8_upca                      │ zpl  │    0.41% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
 ║ edi_triangle                   │ zpl  │    0.02% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
 ║ empty_barcodes                 │ zpl  │    0.00% │      813x1626 │      813x1626 │ PERFECT      ║
 ║ encodings_013                  │ zpl  │    1.37% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
+║ epl_spec_gw                    │ epl  │    0.00% │      812x1624 │      812x1624 │ PERFECT      ║
+║ epl_spec_line_order            │ epl  │    0.00% │      812x1624 │      812x1624 │ PERFECT      ║
 ║ fb_bitmap_line_pitch           │ zpl  │    2.11% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ fb_single_line_overflow        │ zpl  │    0.12% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
 ║ field_parameters               │ zpl  │    2.49% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
@@ -130,6 +134,8 @@
 ║ zpl_named_font                 │ zpl  │    0.33% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
 ║ zpl_saved_image_edges          │ zpl  │    0.00% │      813x1626 │      813x1626 │ PERFECT      ║
 ║ zpl_saved_image_move           │ zpl  │    0.00% │      813x1626 │      813x1626 │ PERFECT      ║
+║ zpl_spec_by_defaults           │ zpl  │    0.00% │      813x1626 │      813x1626 │ PERFECT      ║
+║ zpl_spec_field_reverse         │ zpl  │    0.00% │      813x1626 │      813x1626 │ PERFECT      ║
 ╠══════════════════════════════════════════════════════════════════════════════╣
-║ Summary: 127 total │ 36 perfect │ 65 good │ 13 minor │ 11 moderate │ 2 high │ 0 skip │ 0 err
+║ Summary: 133 total │ 42 perfect │ 65 good │ 13 minor │ 11 moderate │ 2 high │ 0 skip │ 0 err
 ╚══════════════════════════════════════════════════════════════════════════════╝

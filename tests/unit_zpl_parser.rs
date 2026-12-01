@@ -186,6 +186,34 @@ fn b3_produces_barcode39() {
 }
 
 #[test]
+fn code39_inherits_the_current_by_dimensions_after_a_field_height_override() {
+    let labels = parse(include_str!("../testdata/unit/zpl_spec_by_defaults.zpl"));
+    let fields: Vec<_> = labels[0]
+        .elements
+        .iter()
+        .filter_map(|element| match element {
+            LabelElement::Barcode39(b) => Some((
+                b.position.x,
+                b.position.y,
+                b.width,
+                b.width_ratio,
+                b.barcode.height,
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        fields,
+        [
+            (21, 31, 2, 3.0, 31),
+            (37, 109, 3, 2.0, 47),
+            (37, 201, 3, 2.0, 19),
+            (37, 267, 3, 2.0, 47),
+        ]
+    );
+}
+
+#[test]
 fn bq_produces_qr_code() {
     let labels = parse("^XA^FO50,50^BQN,2,5^FDQA,Hello World^FS^XZ");
     let bc = labels[0]

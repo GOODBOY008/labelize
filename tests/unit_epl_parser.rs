@@ -533,6 +533,28 @@ fn parse_line_white() {
     ));
 }
 
+#[test]
+fn line_commands_keep_their_compositing_order_and_reference_point() {
+    use labelize::elements::line_color::LineColor;
+
+    let labels = parse("N\nR7,5\nLE2,3,1,1\nLO2,3,1,1\nLW2,3,1,1\nP1\n");
+    let elements = &labels[0].elements;
+    assert_eq!(elements.len(), 3);
+    for (element, (color, inverse)) in elements.iter().zip([
+        (LineColor::Black, true),
+        (LineColor::Black, false),
+        (LineColor::White, false),
+    ]) {
+        let LabelElement::GraphicBox(line) = element else {
+            panic!("expected a one-dot line, got {element:?}");
+        };
+        assert_eq!((line.position.x, line.position.y), (9, 8));
+        assert_eq!((line.width, line.height), (1, 1));
+        assert_eq!(line.line_color, color);
+        assert_eq!(line.reverse_print.value, inverse);
+    }
+}
+
 // ─── P1: LS (diagonal line) ───
 
 #[test]
@@ -642,9 +664,73 @@ fn parse_graphic_write_truncated_data_errors() {
 }
 
 #[test]
+fn gw_framings_preserve_raw_rows_and_the_next_command() {
+    use labelize::{format_source, Language};
+
+    // Two rows of three bytes. The first and last bytes could be mistaken
+    // for delimiters, and the middle contains a complete P command.
+    let data = [b',', 0xff, b'P', b'1', b'\n', b'\r'];
+    for terminator in [b",".as_slice(), b"\n", b"\r\n", b"\r\r\n"] {
+        let mut source = b"N\nR5,3\nGW4,6,3,2".to_vec();
+        source.extend_from_slice(terminator);
+        source.extend_from_slice(&data);
+        source.extend_from_slice(b"LO7,2,1,1\nP1\n");
+        let (_, formatted) = format_source(&source, Some(Language::Epl));
+        for bytes in [&source, &formatted] {
+            let labels = EplParser::new().parse(bytes).unwrap();
+            assert_eq!(labels.len(), 1);
+            let [LabelElement::GraphicField(g), LabelElement::GraphicBox(mark)] =
+                labels[0].elements.as_slice()
+            else {
+                panic!("expected both graphic and following mark");
+            };
+            assert_eq!((g.position.x, g.position.y), (9, 9));
+            assert_eq!((g.row_bytes, g.total_bytes), (3, 6));
+            assert_eq!(g.data, data);
+            assert!(g.zero_bits_black);
+            assert_eq!((mark.position.x, mark.position.y), (12, 5));
+        }
+
+        let mut short = b"GW4,6,3,2".to_vec();
+        short.extend_from_slice(terminator);
+        short.extend_from_slice(&data[..5]);
+        assert!(EplParser::new()
+            .parse(&short)
+            .unwrap_err()
+            .contains("truncated"));
+    }
+}
+
+#[test]
 fn parse_graphic_write_requires_four_params() {
     let parser = EplParser::new();
     assert!(parser.parse(b"N\nGW10,20,2\nP1\n").is_err());
+}
+
+#[test]
+fn gw_framings_reject_invalid_dimensions_and_allow_zero() {
+    for terminator in [",", "\r\n"] {
+        for invalid in ["", "no", "2147483648", "-1"] {
+            for dimensions in [format!("{invalid},1"), format!("1,{invalid}")] {
+                let source = format!("N\nGW0,0,{dimensions}{terminator}LO0,0,1,1\nP1\n");
+                assert!(
+                    EplParser::new().parse(source.as_bytes()).is_err(),
+                    "{source:?}"
+                );
+            }
+        }
+
+        for dimensions in ["0,1", "1,0"] {
+            let source = format!("N\nGW0,0,{dimensions}{terminator}LO0,0,1,1\nP1\n");
+            let labels = parse(&source);
+            let [LabelElement::GraphicField(g), LabelElement::GraphicBox(_)] =
+                labels[0].elements.as_slice()
+            else {
+                panic!("expected empty graphic followed by a line");
+            };
+            assert!(g.data.is_empty());
+        }
+    }
 }
 
 // ─── P1: b (2D bar codes) ───

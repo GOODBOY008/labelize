@@ -2,13 +2,20 @@
 /testdata/reverse/*.zpl text eol=lf
 /testdata/reverse/*.tspl binary
 
+# The ZPL capture manifest hashes the exact bytes sent to Labelary.
+/testdata/unit/zpl_spec_*.zpl text eol=lf
+
 # Counted graphic payloads include literal command prefixes and CR/LF/TAB bytes.
 /testdata/unit/zpl_binary_graphics.zpl binary
 /testdata/unit/cpcl_spec_cg.cpcl binary
+/testdata/unit/epl_spec_gw.epl binary
 /testdata/invalid/usps_apo_truncated.zpl binary
 
 # This DPL fixture uses literal CR record separators and a final CRLF.
 /testdata/unit/dpl_2d_graphics.dpl -text whitespace=cr-at-eol
+/testdata/unit/dpl_spec_offsets.dpl -text whitespace=cr-at-eol
+/testdata/unit/dpl_spec_recall.dpl -text whitespace=cr-at-eol
+/testdata/page-order/two_pages.dpl -text whitespace=cr-at-eol
 
 # DPL file contains a binary BMP download.
 /testdata/dpl/downloaded_image.dpl binary

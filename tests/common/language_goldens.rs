@@ -4,7 +4,13 @@ use std::path::Path;
 
 /// Maximum percent difference from each committed independent reference.
 pub const FIXED_REFERENCES: &[(&str, &str, f64)] = &[
-    // Analytical dot patterns must match exactly.
+    // Fixed references with a zero tolerance must match every pixel.
+    ("epl", "epl_spec_line_order", 0.0),
+    ("epl", "epl_spec_gw", 0.0),
+    ("dpl", "dpl_spec_offsets", 0.0),
+    ("dpl", "dpl_spec_recall", 0.0),
+    ("zpl", "zpl_spec_field_reverse", 0.0),
+    ("zpl", "zpl_spec_by_defaults", 0.0),
     ("tspl", "tspl_bitmap_hex", 0.0),
     ("tspl", "tspl_bitmap_manual", 0.0),
     ("tspl", "tspl_spec_direction_0", 0.0),
@@ -43,6 +49,25 @@ pub fn require_fixture(dir: &Path, language: &str, name: &str) {
             path.display()
         );
     }
+}
+
+/// Render the same canvas in the golden assertion and the visual diff report.
+pub fn render_unit(language: Language, source: &[u8]) -> Vec<u8> {
+    let options = match language {
+        Language::Tspl | Language::Cpcl => {
+            return render_helpers::render_sized_to_png(
+                language,
+                source,
+                render_helpers::unit_options(),
+            );
+        }
+        Language::Zpl => render_helpers::default_options(), // Labelary 4.005 × 8.01 inches
+        Language::Epl | Language::Dpl => render_helpers::unit_options(),
+    };
+    let labels = language
+        .parse(source, options.dpmm)
+        .expect("parse unit fixture");
+    render_helpers::render_label_to_png(labels.first().expect("empty unit fixture"), options)
 }
 
 /// Fetch a preview for a new snapshot and pad it to the declared canvas.

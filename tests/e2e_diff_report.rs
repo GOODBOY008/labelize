@@ -82,7 +82,7 @@ fn ensure_ref_png(path: &std::path::Path, content: &[u8], ext: &str) {
             })
     } else {
         eprintln!("[bootstrap] {}: EPL — renderer baseline", name);
-        render_helpers::render_epl_to_png(text(), opts)
+        render_helpers::render_epl_to_png(content, opts)
     };
     std::fs::create_dir_all(path.parent().unwrap()).ok();
     std::fs::write(path, &png).expect("write auto-generated ref PNG");
@@ -142,9 +142,15 @@ fn scan_dirs(dirs: &[std::path::PathBuf]) -> Vec<ReportEntry> {
         let opts = render_helpers::default_options();
 
         let actual_png = match ext.as_str() {
-            "epl" => {
-                std::panic::catch_unwind(|| render_helpers::render_epl_to_png(text(), opts.clone()))
-            }
+            _ if fixed.is_some() => std::panic::catch_unwind(|| {
+                language_goldens::render_unit(
+                    labelize::Language::from_name(&ext).unwrap(),
+                    &content,
+                )
+            }),
+            "epl" => std::panic::catch_unwind(|| {
+                render_helpers::render_epl_to_png(&content, opts.clone())
+            }),
             "tspl" => std::panic::catch_unwind(|| {
                 render_helpers::render_sized_to_png(
                     labelize::Language::Tspl,
@@ -382,7 +388,7 @@ fn diff_report_unit() {
             .unwrap_or_else(|| panic!("missing independent {ext} report entry: {name}"));
         assert!(
             (0.0..=tolerance).contains(&row.diff_percent),
-            "{name}: {:.2}% difference from independent reference (limit {tolerance}%)",
+            "{name}: {:.6}% difference from independent reference (limit {tolerance}%)",
             row.diff_percent
         );
     }

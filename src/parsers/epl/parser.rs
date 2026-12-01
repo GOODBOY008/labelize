@@ -124,24 +124,11 @@ impl EplParser {
                 continue;
             }
 
-            if line.starts_with("LO") {
-                if let Some(el) = parse_epl_line(line, ref_x, ref_y, LineColor::Black)? {
-                    current_elements.push(el);
-                }
+            if line.starts_with("LO") || line.starts_with("LW") || line.starts_with("LE") {
+                current_elements.push(parse_epl_line(line, ref_x, ref_y)?);
                 cursor = next_cursor;
                 continue;
             }
-
-            if line.starts_with("LW") {
-                if let Some(el) = parse_epl_line(line, ref_x, ref_y, LineColor::White)? {
-                    current_elements.push(el);
-                }
-                cursor = next_cursor;
-                continue;
-            }
-
-            // LE (exclusive-OR line) is intentionally left unparsed: the
-            // renderer has no XOR compositing, so no element can express it.
 
             if line.starts_with("LS") {
                 if let Some(el) = parse_epl_diagonal(line, ref_x, ref_y)? {
@@ -470,19 +457,14 @@ fn epl_barcode_type_name(code: &str) -> &'static str {
     }
 }
 
-fn parse_epl_line(
-    line: &str,
-    ref_x: i32,
-    ref_y: i32,
-    line_color: LineColor,
-) -> Result<Option<LabelElement>, String> {
-    let param_str = &line[2..]; // Skip "LO"/"LW"
+fn parse_epl_line(line: &str, ref_x: i32, ref_y: i32) -> Result<LabelElement, String> {
+    let (command, param_str) = line.split_at(2);
     let parts: Vec<&str> = param_str.split(',').collect();
 
     if parts.len() < 4 {
         return Err(format!(
             "EPL {} command requires 4 parameters, got {}",
-            &line[..2],
+            command,
             parts.len()
         ));
     }
@@ -492,7 +474,7 @@ fn parse_epl_line(
     let width: i32 = parts[2].trim().parse::<i32>().unwrap_or(1).max(1);
     let height: i32 = parts[3].trim().parse::<i32>().unwrap_or(1).max(1);
 
-    Ok(Some(LabelElement::GraphicBox(GraphicBox {
+    Ok(LabelElement::GraphicBox(GraphicBox {
         position: LabelPosition {
             x: x + ref_x,
             y: y + ref_y,
@@ -502,9 +484,15 @@ fn parse_epl_line(
         height,
         border_thickness: width.min(height),
         corner_rounding: 0,
-        line_color,
-        reverse_print: ReversePrint::default(),
-    })))
+        line_color: if command == "LW" {
+            LineColor::White
+        } else {
+            LineColor::Black
+        },
+        reverse_print: ReversePrint {
+            value: command == "LE",
+        },
+    }))
 }
 
 /// `LS,x1,y1,thickness,x2,y2` -- Line Draw Diagonal between two points.
@@ -576,14 +564,7 @@ fn parse_epl_box(line: &str, ref_x: i32, ref_y: i32) -> Result<Option<LabelEleme
     })))
 }
 
-/// `GW,x,y,width_bytes,lines,<raw binary>` -- Direct Graphic Write.
-///
-/// The graphic data is raw binary (one bit per dot, 8 dots per byte per row)
-/// that may contain newline bytes, so the data block is consumed straight
-/// from the byte stream. Returns the element and the byte offset just past
-/// the data block, or `None` when the line is not a GW command.
-/// Byte layout of a `GW` command: parsed header parameters plus the
-/// `[data_start, data_end)` span of its raw binary payload.
+/// Position, row width and counted byte range of a `GW` direct graphic.
 pub(super) struct GwSpan {
     pub(super) x: i32,
     pub(super) y: i32,
@@ -612,16 +593,15 @@ pub(super) fn gw_span(
         return Ok(None);
     }
 
-    // Scan the four comma-separated parameters within this line; the binary
-    // data begins immediately after the fourth comma.
+    // The fourth parameter can be terminated by either a comma or a line
+    // feed (optionally preceded by CR). The first data byte follows it exactly.
     let header = &raw_line[first + 2..];
     let mut comma_positions = header
         .iter()
         .enumerate()
         .filter(|(_, b)| **b == b',')
         .map(|(i, _)| i);
-    let (Some(c1), Some(c2), Some(c3), Some(c4)) = (
-        comma_positions.next(),
+    let (Some(c1), Some(c2), Some(c3)) = (
         comma_positions.next(),
         comma_positions.next(),
         comma_positions.next(),
@@ -633,13 +613,19 @@ pub(super) fn gw_span(
 
     let x = epl_parse_int(&header[..c1]).unwrap_or(0);
     let y = epl_parse_int(&header[c1 + 1..c2]).unwrap_or(0);
-    let width_bytes = epl_parse_int(&header[c2 + 1..c3]).unwrap_or(0);
-    let lines = epl_parse_int(&header[c3 + 1..c4]).unwrap_or(0);
+    let width_bytes = epl_parse_int(&header[c2 + 1..c3])
+        .ok_or_else(|| "EPL GW command requires a width in bytes".to_string())?;
+    let (height_end, data_start) = match comma_positions.next() {
+        Some(c4) => (c4, line_start + first + 2 + c4 + 1),
+        None if line_end < epl_data.len() => (header.len(), line_end + 1),
+        None => return Err("EPL GW graphic data requires a comma or line feed".to_string()),
+    };
+    let lines = epl_parse_int(&header[c3 + 1..height_end])
+        .ok_or_else(|| "EPL GW command requires a line count".to_string())?;
     if width_bytes < 0 || lines < 0 {
         return Err("EPL GW command parameters must not be negative".to_string());
     }
 
-    let data_start = line_start + first + 2 + c4 + 1;
     // Checked arithmetic: absurd dimensions must error, not wrap around the
     // truncation check (usize is 32-bit on some targets).
     let dimensions_overflow = || "EPL GW graphic dimensions overflow".to_string();
@@ -693,7 +679,7 @@ fn parse_epl_graphic_write(
         magnification_x: 1,
         magnification_y: 1,
         mode: GraphicFieldMode::default(),
-        zero_bits_black: false,
+        zero_bits_black: true,
     });
 
     Ok(Some((element, span.data_end)))

@@ -1,0 +1,23 @@
+{
+  "source": "Labelary public API",
+  "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+  "capture_date": "2026-12-01",
+  "timezone": "Asia/Shanghai",
+  "dpmm": 8,
+  "canvas_px": [
+    813,
+    1626
+  ],
+  "fixtures": [
+    {
+      "fixture": "zpl_spec_by_defaults.zpl",
+      "source_sha256": "4384b22eb22ea19fbf0e00ce4e593e9bd05a988904430878cc058adb2fa2f226",
+      "reference_sha256": "ec3196ce8649fd465b648a810d686318bef88bca97e3c4d6328103146d8dd6b7"
+    },
+    {
+      "fixture": "zpl_spec_field_reverse.zpl",
+      "source_sha256": "9133d070d592379d0760f8eebf0a469e954f13f5c25469a4a72598e4220f6a11",
+      "reference_sha256": "0f395107d345ccc5450f1d74b1341eee6b16583d896f8de7b9436e431f4cf524"
+    }
+  ]
+}
