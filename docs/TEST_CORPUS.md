@@ -6,6 +6,7 @@ Use this ledger to distinguish captured inputs, adapted templates, synthetic
 fixtures, external reference images and renderer baselines. Test execution and
 reference-update rules live in [Testing](TESTING.md).
 
+- [Independent page and drawing references](#independent-page-and-drawing-references) cover all five languages.
 - [ZPL and EPL](#zpl-and-epl): carrier captures, production templates and demos.
 - [TSPL](#tspl): real input sources and reference capture provenance.
 - [CPCL and DPL](#cpcl-and-dpl): vendor examples, manual samples and payload tests.
@@ -14,6 +15,54 @@ Specialized fixtures keep their provenance beside the data:
 [reverse encoding](../testdata/reverse/README.md),
 [vector output](../testdata/vector/README.md), and
 [Legacy DataMatrix](DATAMATRIX.md#legacy-ecc-000-140).
+
+## Independent page and drawing references
+
+The five jobs in [testdata/page-order](../testdata/page-order/) print the same
+two 64×40-dot pages at 8 dpmm. The first has an upper-left corner mark and a
+detached bar. The second moves the marks across the label. Two hand-specified
+sets of rectangles produce the expected PNGs. `e2e_page_order` checks language
+detection, page count, print order, and every pixel in the original and
+formatted jobs. Regenerate the page references with
+`python3 testdata/page-order/generate_references.py` (Pillow).
+
+The six single-label references below run through both `e2e_golden` and
+`e2e_diff_report`. Tests require the committed inputs and PNGs, compare exact
+dimensions and pixel values, and run offline. Run the drawing cases with
+`cargo test --test e2e_golden spec_` and the two-page jobs with
+`cargo test --test e2e_page_order`.
+
+| Fixtures | What the images verify | Source |
+|---|---|---|
+| `epl_spec_line_order`, `epl_spec_gw` | Black, white and overlapping XOR regions in draw order. Cleared-bit ink, byte order and the next command after a counted binary graphic. | [Zebra EPL2 Programming Guide, pp. 110, 117–120](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/epl2-pm-en.pdf#page=110) and [Zebra's GW byte example](https://cpws.zebra.com/cpws/docs/eltron/gw_command.htm) ([archived copy](https://web.archive.org/web/20220927071426id_/https://support.zebra.com/cpws/docs/eltron/gw_command.htm)) |
+| `dpl_spec_offsets`, `dpl_spec_recall` | Bottom-left placement across metric and imperial offsets. Repeat rows in a native image download, two independent magnifications, and clipping at the right paper edge. | [Honeywell DPL Command Reference, label-formatting commands](https://prod-edam.honeywell.com/content/dam/honeywell-edam/sps/ppr/en-us/public/products/printers/common/documents/sps-ppr-dpl-88-2360-01-b.pdf) and [Datamax I & W Class manual, Appendix O](https://www.waigha.com/files/datamax/I/i__w_programmers_manual_c.pdf#page=161) |
+| `zpl_spec_field_reverse`, `zpl_spec_by_defaults` | Reversal of overlapping fields at a shifted label home and reset after `^FS`. Code 39 module/ratio/height inheritance and a single-field height override. | [Zebra field reverse](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-fr.html) and [barcode field defaults](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-by.html) |
+
+The EPL `GW` input carries 24 raw bytes, including embedded line endings.
+The parser and formatter tests exercise both the comma and line-feed
+delimiters after the height and verify that the next command starts after
+exactly the declared byte count. In vector PDF this fixture embeds a 24×8
+image with an alpha mask. At one pixel per printer dot, Cairo reproduced the
+reference exactly. Poppler Splash and PDFium sampled some bitmap edges
+differently. At five pixels per dot, all three viewers matched the reference
+at every source-dot center.
+
+The EPL and DPL reference images use an 812×1624 canvas. Their independent
+generators are `testdata/unit/generate_epl_spec_references.py` and
+`testdata/unit/generate_dpl_spec_references.py` (Python and Pillow).
+The ZPL PNGs are unmodified Labelary captures from 2026-12-01 at 813×1626.
+The [capture manifest](../testdata/unit/zpl-spec-provenance.json) records the SHA-256 digests of the posted jobs and returned PNGs.
+To repeat a capture for inspection, run the following from the repository root
+with either ZPL fixture name. The command writes a separate file.
+
+```sh
+name=zpl_spec_field_reverse
+curl --fail --silent --show-error -H 'Accept: image/png' \
+  -H 'Content-Type: application/x-www-form-urlencoded' \
+  --data-binary "@testdata/unit/${name}.zpl" \
+  https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/ \
+  -o "/tmp/${name}.png"
+```
 
 ## ZPL and EPL
 
@@ -140,10 +189,13 @@ real source; nothing here is synthesized. Reference PNGs were rendered by
 
 ### Reference provenance
 
-`tspl_real_*.png` references were fetched from the labelixa API on
-2026-10-12 (before the anonymous daily quota reset). `auto_bootstrap_tspl`
-prefers labelixa on refetch and falls back to the renderer baseline when the
-quota is spent; both provenances are printed in the bootstrap log line.
+`tspl_spec_*` are original synthetic labels with independently calculated
+reference pixels. For the masks, regeneration command, and related geometry
+and barcode checks, see [offline checks against the TSC programming manual](TSPL_BASELINES.md#offline-checks-against-the-tsc-programming-manual).
+
+`tspl_real_*.png` references were fetched from the Labelixa API on
+2026-10-12. The golden suite and diff report require those committed
+captures and apply the per-label tolerances in [Diff thresholds](DIFF_THRESHOLDS.md).
 
 ## CPCL and DPL
 
@@ -158,10 +210,42 @@ corpus or a printer manual. The source tables record adaptations explicitly.
 | CPCL | `api.labelixa.com/v1/cpcl/render` | Recorded external comparison; an interpretation of the CPCL guide at 203 dpi covering a subset (text, BOX/LINE, 128/39/EAN-13/UPC-A). Same pipeline as the TSPL corpus. |
 | DPL | `layoutview.evolabel.com` (Layout view) | Recorded server-side DPL comparison (Evolabel print-applicator preview, ~11.8 px/mm ≈ 300 dpi). Not printer-verified; used as the external comparison like portakal was for TSPL triangulation. |
 
-Both clients cache under `testdata/labelixa_cache/` (gitignored) and fall
-back to the renderer baseline when offline — the golden tolerances record
-the honest cross-engine distance where a reference was fetched and guard
-regressions where the baseline was used.
+Both clients cache previews under `testdata/labelixa_cache/`. For CPCL, the
+golden suite and diff report require the five committed Labelixa captures and
+the four analytical references below. Missing files fail by name, including
+when `LABELIZE_UPDATE_GOLDEN` is set. The existing `cpcl_2d_graphics` renderer
+snapshot tracks the combined layout.
+
+### CPCL checks against the Zebra programming guide
+
+These original jobs follow Zebra's CPCL Programming Guide for Link-OS Enabled
+Printers (P1073699-001 Rev. A) and use one pixel per dot at 8 dpmm. Their expected masks
+are written as coordinates and rows of ink in
+[generate_cpcl_spec_references.py](../testdata/unit/generate_cpcl_spec_references.py).
+Run `python3 testdata/unit/generate_cpcl_spec_references.py` with Pillow to
+regenerate the four reference PNGs offline.
+
+| Case | Independent check | Zebra reference |
+|---|---|---|
+| `cpcl_spec_inverse_order` | A line overlaps existing black and white areas. Later ink crosses the inverted band. A diagonal exercises the stroke path. Line endpoints and stroke thickness are checked in printer dots. | [INVERSE-LINE, pp. 114–115](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/cpcl-link-os-pg-en.pdf#page=114), [LINE and measured output, pp. 118–119](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/cpcl-link-os-pg-en.pdf#page=118) |
+| `cpcl_spec_diagonals` | Ascending and descending 45° lines include their endpoints and extend to the right. A thickness argument of 3 produces a four-dot horizontal span. | [LINE output, p. 119](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/cpcl-link-os-pg-en.pdf#page=119) |
+| `cpcl_spec_eg`, `cpcl_spec_cg` | Hexadecimal and binary encodings print the same asymmetric artwork and a separate marker. The CG data contains CR, LF, NUL and non-UTF-8 bytes. The header offset moves both marks eight dots to the right. | [Header offset, p. 38](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/cpcl-link-os-pg-en.pdf#page=38), [CG, pp. 94–95](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/cpcl-link-os-pg-en.pdf#page=94), [EG, pp. 104–105](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/cpcl-link-os-pg-en.pdf#page=104) |
+| QR and PDF417 | RXing decodes the final PNGs at two module pitches per symbol. Pixel checks measure the QR finder and the PDF417 start pattern and row pitch. Pitch values use their absolute magnitude. A zero QR unit width, PDF417 module width or PDF417 row height suppresses the symbol and preserves the following graphic. | [PDF417, pp. 73–76](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/cpcl-link-os-pg-en.pdf#page=73), [QR, pp. 78–82](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/cpcl-link-os-pg-en.pdf#page=78) |
+
+The original single-bit output image on guide p. 119 shows that an axis-aligned
+line from device coordinate 30 to 200 spans 171 dots and thickness 25 spans
+26 dots. Applying this rule changes some Labelixa comparisons: shipping
+16.12% to 16.46%, route label 12.24% to 12.45%, and receipt 9.54% to 9.68%.
+All three use their existing thresholds. The refreshed `cpcl_2d_graphics`
+renderer snapshot changes only in its inverse-line region.
+
+The metric offset test also renders the same 10 × 6 mm label at 8 and 12
+dpmm. A 2 mm header offset and a graphic at (1 mm, 2 mm) put the first dot
+at (24, 16) and (36, 24), respectively.
+
+Zebra notes that a thick diagonal inverse line can invert some dots twice.
+The exact inverse-line case covers a one-dot diagonal. Printer-specific
+overlap on wider inverse diagonals remains unverified. [INVERSE-LINE example, p. 115](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/cpcl-link-os-pg-en.pdf#page=115)
 
 ### Parser and payload regression coverage
 

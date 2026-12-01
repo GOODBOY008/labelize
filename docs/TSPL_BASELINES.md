@@ -41,6 +41,27 @@ in [Test corpus](TEST_CORPUS.md#tspl).
 4. No hardware samples exist in the corpus yet; a TSC print scan always
    outranks both baselines.
 
+## Offline checks against the TSC programming manual
+
+The following original labels exercise examples from the **TSPL/TSPL2 Programming
+Manual v3.0**. Page numbers below refer to the printed pages. The independent
+reference PNGs contain one pixel per printer dot at 8 dpmm.
+
+| Case | Expected output | Manual |
+|---|---|---|
+| `tspl_spec_regions` | A black bar surrounds an erased hole. A final `REVERSE` rectangle crosses the hole, the remaining ink and the white exterior. Each dot is the exclusive-or of the surviving ink and the reverse rectangle. | [BAR, p. 52](https://fs.tscprinters.com/system/files/31-0000001-00_tspl_tspl2_programming_3_0.pdf#page=70), [ERASE, p. 80](https://fs.tscprinters.com/system/files/31-0000001-00_tspl_tspl2_programming_3_0.pdf#page=98), [REVERSE, p. 112](https://fs.tscprinters.com/system/files/31-0000001-00_tspl_tspl2_programming_3_0.pdf#page=130) |
+| `tspl_spec_direction_1`, `tspl_spec_direction_0` | A reference offset places an L and a detached bar on a 41 × 27 dot label. With direction 0, the dot at `(x, y)` moves to `(40 − x, 26 − y)`. | [DIRECTION and REFERENCE, pp. 17–18](https://fs.tscprinters.com/system/files/31-0000001-00_tspl_tspl2_programming_3_0.pdf#page=35) |
+| Circle and ellipse geometry | At 8 and 12 dpmm, the test checks the four extrema, points on each arc, and white space inside and outside a circle and two ellipses. A one-dot neighborhood around each expected arc point allows for edge rasterization. | [CIRCLE and ELLIPSE, pp. 72–73](https://fs.tscprinters.com/system/files/31-0000001-00_tspl_tspl2_programming_3_0.pdf#page=90) |
+| QR and ECC200 Data Matrix | RXing scans the final PNG for the original payload. A separate check measures the ink bounds and every 3 × 3 or 5 × 5 dot module of a 21 × 21 QR and an 8-row, 32-column Data Matrix. | [DMATRIX, pp. 76–78](https://fs.tscprinters.com/system/files/31-0000001-00_tspl_tspl2_programming_3_0.pdf#page=94), [QRCODE, pp. 96–99](https://fs.tscprinters.com/system/files/31-0000001-00_tspl_tspl2_programming_3_0.pdf#page=114) |
+
+To regenerate the three `tspl_spec_*.png` references, run
+`python3 testdata/unit/generate_tspl_spec_references.py` with Pillow installed.
+Its coordinate masks are the source of the expected pixels. The golden suite
+and diff report require these references and the two analytical `BITMAP` PNGs
+below to be present. Both compare exact dimensions and RGBA pixels. They also
+protect the five committed Labelixa captures, which use their individual
+percentage tolerances. The golden update switch applies only to TSPL snapshots.
+
 ## PDF417 counted payloads
 
 `PDF417 …,L5,,ABCD` encodes the five bytes `,ABCD`. Labelize counts every

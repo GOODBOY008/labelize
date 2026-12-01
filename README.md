@@ -430,7 +430,7 @@ attribution. No independent overall validation is claimed.
 
 ### EPL
 
-`N` (new label) · `A` (text) · `B` (1D barcodes — Code 128, Code 39, EAN-13/8, UPC-A/E, 2-of-5, Codabar, …) · `b` (2D: QR, DataMatrix, Aztec, PDF417, MaxiCode) · `LO`/`LW` (black/white line) · `LS` (diagonal) · `X` (box) · `GW` (graphic write) · `R` (reference point) · `P` (print)
+`N` (new label) · `A` (text) · `B` (1D barcodes — Code 128, Code 39, EAN-13/8, UPC-A/E, 2-of-5, Codabar, …) · `b` (2D: QR, DataMatrix, Aztec, PDF417, MaxiCode) · `LO`/`LE`/`LW` (black, exclusive-OR and white lines) · `LS` (diagonal) · `X` (box) · `GW` (counted bitmap, zero bits print black) · `R` (reference point) · `P` (print)
 
 ### TSPL / TSC
 

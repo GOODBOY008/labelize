@@ -15,6 +15,15 @@ pub struct CompareResult {
 /// Compare two PNG byte slices. Generates a diff image when pixels differ.
 /// Uses per-channel threshold of 32 (matching existing implementation).
 pub fn compare_images(actual: &[u8], expected: &[u8], _tolerance: f64) -> CompareResult {
+    compare_with_channel_threshold(actual, expected, 32)
+}
+
+/// Count every differing pixel, including a single grey level or a different canvas extent.
+pub fn compare_images_exact(actual: &[u8], expected: &[u8]) -> CompareResult {
+    compare_with_channel_threshold(actual, expected, 0)
+}
+
+fn compare_with_channel_threshold(actual: &[u8], expected: &[u8], threshold: u8) -> CompareResult {
     let actual_img = image::load_from_memory(actual)
         .expect("decode actual PNG")
         .to_rgba8();
@@ -48,7 +57,7 @@ pub fn compare_images(actual: &[u8], expected: &[u8], _tolerance: f64) -> Compar
         for x in 0..w {
             let a = actual_img.get_pixel(x, y);
             let e = expected_img.get_pixel(x, y);
-            let differs = (0..4).any(|i| (a[i] as i16 - e[i] as i16).unsigned_abs() > 32);
+            let differs = (0..4).any(|i| a[i].abs_diff(e[i]) > threshold);
             if differs {
                 diff_count += 1;
                 diff_img.put_pixel(x, y, image::Rgba([255, 0, 0, 255]));

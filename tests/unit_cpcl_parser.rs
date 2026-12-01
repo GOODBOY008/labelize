@@ -357,20 +357,34 @@ fn graphics_map_box_line_and_inverse() {
         other => panic!("expected GraphicBox, got {other:?}"),
     }
     match &label.elements[1] {
-        LabelElement::GraphicBox(b) => assert_eq!((b.width, b.height), (190, 2)),
+        LabelElement::GraphicBox(b) => assert_eq!((b.width, b.height), (191, 3)),
         other => panic!("horizontal LINE, got {other:?}"),
     }
     match &label.elements[2] {
-        LabelElement::GraphicBox(b) => assert_eq!((b.width, b.height), (4, 190)),
+        LabelElement::GraphicBox(b) => assert_eq!((b.width, b.height), (5, 191)),
         other => panic!("vertical LINE, got {other:?}"),
     }
     match &label.elements[3] {
-        LabelElement::InvertRegion(r) => {
-            assert_eq!((r.position.x, r.position.y), (0, 250));
-            assert_eq!((r.width, r.height), (300, 30));
+        LabelElement::GraphicBox(b) => {
+            assert!(b.reverse_print.value);
+            assert_eq!((b.position.x, b.position.y), (0, 250));
+            assert_eq!((b.width, b.height, b.border_thickness), (301, 31, 31));
         }
-        other => panic!("expected InvertRegion, got {other:?}"),
+        other => panic!("expected inverse LINE, got {other:?}"),
     }
+}
+
+#[test]
+fn line_endpoints_include_one_device_dot_in_physical_units() {
+    // At 24 dpmm, one dot on this 203 dpi printer occupies three output dots.
+    let labels = CpclParser::with_dpmm(24)
+        .parse(b"! 0 203 203 20 1\r\nIN-MILLIMETERS\r\nLINE 2 1 1 1 0\r\nPRINT\r\n")
+        .unwrap();
+    let LabelElement::GraphicBox(line) = &labels[0].elements[0] else {
+        panic!("expected horizontal LINE");
+    };
+    assert_eq!((line.position.x, line.position.y), (24, 24));
+    assert_eq!((line.width, line.height), (27, 3));
 }
 
 #[test]

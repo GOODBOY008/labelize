@@ -129,6 +129,40 @@ fn column_and_row_offsets_apply() {
 }
 
 #[test]
+fn metric_offsets_and_the_inch_reset_position_subsequent_graphics() {
+    let source = include_bytes!("../testdata/unit/dpl_spec_offsets.dpl");
+    for (dpmm, expected) in [
+        (
+            8,
+            [(80, 140, 120, 20), (80, 160, 20, 80), (508, 406, 102, 51)],
+        ),
+        (
+            12,
+            [
+                (120, 210, 180, 30),
+                (120, 240, 30, 120),
+                (762, 610, 152, 76),
+            ],
+        ),
+    ] {
+        let labels = Language::Dpl.parse(source, dpmm).unwrap();
+        assert_eq!(labels.len(), 1);
+        let elements = &labels[0].elements;
+        assert_eq!(elements.len(), expected.len());
+        for (element, bounds) in elements.iter().zip(expected) {
+            let LabelElement::GraphicBox(line) = element else {
+                panic!("expected filled line, got {element:?}");
+            };
+            assert!(line.position.from_bottom);
+            assert_eq!(
+                (line.position.x, line.position.y, line.width, line.height),
+                bounds
+            );
+        }
+    }
+}
+
+#[test]
 fn smooth_font9_point_sizes() {
     let label = parse_one(&dpl(&[
         "L",
@@ -677,6 +711,34 @@ fn native_stored_images_expand_bottom_up_repeat_rows_and_survive_between_formats
             panic!("expected image");
         };
         assert_eq!(image.data, expected);
+    }
+}
+
+#[test]
+fn native_image_recalls_preserve_artwork_with_independent_field_magnifications() {
+    let label = parse_one(include_bytes!("../testdata/unit/dpl_spec_recall.dpl"));
+    let expected = [(120, 200, 10, 3), (780, 600, 3, 8)];
+    assert_eq!(label.elements.len(), expected.len());
+    for (element, placement) in label.elements.iter().zip(expected) {
+        let LabelElement::GraphicField(field) = element else {
+            panic!("expected stored graphic, got {element:?}");
+        };
+        assert_eq!(
+            (
+                field.position.x,
+                field.position.y,
+                field.magnification_x,
+                field.magnification_y
+            ),
+            placement
+        );
+        assert!(field.position.from_bottom);
+        assert_eq!(field.row_bytes, 2);
+        // Top-down ink rows. Right-edge clipping is resolved during rendering.
+        assert_eq!(
+            field.data,
+            [0xc0, 1, 0x20, 14, 0x20, 14, 0x20, 14, 0x41, 0x80, 0x80, 0x83]
+        );
     }
 }
 

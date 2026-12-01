@@ -1,8 +1,10 @@
 mod common;
+#[path = "common/language_goldens.rs"]
+mod language_goldens;
 #[path = "common/reverse_golden.rs"]
 mod reverse_golden;
 
-use labelize::DrawerOptions;
+use labelize::{DrawerOptions, Language};
 
 use common::image_compare;
 use common::labelary_client;
@@ -109,85 +111,13 @@ fn auto_bootstrap_zpl(content: &str, path: &std::path::Path, name: &str) {
 /// Auto-generate a missing golden reference PNG for an EPL test.
 ///
 /// EPL is not supported by the Labelary API, so the renderer baseline is always used.
-fn auto_bootstrap_epl(content: &str, path: &std::path::Path, name: &str) {
+fn auto_bootstrap_epl(content: &[u8], path: &std::path::Path, name: &str) {
     eprintln!(
         "[bootstrap] '{}': using renderer baseline for EPL (813×1626)",
         name
     );
     let opts = render_helpers::default_options();
     let png = render_helpers::render_epl_to_png(content, opts);
-    std::fs::create_dir_all(path.parent().unwrap()).ok();
-    std::fs::write(path, &png).expect("write auto-generated golden PNG");
-}
-
-/// Auto-generate a missing golden reference PNG for a TSPL test.
-///
-/// No public TSPL reference renderer exists, so the renderer baseline is
-/// always used (same convention as EPL).
-fn auto_bootstrap_tspl(content: &str, path: &std::path::Path, name: &str) {
-    let opts = render_helpers::unit_options();
-    let png = match common::labelixa_client::labelixa_render(content) {
-        Some(fetched) => {
-            let labels = render_helpers::parse_tspl(content.as_bytes());
-            let (w, h) = labels
-                .first()
-                .and_then(|l| l.label_width_mm.zip(l.label_height_mm))
-                .map(|(w, h)| {
-                    (
-                        (w * opts.dpmm as f64).ceil() as u32,
-                        (h * opts.dpmm as f64).ceil() as u32,
-                    )
-                })
-                .unwrap_or((812, 1624));
-            let padded = common::labelary_client::pad_png_to_size(&fetched, w, h);
-            eprintln!(
-                "[bootstrap] '{}': fetched from labelixa, padded to {}x{}",
-                name, w, h
-            );
-            padded
-        }
-        None => {
-            eprintln!("[bootstrap] '{}': using renderer baseline for TSPL", name);
-            render_helpers::render_tspl_to_png(content, opts)
-        }
-    };
-    std::fs::create_dir_all(path.parent().unwrap()).ok();
-    std::fs::write(path, &png).expect("write auto-generated golden PNG");
-}
-
-/// Auto-generate a missing golden reference PNG for a CPCL test.
-///
-/// labelixa.com renders a CPCL subset (203-dpi interpretation of the CPCL
-/// guide); its PNG pads to the fixture's declared header height /
-/// PAGE-WIDTH canvas. When the service is unavailable the renderer
-/// baseline is used (same convention as EPL/TSPL).
-fn auto_bootstrap_cpcl(content: &str, path: &std::path::Path, name: &str) {
-    let opts = render_helpers::unit_options();
-    let png = match common::labelixa_client::labelixa_render_cpcl(content) {
-        Some(fetched) => {
-            let labels = render_helpers::parse_cpcl(content.as_bytes());
-            let (w, h) = labels
-                .first()
-                .and_then(|l| l.label_width_mm.zip(l.label_height_mm))
-                .map(|(w, h)| {
-                    (
-                        (w * opts.dpmm as f64).ceil() as u32,
-                        (h * opts.dpmm as f64).ceil() as u32,
-                    )
-                })
-                .unwrap_or((576, 812));
-            let padded = common::labelary_client::pad_png_to_size(&fetched, w, h);
-            eprintln!(
-                "[bootstrap] '{}': fetched from labelixa (cpcl), padded to {}x{}",
-                name, w, h
-            );
-            padded
-        }
-        None => {
-            eprintln!("[bootstrap] '{}': using renderer baseline for CPCL", name);
-            render_helpers::render_cpcl_to_png(content, opts)
-        }
-    };
     std::fs::create_dir_all(path.parent().unwrap()).ok();
     std::fs::write(path, &png).expect("write auto-generated golden PNG");
 }
@@ -280,11 +210,11 @@ fn golden_epl_with_tolerance(name: &str, tolerance: f64) {
 
     // Auto-generate the reference PNG if it doesn't exist yet.
     if !expected.exists() {
-        let content = std::fs::read_to_string(&input).expect("read input");
+        let content = std::fs::read(&input).expect("read input");
         auto_bootstrap_epl(&content, &expected, name);
     }
 
-    let content = std::fs::read_to_string(&input).expect("read input");
+    let content = std::fs::read(&input).expect("read input");
     let actual_png = render_helpers::render_epl_to_png(&content, render_helpers::default_options());
     let expected_png = std::fs::read(&expected).expect("read golden");
     let result = image_compare::compare_images(&actual_png, &expected_png, tolerance);
@@ -966,56 +896,103 @@ fn golden_bring() {
     golden_zpl_with_tolerance("bring", 3.5);
 }
 
-/// Run a golden-file comparison for a TSPL test case.
-///
-/// Canvas dimensions come from the fixture's own `SIZE` command via
-/// `render_tspl_to_png` (falling back to `unit_options()`); the reference is
-/// the renderer baseline, so the tolerance only guards regressions.
-fn golden_tspl_with_tolerance(name: &str, tolerance: f64) {
+/// Compare an independent unit reference or a TSPL/CPCL renderer snapshot.
+fn golden_unit(language: Language, name: &str) {
+    let ext = language.name();
     let dir = testdata_dir();
-    let input = if dir.join("unit").join(format!("{}.tspl", name)).exists() {
-        dir.join("unit").join(format!("{}.tspl", name))
+    let unit_dir = dir.join("unit");
+    let fixed = language_goldens::fixed_tolerance(ext, name);
+    let tolerance = match language {
+        Language::Tspl | Language::Cpcl => fixed.unwrap_or(0.01),
+        _ => fixed.expect("unit fixture must have a registered independent reference"),
+    };
+    if fixed.is_some() {
+        language_goldens::require_fixture(&unit_dir, ext, name);
+    }
+    let unit_input = unit_dir.join(format!("{name}.{ext}"));
+    let input = if unit_input.exists() {
+        unit_input
     } else {
-        dir.join(format!("{}.tspl", name))
+        dir.join(format!("{name}.{ext}"))
     };
     let expected = input.with_extension("png");
 
     if !input.exists() {
-        eprintln!("SKIP {}: missing TSPL input", name);
+        eprintln!("SKIP {name}: missing {ext} input");
         return;
     }
 
-    // Auto-generate the reference PNG if it doesn't exist yet.
-    if !expected.exists() {
-        let content = std::fs::read_to_string(&input).expect("read input");
-        auto_bootstrap_tspl(&content, &expected, name);
+    let content = std::fs::read(&input).expect("read input");
+    if fixed.is_none() && !expected.exists() {
+        let options = render_helpers::unit_options();
+        let fallback = if language == Language::Cpcl {
+            (576, 812)
+        } else {
+            (812, 1624)
+        };
+        let png = language_goldens::bootstrap_preview(language, &content, options, fallback);
+        std::fs::write(&expected, png).expect("write auto-generated golden PNG");
     }
-
-    let content = std::fs::read_to_string(&input).expect("read input");
-    let actual_png = render_helpers::render_tspl_to_png(&content, render_helpers::unit_options());
+    let actual_png = language_goldens::render_unit(language, &content);
     let expected_png = std::fs::read(&expected).expect("read golden");
-    let result = image_compare::compare_images(&actual_png, &expected_png, tolerance);
-
+    let result = if fixed == Some(0.0) {
+        image_compare::compare_images_exact(&actual_png, &expected_png)
+    } else {
+        image_compare::compare_images(&actual_png, &expected_png, tolerance)
+    };
     if result.diff_percent > tolerance {
         if let Some(ref diff_img) = result.diff_image {
             image_compare::save_diff_image(name, diff_img);
         }
     }
 
-    if std::env::var("LABELIZE_UPDATE_GOLDEN").is_ok() && result.diff_percent > 0.0 {
+    if fixed.is_none()
+        && std::env::var("LABELIZE_UPDATE_GOLDEN").is_ok()
+        && result.diff_percent > 0.0
+    {
         std::fs::write(&expected, &actual_png).expect("update golden file");
         return;
     }
 
     assert!(
         result.diff_percent <= tolerance,
-        "TSPL golden test '{}' FAILED: {:.2}% pixel diff (tolerance: {:.2}%), dims: actual={:?}, expected={:?}",
+        "{ext} golden test '{}' FAILED: {:.6}% pixel diff (tolerance: {:.2}%), dims: actual={:?}, expected={:?}",
         name,
         result.diff_percent,
         tolerance,
         result.actual_dims,
         result.expected_dims,
     );
+}
+
+#[test]
+fn golden_epl_spec_line_order() {
+    golden_unit(Language::Epl, "epl_spec_line_order");
+}
+
+#[test]
+fn golden_epl_spec_gw() {
+    golden_unit(Language::Epl, "epl_spec_gw");
+}
+
+#[test]
+fn golden_dpl_spec_offsets() {
+    golden_unit(Language::Dpl, "dpl_spec_offsets");
+}
+
+#[test]
+fn golden_dpl_spec_recall() {
+    golden_unit(Language::Dpl, "dpl_spec_recall");
+}
+
+#[test]
+fn golden_zpl_spec_field_reverse() {
+    golden_unit(Language::Zpl, "zpl_spec_field_reverse");
+}
+
+#[test]
+fn golden_zpl_spec_by_defaults() {
+    golden_unit(Language::Zpl, "zpl_spec_by_defaults");
 }
 
 // ── EPL golden tests ──────────────────────────────────────────────
@@ -1042,12 +1019,27 @@ fn golden_epl2_showcase() {
 /// stripe pattern and TSC's published BITMAP cell grid, respectively.
 #[test]
 fn golden_tspl_bitmap_hex() {
-    golden_tspl_with_tolerance("tspl_bitmap_hex", 0.0);
+    golden_unit(Language::Tspl, "tspl_bitmap_hex");
 }
 
 #[test]
 fn golden_tspl_bitmap_manual() {
-    golden_tspl_with_tolerance("tspl_bitmap_manual", 0.0);
+    golden_unit(Language::Tspl, "tspl_bitmap_manual");
+}
+
+#[test]
+fn golden_tspl_spec_regions() {
+    golden_unit(Language::Tspl, "tspl_spec_regions");
+}
+
+#[test]
+fn golden_tspl_spec_direction_0() {
+    golden_unit(Language::Tspl, "tspl_spec_direction_0");
+}
+
+#[test]
+fn golden_tspl_spec_direction_1() {
+    golden_unit(Language::Tspl, "tspl_spec_direction_1");
 }
 
 /// Shipping-label snippet: SIZE dims drive the canvas, TEXT with magnified
@@ -1056,7 +1048,7 @@ fn golden_tspl_bitmap_manual() {
 /// baseline (0.00% at rest); the tolerance guards regressions only.
 #[test]
 fn golden_tspl_shipping() {
-    golden_tspl_with_tolerance("tspl_shipping", 0.01);
+    golden_unit(Language::Tspl, "tspl_shipping");
 }
 
 /// Text coverage: all resident font cells 1-8 with independent x/y
@@ -1064,7 +1056,7 @@ fn golden_tspl_shipping() {
 /// SHIFT offsets, and an ERASE/REVERSE region pair.
 #[test]
 fn golden_tspl_text_styles() {
-    golden_tspl_with_tolerance("tspl_text_styles", 0.01);
+    golden_unit(Language::Tspl, "tspl_text_styles");
 }
 
 /// Graphics + raw-payload coverage: BITMAP hex text, PDF417 with the
@@ -1072,7 +1064,7 @@ fn golden_tspl_text_styles() {
 /// ELLIPSE and a rounded BOX.
 #[test]
 fn golden_tspl_graphics() {
-    golden_tspl_with_tolerance("tspl_graphics", 0.01);
+    golden_unit(Language::Tspl, "tspl_graphics");
 }
 
 // ── TSPL real-world corpus goldens ─────────────────────────────────
@@ -1083,34 +1075,34 @@ fn golden_tspl_graphics() {
 /// Pure-text probe label from the filament-db project fixtures.
 #[test]
 fn golden_tspl_real_probe_text() {
-    golden_tspl_with_tolerance("tspl_real_probe_text", 2.0);
+    golden_unit(Language::Tspl, "tspl_real_probe_text");
 }
 
 /// Full capability probe (all element kinds incl. REVERSE and 2x-magnified
 /// text) — carries the known open-question diffs.
 #[test]
 fn golden_tspl_real_probe_full() {
-    golden_tspl_with_tolerance("tspl_real_probe_full", 12.5);
+    golden_unit(Language::Tspl, "tspl_real_probe_full");
 }
 
 /// 3D-printing drybox label.
 #[test]
 fn golden_tspl_real_drybox() {
-    golden_tspl_with_tolerance("tspl_real_drybox", 8.5);
+    golden_unit(Language::Tspl, "tspl_real_drybox");
 }
 
 /// TSC TE210 hardware capture ("working" per the repo) — the closest thing
 /// to ground truth in the corpus.
 #[test]
 fn golden_tspl_real_te210() {
-    golden_tspl_with_tolerance("tspl_real_te210", 9.0);
+    golden_unit(Language::Tspl, "tspl_real_te210");
 }
 
 /// Russian warehouse app template; \${placeholder} text renders literally
 /// (documented in the corpus doc).
 #[test]
 fn golden_tspl_real_sklad() {
-    golden_tspl_with_tolerance("tspl_real_sklad", 9.0);
+    golden_unit(Language::Tspl, "tspl_real_sklad");
 }
 
 /// TSC documentation-style compound options: `PDF417 …,E30R4C4L12` packs
@@ -1118,7 +1110,7 @@ fn golden_tspl_real_sklad() {
 /// Reference is the renderer baseline; guards the compound-token splitter.
 #[test]
 fn golden_tspl_graphics_doc_style() {
-    golden_tspl_with_tolerance("tspl_graphics_doc_style", 0.01);
+    golden_unit(Language::Tspl, "tspl_graphics_doc_style");
 }
 
 // ── DPL golden tests ──────────────────────────────────────────────
@@ -1210,59 +1202,24 @@ fn golden_dpl_text_styles() {
 
 // ── CPCL golden tests ──────────────────────────────────────────────
 
-/// Run a golden-file comparison for a CPCL test case.
-///
-/// Canvas dimensions come from the fixture's own header height and
-/// PAGE-WIDTH via `render_cpcl_to_png` (falling back to `unit_options()`);
-/// the reference is labelixa's CPCL renderer when reachable and the
-/// renderer baseline otherwise, so the tolerance records the honest
-/// labelize-vs-labelixa distance where fetched and guards regressions
-/// where self-referenced.
-fn golden_cpcl_with_tolerance(name: &str, tolerance: f64) {
-    let dir = testdata_dir();
-    let input = if dir.join("unit").join(format!("{}.cpcl", name)).exists() {
-        dir.join("unit").join(format!("{}.cpcl", name))
-    } else {
-        dir.join(format!("{}.cpcl", name))
-    };
-    let expected = input.with_extension("png");
+#[test]
+fn golden_cpcl_spec_inverse_order() {
+    golden_unit(Language::Cpcl, "cpcl_spec_inverse_order");
+}
 
-    if !input.exists() {
-        eprintln!("SKIP {}: missing CPCL input", name);
-        return;
-    }
+#[test]
+fn golden_cpcl_spec_diagonals() {
+    golden_unit(Language::Cpcl, "cpcl_spec_diagonals");
+}
 
-    // Auto-generate the reference PNG if it doesn't exist yet.
-    if !expected.exists() {
-        let content = std::fs::read_to_string(&input).expect("read input");
-        auto_bootstrap_cpcl(&content, &expected, name);
-    }
+#[test]
+fn golden_cpcl_spec_eg() {
+    golden_unit(Language::Cpcl, "cpcl_spec_eg");
+}
 
-    let content = std::fs::read_to_string(&input).expect("read input");
-    let actual_png = render_helpers::render_cpcl_to_png(&content, render_helpers::unit_options());
-    let expected_png = std::fs::read(&expected).expect("read golden");
-    let result = image_compare::compare_images(&actual_png, &expected_png, tolerance);
-
-    if result.diff_percent > tolerance {
-        if let Some(ref diff_img) = result.diff_image {
-            image_compare::save_diff_image(name, diff_img);
-        }
-    }
-
-    if std::env::var("LABELIZE_UPDATE_GOLDEN").is_ok() && result.diff_percent > 0.0 {
-        std::fs::write(&expected, &actual_png).expect("update golden file");
-        return;
-    }
-
-    assert!(
-        result.diff_percent <= tolerance,
-        "CPCL golden test '{}' FAILED: {:.2}% pixel diff (tolerance: {:.2}%), dims: actual={:?}, expected={:?}",
-        name,
-        result.diff_percent,
-        tolerance,
-        result.actual_dims,
-        result.expected_dims,
-    );
+#[test]
+fn golden_cpcl_spec_cg() {
+    golden_unit(Language::Cpcl, "cpcl_spec_cg");
 }
 
 /// Mobile shipping-label snippet: header-declared height with PAGE-WIDTH
@@ -1274,7 +1231,7 @@ fn golden_cpcl_with_tolerance(name: &str, tolerance: f64) {
 /// calibration lands.
 #[test]
 fn golden_cpcl_shipping() {
-    golden_cpcl_with_tolerance("cpcl_shipping", 17.5);
+    golden_unit(Language::Cpcl, "cpcl_shipping");
 }
 
 /// 2-D + unit coverage: QR with the CPCL payload conventions (`MA,`,
@@ -1285,7 +1242,7 @@ fn golden_cpcl_shipping() {
 /// 0.01% guards regressions only.
 #[test]
 fn golden_cpcl_2d_graphics() {
-    golden_cpcl_with_tolerance("cpcl_2d_graphics", 0.01);
+    golden_unit(Language::Cpcl, "cpcl_2d_graphics");
 }
 
 /// Auto-generate a missing golden reference PNG for a real-provenance
@@ -1374,30 +1331,23 @@ fn golden_dpl_real_with_tolerance(name: &str, tolerance: f64, w_mm: u32, h_mm: u
     );
 }
 
-/// Real-provenance corpus — CPCL: the MIT-licensed
-/// Labelixa/thermal-printer-examples collection (official renderer-vendor
-/// corpus); references from labelixa's CPCL renderer.
-fn golden_cpcl_real_with_tolerance(name: &str, tolerance: f64) {
-    golden_cpcl_with_tolerance(name, tolerance);
-}
-
 /// Asset tag (2x1"): fonts 4/7 + Code 39 with HRI off, ratio 2.
 #[test]
 fn golden_cpcl_real_asset_tag() {
-    golden_cpcl_real_with_tolerance("cpcl_real_asset_tag", 18.5);
+    golden_unit(Language::Cpcl, "cpcl_real_asset_tag");
 }
 
 /// Delivery route label (2x2"): BOX border, LINE rule, rotated TEXT270,
 /// Code 128.
 #[test]
 fn golden_cpcl_real_route_label() {
-    golden_cpcl_real_with_tolerance("cpcl_real_route_label", 13.0);
+    golden_unit(Language::Cpcl, "cpcl_real_route_label");
 }
 
 /// Delivery note receipt (2x3"): text block, LINE, Code 128.
 #[test]
 fn golden_cpcl_real_receipt() {
-    golden_cpcl_real_with_tolerance("cpcl_real_receipt", 10.5);
+    golden_unit(Language::Cpcl, "cpcl_real_receipt");
 }
 
 /// DPL manual Appendix B Figure B-1: electronic component label (smooth
@@ -1420,5 +1370,5 @@ fn golden_dpl_real_manual_order() {
 /// honest cross-engine distance.
 #[test]
 fn golden_cpcl_manual_examples() {
-    golden_cpcl_with_tolerance("cpcl_manual_examples", 15.0);
+    golden_unit(Language::Cpcl, "cpcl_manual_examples");
 }

@@ -215,7 +215,7 @@ fn one_dot_diagonals_keep_ink_along_their_full_length() {
         (20, 320, 320, 20),
     ] {
         let source =
-            format!("! 0 203 203 400 1\nPAGE-WIDTH 400\nLINE {x0} {y0} {x1} {y1} 1\nPRINT\n");
+            format!("! 0 203 203 400 1\nPAGE-WIDTH 400\nLINE {x0} {y0} {x1} {y1} 0\nPRINT\n");
         let label = parse_labels(Language::Cpcl, source.as_bytes(), 8)
             .unwrap()
             .remove(0);
@@ -261,7 +261,8 @@ fn one_dot_diagonals_keep_ink_along_their_full_length() {
 
 #[test]
 fn shallow_multi_dot_diagonals_preserve_raster_ink() {
-    for thickness in [2, 3, 8] {
+    // The inclusive CPCL width parameter yields strokes of 2, 3, and 8 dots.
+    for width_parameter in [1, 2, 7] {
         for rise in [1, 3, 20] {
             for reverse in [false, true] {
                 let (y0, y1) = if reverse {
@@ -270,7 +271,7 @@ fn shallow_multi_dot_diagonals_preserve_raster_ink() {
                     (20, 20 + rise)
                 };
                 let source = format!(
-                    "! 0 203 203 100 1\nPAGE-WIDTH 400\nLINE 20 {y0} 320 {y1} {thickness}\nPRINT\n"
+                    "! 0 203 203 100 1\nPAGE-WIDTH 400\nLINE 20 {y0} 320 {y1} {width_parameter}\nPRINT\n"
                 );
                 let label = parse_labels(Language::Cpcl, source.as_bytes(), 8)
                     .unwrap()
@@ -352,7 +353,7 @@ fn compare_compositing(language: Language, source: &[u8]) {
 fn local_compositing_preserves_draw_order_and_exact_binary_pixels() {
     compare_compositing(
         Language::Cpcl,
-        b"! 0 203 203 320 1\nPAGE-WIDTH 400\nLINE 20 20 320 23 2\nBOX 100 0 120 50 20\nPRINT\n",
+        b"! 0 203 203 320 1\nPAGE-WIDTH 400\nLINE 20 20 320 23 1\nBOX 100 0 120 50 20\nPRINT\n",
     );
     compare_compositing(
         Language::Zpl,

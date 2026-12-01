@@ -22,10 +22,10 @@ fn cache_dir() -> PathBuf {
     dir
 }
 
-fn cache_key(endpoint: &str, source: &str) -> String {
+fn cache_key(endpoint: &str, source: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(endpoint.as_bytes());
-    hasher.update(source.as_bytes());
+    hasher.update(source);
     hasher
         .finalize()
         .iter()
@@ -46,21 +46,8 @@ fn rate_limit() {
     *last = Some(Instant::now());
 }
 
-/// Render TSPL to a PNG via the labelixa API, with disk caching.
-/// Returns None when the service is unreachable, errors, or the quota is
-/// exhausted (X-RateLimit-Remaining: 0).
-pub fn labelixa_render(tspl: &str) -> Option<Vec<u8>> {
-    render_via_labelixa("tspl", tspl)
-}
-
-/// Render CPCL to a PNG via the labelixa API (same contract as
-/// [`labelixa_render`]; the CPCL endpoint is an interpretation of the
-/// CPCL guide at 203 dpi and covers a subset of commands).
-pub fn labelixa_render_cpcl(cpcl: &str) -> Option<Vec<u8>> {
-    render_via_labelixa("cpcl", cpcl)
-}
-
-fn render_via_labelixa(lang: &str, source: &str) -> Option<Vec<u8>> {
+/// Render raw printer bytes with the requested Labelixa endpoint and disk cache.
+pub fn render_via_labelixa(lang: &str, source: &[u8]) -> Option<Vec<u8>> {
     let key = cache_key(lang, source);
     let cache_path = cache_dir().join(format!("{}.png", key));
 
@@ -77,7 +64,7 @@ fn render_via_labelixa(lang: &str, source: &str) -> Option<Vec<u8>> {
     let resp = client
         .post(format!("https://api.labelixa.com/v1/{lang}/render"))
         .header("Content-Type", "text/plain")
-        .body(source.to_string())
+        .body(source.to_vec())
         .send()
         .ok()?;
 

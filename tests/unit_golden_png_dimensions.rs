@@ -40,8 +40,8 @@ fn tspl_fixture_dims(path: &std::path::Path) -> Option<(u32, u32)> {
 /// PAGE-WIDTH, at 8 dpmm — CPCL goldens are header-driven like TSPL's
 /// SIZE-driven ones.
 fn cpcl_fixture_dims(path: &std::path::Path) -> Option<(u32, u32)> {
-    let content = std::fs::read_to_string(path).ok()?;
-    let labels = render_helpers::parse_cpcl(content.as_bytes());
+    let content = std::fs::read(path).ok()?;
+    let labels = render_helpers::parse_cpcl(&content);
     let label = labels.first()?;
     let dpmm = 8.0_f64;
     let w = label.label_width_mm? * dpmm;

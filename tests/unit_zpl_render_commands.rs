@@ -23,6 +23,26 @@ fn pixels(data: impl AsRef<[u8]>) -> image::GrayImage {
 }
 
 #[test]
+fn field_reverse_toggles_only_ink_and_resets_at_the_field_separator() {
+    let image = pixels(include_bytes!(
+        "../testdata/unit/zpl_spec_field_reverse.zpl"
+    ));
+    // Coordinates include ^LH11,17. At y=28 the C003 bitmap row toggles
+    // two dots off inside the first box and two on beyond its right edge.
+    // At y=36 the all-ink row overlaps the second reverse field, followed
+    // by an ordinary black box that fills part of the reversed area.
+    for (y, black_runs) in [
+        (28, [28..40, 42..51, 54..56]),
+        (36, [28..40, 45..51, 52..63]),
+    ] {
+        for x in 0..image.width() {
+            let ink = black_runs.iter().any(|run| run.contains(&x));
+            assert_eq!(image.get_pixel(x, y)[0] == 0, ink, "({x}, {y})");
+        }
+    }
+}
+
+#[test]
 fn b0_uses_aztec_encoder_with_the_same_parameters_as_bo() {
     let source = "^XA^FO32,32^B0R,3,N,23^FDABC123^FS^XZ";
     let labels = parse(source);
