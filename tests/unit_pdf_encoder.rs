@@ -27,7 +27,7 @@ fn pdf_starts_with_pdf_header() {
 }
 
 #[test]
-fn pdf_contains_mediabox() {
+fn pdf_preserves_raster_page_dimensions() {
     let img = RgbaImage::from_pixel(100, 100, Rgba([255, 255, 255, 255]));
     let opts = DrawerOptions {
         label_width_mm: 102.0,
@@ -37,6 +37,25 @@ fn pdf_contains_mediabox() {
     };
     let mut buf = Vec::new();
     encode_pdf(&img, &opts, &mut buf).expect("encode_pdf failed");
-    let content = String::from_utf8_lossy(&buf);
-    assert!(content.contains("MediaBox"), "PDF should contain MediaBox");
+    let pdf = lopdf::Document::load_mem(&buf).unwrap();
+    let page = pdf.get_pages()[&1];
+    let bounds = pdf
+        .get_dictionary(page)
+        .unwrap()
+        .get(b"MediaBox")
+        .unwrap()
+        .as_array()
+        .unwrap();
+    assert_eq!(bounds.len(), 4);
+    for (bound, mm) in bounds[2..]
+        .iter()
+        .zip([opts.label_width_mm, opts.label_height_mm])
+    {
+        let actual = bound.as_float_f64().unwrap();
+        let expected = mm * 72.0 / 25.4;
+        assert!(
+            (actual - expected).abs() < 1e-7,
+            "expected {expected} pt, got {actual} pt"
+        );
+    }
 }
