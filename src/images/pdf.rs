@@ -54,7 +54,7 @@ pub fn encode_pdf(
     let page = dictionary! {
         "Type" => "Page",
         "Parent" => pages_id,
-        "MediaBox" => vec![0.into(), 0.into(), Object::Real(width_pt as f32), Object::Real(height_pt as f32)],
+        "MediaBox" => vec![0.into(), 0.into(), Object::Real(width_pt), Object::Real(height_pt)],
         "Contents" => content_id,
         "Resources" => resources,
     };
