@@ -12,17 +12,17 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  linux-gnu:
+    uses: ./.github/workflows/linux-gnu-archive.yml
+    permissions:
+      contents: read
+
   build:
     name: Build (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            binary: labelize
-            artifact: labelize-x86_64-unknown-linux-gnu.tar.gz
-            package: tar
           - os: macos-latest
             target: aarch64-apple-darwin
             binary: labelize
@@ -128,7 +128,7 @@ jobs:
 
   release:
     name: Create Release
-    needs: [build, wasm-build, android-build]
+    needs: [linux-gnu, build, wasm-build, android-build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
