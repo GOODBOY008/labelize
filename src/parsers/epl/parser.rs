@@ -799,6 +799,7 @@ fn parse_epl_2d_barcode(
                         // exact prefix is undocumented); other params ignored.
                     }
                     LabelElement::Maxicode(MaxicodeWithData {
+                        appearance: Default::default(),
                         reverse_print: ReversePrint::default(),
                         code: Maxicode {
                             mode: mode.unwrap_or_else(|| auto_maxicode_mode(&content)),

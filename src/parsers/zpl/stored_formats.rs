@@ -23,7 +23,7 @@ use crate::elements::field_info::FieldInfo;
 use crate::elements::font::FontInfo;
 use crate::elements::graphic_symbol::GraphicSymbol;
 use crate::elements::label_element::LabelElement;
-use crate::elements::maxicode::MaxicodeWithData;
+use crate::elements::maxicode::{MaxicodeAppearance, MaxicodeWithData};
 use crate::elements::stored_format::{RecalledField, RecalledFormat};
 use crate::elements::text_field::TextField;
 use crate::elements::text_flow::{TextDirection, TextFlow};
@@ -146,6 +146,7 @@ pub(super) fn resolve_field(f: &RecalledField) -> Result<Option<LabelElement>, S
     match field.element.as_deref() {
         Some(LabelElement::MaxicodeConfig(mc)) => {
             Ok(Some(LabelElement::Maxicode(MaxicodeWithData {
+                appearance: MaxicodeAppearance::Hexagonal,
                 reverse_print: field.reverse_print.clone(),
                 code: mc.clone(),
                 position: field.position.clone(),

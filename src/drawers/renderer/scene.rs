@@ -382,10 +382,8 @@ impl LabelScene {
                     if code.data.is_empty() {
                         continue;
                     }
-                    use crate::barcodes::maxicode::{
-                        encode_codewords, module_positions, SymbolGeometry, BULLSEYE_RINGS,
-                    };
-                    let codewords = encode_codewords(&code.data, code.code.mode)
+                    use crate::barcodes::maxicode::{render_codewords, SymbolGeometry};
+                    let codewords = render_codewords(&code.data, code.code.mode, code.appearance)
                         .map_err(LabelizeError::Render)?;
                     let geometry =
                         SymbolGeometry::at_density(options.dpmm).map_err(LabelizeError::Render)?;
@@ -403,20 +401,15 @@ impl LabelScene {
                     ) {
                         barcode_regions.push((index, bounds));
                     }
-                    let mut modules = PathBuilder::new();
-                    for (x, y) in module_positions(&codewords, &geometry) {
-                        modules.push_circle(x as f32 + 0.5, y as f32 + 0.5, 3.0 * geometry.scale);
-                    }
-                    let mut symbol = Vec::new();
-                    push_path(&mut symbol, modules, LineColor::Black, FillRule::Winding);
-                    let cx = (geometry.width / 2) as f32 + 0.5;
-                    let cy = (geometry.height / 2) as f32 + 0.5;
-                    for (inner, outer) in BULLSEYE_RINGS {
-                        let mut ring = PathBuilder::new();
-                        ring.push_circle(cx, cy, outer as f32 * geometry.scale);
-                        ring.push_circle(cx, cy, inner as f32 * geometry.scale);
-                        push_path(&mut symbol, ring, LineColor::Black, FillRule::EvenOdd);
-                    }
+                    let symbol = geometry
+                        .paths(&codewords, code.appearance)
+                        .into_iter()
+                        .map(|(path, rule)| Op::Path {
+                            path,
+                            rule,
+                            color: 0,
+                        })
+                        .collect();
                     ops.push(Op::Group {
                         transform: Transform::from_translate(pos.x as f32, pos.y as f32),
                         clip: Rect::from_xywh(

@@ -678,7 +678,7 @@ fn draw_maxicode(
     if mc.data.is_empty() {
         return Ok(());
     }
-    let img = barcodes::maxicode::encode_at_density(&mc.data, mc.code.mode, dpmm)?;
+    let img = barcodes::maxicode::encode_at_density(&mc.data, mc.code.mode, dpmm, mc.appearance)?;
     let pos = adjust_image_typeset_position(
         &img,
         &mc.position,

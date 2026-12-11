@@ -613,15 +613,15 @@ fn golden_thick_rotated_fb_text() {
 }
 #[test]
 fn golden_ups_surepost() {
-    golden_zpl_with_tolerance("ups_surepost", 10.0);
+    golden_zpl_with_tolerance("ups_surepost", 3.6);
 }
 #[test]
 fn golden_ups() {
-    golden_zpl_with_tolerance("ups", 8.0);
+    golden_zpl_with_tolerance("ups", 2.8);
 }
 #[test]
 fn golden_ups_import_control() {
-    golden_zpl_with_tolerance("ups_import_control", 4.5);
+    golden_zpl_with_tolerance("ups_import_control", 3.4);
 }
 #[test]
 fn golden_usps() {
@@ -743,23 +743,23 @@ fn golden_amazonshipping() {
 
 #[test]
 fn golden_ups_maxicode() {
-    golden_zpl_with_tolerance("ups_maxicode", 5.0);
+    golden_zpl_with_tolerance("ups_maxicode", 0.4);
 }
 #[test]
 fn golden_maxicode_mode4() {
-    golden_zpl_with_tolerance("maxicode_mode4", 1.0);
+    golden_zpl_with_tolerance("maxicode_mode4", 0.35);
 }
 #[test]
 fn golden_maxicode_default_mode2() {
-    golden_zpl_with_tolerance("maxicode_default_mode2", 1.0);
+    golden_zpl_with_tolerance("maxicode_default_mode2", 0.35);
 }
 #[test]
 fn golden_maxicode_mode3_bytes() {
-    golden_zpl_with_tolerance("maxicode_mode3_bytes", 0.9);
+    golden_zpl_with_tolerance("maxicode_mode3_bytes", 0.4);
 }
 #[test]
 fn golden_shipping_sheet_demo() {
-    golden_zpl_with_tolerance("shipping_sheet_demo", 2.5);
+    golden_zpl_with_tolerance("shipping_sheet_demo", 2.0);
 }
 #[test]
 fn golden_empty_barcodes() {
@@ -893,7 +893,7 @@ fn golden_correiosbr() {
 }
 #[test]
 fn golden_kuehnenagel_intl() {
-    golden_zpl_with_tolerance("kuehnenagel_intl", 7.0);
+    golden_zpl_with_tolerance("kuehnenagel_intl", 4.9);
 }
 #[test]
 fn golden_kuehnenagel_eselect() {

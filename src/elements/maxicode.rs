@@ -6,12 +6,22 @@ pub struct Maxicode {
     pub mode: i32,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MaxicodeAppearance {
+    /// Compact the message by shortest path and plot circular modules.
+    #[default]
+    Circular,
+    /// Select character sets from adjacent bytes and plot hexagonal modules.
+    Hexagonal,
+}
+
 #[derive(Clone, Debug)]
 pub struct MaxicodeWithData {
     pub reverse_print: ReversePrint,
     pub code: Maxicode,
     pub position: LabelPosition,
     pub data: String,
+    pub appearance: MaxicodeAppearance,
 }
 
 impl MaxicodeWithData {

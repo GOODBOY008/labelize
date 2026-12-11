@@ -838,6 +838,7 @@ fn parse_maxicode(elements: &mut Vec<LabelElement>, ctx: &RecordCtx) -> Result<(
         format!("{class}{country}{zip}[)>\x1e\x1d{message}")
     };
     elements.push(LabelElement::Maxicode(MaxicodeWithData {
+        appearance: Default::default(),
         reverse_print: ReversePrint::default(),
         code: Maxicode { mode: 2 },
         position,

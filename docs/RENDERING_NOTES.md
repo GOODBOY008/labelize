@@ -12,9 +12,36 @@ renderer or device; they are not universal printer conformance claims.
   measured Labelary compatibility.
 - [QR mask selection](#qr-mask-selection): scoring, independent matrices and
   observed firmware differences.
+- [MaxiCode](#maxicode) covers field compaction, module geometry and the
+  symbol-only regression.
 
 DataMatrix has a separate [reference](DATAMATRIX.md); TSPL calibration and
 open questions are in [TSPL baselines](TSPL_BASELINES.md).
+
+## MaxiCode
+
+A ZPL `^BD` field has a staggered grid of hexagons around a three-ring
+finder. Hexagon vertices are snapped to printer dots before scaling. The
+finder keeps its fractional centre and radii. PNG and native PDF use the
+same contours. The printed field has a fixed physical size across the
+6, 8, 12 and 24 dots/mm settings. [Zebra programming guide](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-bd.html)
+
+The same payload can produce different valid MaxiCode symbols. A group
+separator or a record separator belongs to several alphabets. ZPL fields
+select an alphabet from adjacent characters and use shifts for short runs.
+Each change in the secondary data also affects its interleaved Reed–Solomon
+checkwords. Fields that need more space use shortest-path compaction to
+retain the symbol's full capacity.
+
+To reproduce the 12 dots/mm reference, POST the synthetic
+`testdata/unit/maxicode_mode3_bytes.zpl` to
+`https://api.labelary.com/v1/printers/12dpmm/labels/2x2/0/` and crop the
+300 × 289 pixels starting at (24, 24). The committed crop preserves the
+original grayscale values. Raster and scene PNGs differ from it at 66
+pixels after both sides are thresholded at 128. With antialiasing enabled,
+135 and 136 pixels respectively differ by more than 32 grayscale levels.
+The renderer test compares the symbol area and independently scans the
+carrier fields and secondary bytes. [Reference crop](../testdata/maxicode/mode3-12dpmm.png)
 
 ## Field parameters
 
