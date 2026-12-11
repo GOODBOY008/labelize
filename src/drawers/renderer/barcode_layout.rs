@@ -88,7 +88,7 @@ pub(crate) fn layout(
         LabelElement::BarcodeAztec(b) => draw_barcode_aztec(&mut canvas, b)?,
         LabelElement::BarcodeDatamatrix(b) => draw_barcode_datamatrix(&mut canvas, b)?,
         LabelElement::BarcodeQr(b) => draw_barcode_qr(&mut canvas, b, options)?,
-        LabelElement::Maxicode(b) => draw_maxicode(&mut canvas, b)?,
+        LabelElement::Maxicode(b) => draw_maxicode(&mut canvas, b, options.dpmm)?,
         _ => return Err("expected a barcode element".into()),
     }
     Ok(canvas)
@@ -670,6 +670,7 @@ fn draw_barcode_qr(
 fn draw_maxicode(
     canvas: &mut BarcodeLayout,
     mc: &crate::elements::maxicode::MaxicodeWithData,
+    dpmm: i32,
 ) -> Result<(), String> {
     // Labelary draws nothing for an empty MaxiCode field (^FD^FS) — skip
     // instead of failing the whole label. The encoder keeps rejecting
@@ -677,7 +678,7 @@ fn draw_maxicode(
     if mc.data.is_empty() {
         return Ok(());
     }
-    let img = barcodes::maxicode::encode(&mc.data, mc.code.mode)?;
+    let img = barcodes::maxicode::encode_at_density(&mc.data, mc.code.mode, dpmm)?;
     let pos = adjust_image_typeset_position(
         &img,
         &mc.position,

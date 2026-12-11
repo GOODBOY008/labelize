@@ -639,14 +639,39 @@ pub fn encode_codewords(data: &str, mode: i32) -> Result<[u8; 144], String> {
     Ok(codewords)
 }
 
-pub(crate) const SYMBOL_WIDTH: u32 = 200;
-pub(crate) const SYMBOL_HEIGHT: u32 = 193;
+/// MaxiCode has a fixed physical size. The calibrated 8 dots/mm symbol,
+/// excluding its quiet zone, is 200 × 193 dots.
+pub(crate) struct SymbolGeometry {
+    pub width: u32,
+    pub height: u32,
+    pub scale: f32,
+}
+
+impl SymbolGeometry {
+    pub(crate) fn at_density(dpmm: i32) -> Result<Self, String> {
+        let scale = dpmm as f64 / 8.0;
+        let width = (200.0 * scale).floor();
+        let height = (193.0 * scale).floor();
+        if dpmm <= 0 || width * height > 16.0 * 1024.0 * 1024.0 {
+            return Err("MaxiCode dimensions exceed the supported raster size".into());
+        }
+        Ok(Self {
+            width: width as u32,
+            height: height as u32,
+            scale: scale as f32,
+        })
+    }
+}
+
 pub(crate) const BULLSEYE_RINGS: [(u32, u32); 3] = [(4, 9), (14, 19), (24, 29)];
 
 /// Calibrated module centers shared by pixel and vector consumers.
-pub(crate) fn module_positions(codewords: &[u8; 144]) -> Vec<(u32, u32)> {
-    let col_pitch = SYMBOL_WIDTH as f32 / 30.0;
-    let row_pitch = SYMBOL_HEIGHT as f32 / 33.0;
+pub(crate) fn module_positions(
+    codewords: &[u8; 144],
+    geometry: &SymbolGeometry,
+) -> Vec<(u32, u32)> {
+    let col_pitch = geometry.width as f32 / 30.0;
+    let row_pitch = geometry.height as f32 / 33.0;
     let mut centers = Vec::new();
     for (row_idx, bitnr_row) in BITNR.iter().enumerate() {
         let x_half_off = if row_idx % 2 == 1 {
@@ -673,51 +698,40 @@ pub(crate) fn module_positions(codewords: &[u8; 144]) -> Vec<(u32, u32)> {
     centers
 }
 
-/// Encode a MaxiCode symbol and return a 200x193 RGBA image.
+/// Encode a MaxiCode symbol at 8 dots/mm and return a 200x193 RGBA image.
 pub fn encode(data: &str, mode: i32) -> Result<RgbaImage, String> {
+    encode_at_density(data, mode, 8)
+}
+
+pub(crate) fn encode_at_density(data: &str, mode: i32, dpmm: i32) -> Result<RgbaImage, String> {
+    let geometry = SymbolGeometry::at_density(dpmm)?;
     let codewords = encode_codewords(data, mode)?;
-    let mut img = RgbaImage::from_pixel(SYMBOL_WIDTH, SYMBOL_HEIGHT, Rgba([0, 0, 0, 0]));
+    let mut img = RgbaImage::new(geometry.width, geometry.height);
     let black = Rgba([0, 0, 0, 255]);
     for (inner, outer) in BULLSEYE_RINGS {
         draw_ring(
             &mut img,
-            SYMBOL_WIDTH / 2,
-            SYMBOL_HEIGHT / 2,
-            inner,
-            outer,
+            geometry.width / 2,
+            geometry.height / 2,
+            inner as f32 * geometry.scale,
+            outer as f32 * geometry.scale,
             black,
         );
     }
-    for (x, y) in module_positions(&codewords) {
-        draw_hexagon(&mut img, x, y, 3, black);
+    for (x, y) in module_positions(&codewords, &geometry) {
+        draw_ring(&mut img, x, y, 0.0, 3.0 * geometry.scale, black);
     }
     Ok(img)
 }
 
-fn draw_ring(img: &mut RgbaImage, cx: u32, cy: u32, inner_r: u32, outer_r: u32, color: Rgba<u8>) {
-    let r2_outer = (outer_r * outer_r) as i64;
-    let r2_inner = (inner_r * inner_r) as i64;
-    let d = outer_r as i32;
+fn draw_ring(img: &mut RgbaImage, cx: u32, cy: u32, inner_r: f32, outer_r: f32, color: Rgba<u8>) {
+    let r2_outer = outer_r * outer_r;
+    let r2_inner = inner_r * inner_r;
+    let d = outer_r.ceil() as i32;
     for dy in -d..=d {
         for dx in -d..=d {
-            let dist2 = dx as i64 * dx as i64 + dy as i64 * dy as i64;
+            let dist2 = (dx * dx + dy * dy) as f32;
             if dist2 >= r2_inner && dist2 <= r2_outer {
-                let px = cx as i32 + dx;
-                let py = cy as i32 + dy;
-                if px >= 0 && py >= 0 && (px as u32) < img.width() && (py as u32) < img.height() {
-                    img.put_pixel(px as u32, py as u32, color);
-                }
-            }
-        }
-    }
-}
-
-fn draw_hexagon(img: &mut RgbaImage, cx: u32, cy: u32, r: u32, color: Rgba<u8>) {
-    let r2 = (r * r) as i64;
-    let ri = r as i32;
-    for dy in -ri..=ri {
-        for dx in -ri..=ri {
-            if (dx as i64 * dx as i64 + dy as i64 * dy as i64) <= r2 {
                 let px = cx as i32 + dx;
                 let py = cy as i32 + dy;
                 if px >= 0 && py >= 0 && (px as u32) < img.width() && (py as u32) < img.height() {

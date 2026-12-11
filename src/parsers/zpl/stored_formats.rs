@@ -131,8 +131,19 @@ impl RecalledFormat {
 
 pub(super) fn resolve_field(f: &RecalledField) -> Result<Option<LabelElement>, String> {
     let field = &f.stored.field;
+    // In single-byte Zebra character sets, MaxiCode consumes the field octets.
+    // Decoding them as display text first can merge bytes or replace them with U+FFFD.
+    let byte_maxicode = matches!(field.current_charset, 0..=13 | 27)
+        && matches!(
+            field.element.as_deref(),
+            Some(LabelElement::MaxicodeConfig(_))
+        );
     let original;
-    let text = if let (Some(_), Some(bytes)) = (&field.character_map, &f.data_bytes) {
+    let text = if let Some(bytes) = f
+        .data_bytes
+        .as_ref()
+        .filter(|_| field.character_map.is_some() || byte_maxicode)
+    {
         original = bytes.iter().map(|&b| char::from(b)).collect::<String>();
         &original
     } else {

@@ -754,6 +754,10 @@ fn golden_maxicode_default_mode2() {
     golden_zpl_with_tolerance("maxicode_default_mode2", 1.0);
 }
 #[test]
+fn golden_maxicode_mode3_bytes() {
+    golden_zpl_with_tolerance("maxicode_mode3_bytes", 0.9);
+}
+#[test]
 fn golden_empty_barcodes() {
     golden_zpl_with_tolerance("empty_barcodes", 1.0);
 }

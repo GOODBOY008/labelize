@@ -819,6 +819,37 @@ fn empty_maxicode_field_skips_barcode_but_renders_rest_of_label() {
     );
 }
 
+#[test]
+fn maxicode_keeps_its_physical_size_at_each_print_density() {
+    let labels = render_helpers::parse_zpl(b"^XA^BY7,,300^FO20,20^BD4^FDTEST123^FS^XZ");
+    // Right and bottom ink edges from Labelary at each density, relative to FO.
+    for (dpmm, right, bottom) in [(6, 149, 143), (8, 199, 192), (12, 299, 288), (24, 599, 578)] {
+        let options = DrawerOptions {
+            dpmm,
+            label_width_mm: 40.0,
+            label_height_mm: 40.0,
+            ..Default::default()
+        };
+        let check_extent = |png: &[u8]| {
+            let image = decode_png(png);
+            let extent = image
+                .enumerate_pixels()
+                .filter(|(_, _, pixel)| pixel[0] < 128)
+                .fold((0, 0), |(right, bottom), (x, y, _)| {
+                    (x.max(right), y.max(bottom))
+                });
+            assert_eq!(extent, (20 + right, 20 + bottom), "{dpmm} dots/mm");
+        };
+        check_extent(&render_label(&labels[0], options.clone()));
+        #[cfg(feature = "vector")]
+        {
+            let scene = labelize::LabelScene::new(&labels[0], options).unwrap();
+            assert_eq!(scene.stats().images, 0);
+            check_extent(&scene.to_png(Default::default()).unwrap());
+        }
+    }
+}
+
 // --- ^FB line pitch for bitmap fonts ---
 
 /// Bottom-most dark row of the canvas, or None when blank.

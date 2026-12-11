@@ -383,13 +383,14 @@ impl LabelScene {
                         continue;
                     }
                     use crate::barcodes::maxicode::{
-                        encode_codewords, module_positions, BULLSEYE_RINGS, SYMBOL_HEIGHT,
-                        SYMBOL_WIDTH,
+                        encode_codewords, module_positions, SymbolGeometry, BULLSEYE_RINGS,
                     };
                     let codewords = encode_codewords(&code.data, code.code.mode)
                         .map_err(LabelizeError::Render)?;
-                    let pos = adjust_image_typeset_position(
-                        &RgbaImage::new(SYMBOL_WIDTH, SYMBOL_HEIGHT),
+                    let geometry =
+                        SymbolGeometry::at_density(options.dpmm).map_err(LabelizeError::Render)?;
+                    let pos = adjust_typeset_position(
+                        (geometry.width, geometry.height),
                         &code.position,
                         FieldOrientation::Normal,
                         height,
@@ -397,34 +398,33 @@ impl LabelScene {
                     if let Some(bounds) = Rect::from_xywh(
                         pos.x as f32,
                         pos.y as f32,
-                        SYMBOL_WIDTH as f32,
-                        SYMBOL_HEIGHT as f32,
+                        geometry.width as f32,
+                        geometry.height as f32,
                     ) {
                         barcode_regions.push((index, bounds));
                     }
                     let mut modules = PathBuilder::new();
-                    for (x, y) in module_positions(&codewords) {
-                        modules.push_circle(x as f32 + 0.5, y as f32 + 0.5, 3.0);
+                    for (x, y) in module_positions(&codewords, &geometry) {
+                        modules.push_circle(x as f32 + 0.5, y as f32 + 0.5, 3.0 * geometry.scale);
                     }
                     let mut symbol = Vec::new();
                     push_path(&mut symbol, modules, LineColor::Black, FillRule::Winding);
+                    let cx = (geometry.width / 2) as f32 + 0.5;
+                    let cy = (geometry.height / 2) as f32 + 0.5;
                     for (inner, outer) in BULLSEYE_RINGS {
                         let mut ring = PathBuilder::new();
-                        ring.push_circle(
-                            (SYMBOL_WIDTH / 2) as f32 + 0.5,
-                            (SYMBOL_HEIGHT / 2) as f32 + 0.5,
-                            outer as f32,
-                        );
-                        ring.push_circle(
-                            (SYMBOL_WIDTH / 2) as f32 + 0.5,
-                            (SYMBOL_HEIGHT / 2) as f32 + 0.5,
-                            inner as f32,
-                        );
+                        ring.push_circle(cx, cy, outer as f32 * geometry.scale);
+                        ring.push_circle(cx, cy, inner as f32 * geometry.scale);
                         push_path(&mut symbol, ring, LineColor::Black, FillRule::EvenOdd);
                     }
                     ops.push(Op::Group {
                         transform: Transform::from_translate(pos.x as f32, pos.y as f32),
-                        clip: Rect::from_xywh(0.0, 0.0, SYMBOL_WIDTH as f32, SYMBOL_HEIGHT as f32),
+                        clip: Rect::from_xywh(
+                            0.0,
+                            0.0,
+                            geometry.width as f32,
+                            geometry.height as f32,
+                        ),
                         ops: symbol,
                     });
                 }

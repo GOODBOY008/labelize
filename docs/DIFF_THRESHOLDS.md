@@ -106,6 +106,7 @@ informational.
 | fo_lenient_coord | zpl | 0.02 | 5.0 | ^FO coordinate parsing leniency |
 | lowercase_orientation | zpl | 0.24 | 1.0 | Lowercase single-letter params (^FWr, ^BCr, ^A0r, ^FB c, y/n) — issue #104 |
 | maxicode_default_mode2 | zpl | 0.59 | 1.0 | MaxiCode mode 2 module placement |
+| maxicode_mode3_bytes | zpl | 0.86 | 0.9 | Labelary mode 3 reference with a space-padded postcode and three high bytes in the secondary message |
 | maxicode_mode4 | zpl | 0.58 | 1.0 | MaxiCode mode 4 module placement |
 | mu_dpi_conversion | zpl | 0.05 | 2.0 | ^MU dpi conversion + font metrics |
 | mu_millimeters | zpl | 3.16 | 8.0 | ^MU millimeter units + font metrics |

@@ -77,6 +77,7 @@
 ║ lowercase_orientation          │ zpl  │    0.24% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
 ║ lt_ls                          │ zpl  │    0.73% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
 ║ maxicode_default_mode2         │ zpl  │    0.59% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
+║ maxicode_mode3_bytes           │ zpl  │    0.86% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
 ║ maxicode_mode4                 │ zpl  │    0.58% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
 ║ mu_dpi_conversion              │ zpl  │    0.05% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
 ║ mu_millimeters                 │ zpl  │    3.16% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
@@ -137,5 +138,5 @@
 ║ zpl_spec_by_defaults           │ zpl  │    0.00% │      813x1626 │      813x1626 │ PERFECT      ║
 ║ zpl_spec_field_reverse         │ zpl  │    0.00% │      813x1626 │      813x1626 │ PERFECT      ║
 ╠══════════════════════════════════════════════════════════════════════════════╣
-║ Summary: 133 total │ 42 perfect │ 65 good │ 13 minor │ 11 moderate │ 2 high │ 0 skip │ 0 err
+║ Summary: 134 total │ 42 perfect │ 66 good │ 13 minor │ 11 moderate │ 2 high │ 0 skip │ 0 err
 ╚══════════════════════════════════════════════════════════════════════════════╝

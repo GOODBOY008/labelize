@@ -1308,25 +1308,33 @@ fn adjust_image_typeset_position(
     ori: FieldOrientation,
     canvas_h: u32,
 ) -> LabelPosition {
+    adjust_typeset_position(img.dimensions(), pos, ori, canvas_h)
+}
+
+fn adjust_typeset_position(
+    dimensions: (u32, u32),
+    pos: &LabelPosition,
+    ori: FieldOrientation,
+    canvas_h: u32,
+) -> LabelPosition {
+    let (width, height) = (dimensions.0 as i32, dimensions.1 as i32);
     if pos.from_bottom {
         // Bottom-of-label origin (Datamax-style home): anchor the image's
         // bottom edge at (x, canvas_h - y), then apply the rotation
         // offsets below in top-down coordinates.
         let flipped = LabelPosition {
             x: pos.x,
-            y: (canvas_h as i32 - pos.y - img.height() as i32).max(0),
+            y: (canvas_h as i32 - pos.y - height).max(0),
             calculate_from_bottom: pos.calculate_from_bottom,
             automatic_position: pos.automatic_position,
             from_bottom: false,
         };
-        return adjust_image_typeset_position(img, &flipped, ori, canvas_h);
+        return adjust_typeset_position(dimensions, &flipped, ori, canvas_h);
     }
     if !pos.calculate_from_bottom {
         return pos.clone();
     }
 
-    let width = img.width() as i32;
-    let height = img.height() as i32;
     let mut x = pos.x;
     let mut y = pos.y;
 
