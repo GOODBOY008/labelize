@@ -234,6 +234,43 @@ fn ascii_graphic_with_whitespace_renders_like_compact_hex() {
 }
 
 #[test]
+fn ascii_graphic_backslashes_preserve_nibbles_counts_and_row_operators() {
+    // HF, encodes FF00. A colon copies that row. AB! encodes ABFF.
+    let separated = "\\H\\F\\,\\:\r\nA\\B\\!\\:\\";
+    let compact = "FF00FF00ABFFABFF";
+    let inline = |data: &str| format!("^XA^FO8,8^GFA,8,8,2,{data}\n^FS^XZ");
+    let downloaded =
+        |data: &str| format!("~DGR:DEMO.GRF,8,2,{data}\n^XA^FO8,8^XGR:DEMO.GRF,1,1^FS^XZ");
+    let expected = pixels(inline(compact));
+    assert_eq!(pixels(inline(separated)), expected);
+    assert_eq!(pixels(downloaded(separated)), expected);
+}
+
+#[test]
+fn utf8_maxicode_keeps_latin1_data_and_skips_unencodable_message_characters() {
+    for (mode, primary) in [(4, ""), (3, "00199900000 [)>"), (2, "001999123456789[)>")] {
+        let field =
+            |ci, payload| format!("^XA^CI{ci}^FO0,0^BD{mode}^FH^FD{primary}{payload}^FS^XZ");
+        // Ü, an invalid UTF-8 byte, the euro sign, and U+FFFD in one field.
+        assert_eq!(
+            pixels(field(28, "A_C3_9C_FF_E2_82_AC_EF_BF_BDB")),
+            pixels(field(0, "A_DCB"))
+        );
+    }
+    let rest = "^FO1,1^GB8,8,8^FS^XZ";
+    assert_eq!(
+        pixels(format!("^XA^CI28^BD4^FD�^FS{rest}")),
+        pixels(format!("^XA{rest}"))
+    );
+    let invalid_primary = "^XA^CI28^BD3^FD0€0199900000 [)>TEST^FS^XZ";
+    let result = labelize::render_png(invalid_primary.as_bytes(), Default::default());
+    assert!(matches!(result, Err(error) if error.to_string().contains("service class")));
+    let unsupported_mode = "^XA^CI28^BD5^FD€^FS^XZ";
+    let result = labelize::render_png(unsupported_mode.as_bytes(), Default::default());
+    assert!(matches!(result, Err(error) if error.to_string().contains("mode 5 is not supported")));
+}
+
+#[test]
 fn binary_graphics_preserve_every_byte_and_render_like_hex() {
     let payload: Vec<u8> = (0..=255).collect();
     let mut binary = b"^XA^FO16,24^GFB,256,256,16,".to_vec();

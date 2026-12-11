@@ -1,4 +1,5 @@
-use image::{Rgba, RgbaImage};
+use crate::elements::maxicode::MaxicodeAppearance;
+use image::RgbaImage;
 
 // ---------------------------------------------------------------------------
 // GF(64) tables — primitive polynomial x^6 + x + 1 = 0x43, generator base 1
@@ -407,19 +408,23 @@ fn update_shortest(slot: &mut Option<Vec<u8>>, candidate: Vec<u8>) {
     }
 }
 
-/// Encode message bytes into exactly `max_slots` data codewords.
-fn encode_message(msg: &[u8], max_slots: usize) -> Result<Vec<u8>, String> {
+fn check_message_length(length: usize, max_slots: usize) -> Result<(), String> {
     // Numeric shift is the densest MaxiCode representation: nine input bytes
     // in six codewords. Reject impossible lengths before allocating the path
     // table so hostile input cannot turn this small optimizer into a memory
     // sink.
     let maximum_input = (max_slots / 6) * 9 + (max_slots % 6);
-    if msg.len() > maximum_input {
+    if length > maximum_input {
         return Err(format!(
             "MaxiCode message exceeds the {max_slots}-codeword capacity"
         ));
     }
+    Ok(())
+}
 
+/// Encode message bytes into exactly `max_slots` data codewords.
+fn encode_message(msg: &[u8], max_slots: usize) -> Result<Vec<u8>, String> {
+    check_message_length(msg.len(), max_slots)?;
     let mut paths = vec![vec![None::<Vec<u8>>; SET_COUNT]; msg.len() + 1];
     paths[0][SET_A] = Some(Vec::new());
 
@@ -546,6 +551,27 @@ fn latin1_bytes(data: &str) -> Result<Vec<u8>, String> {
 ///   data = {service(3)}{country(3)}{postal}[)>{secondary}
 /// For mode 4 the entire `data` string is the secondary message.
 pub fn encode_codewords(data: &str, mode: i32) -> Result<[u8; 144], String> {
+    encode_symbol(data, mode, encode_message)
+}
+
+pub(crate) fn render_codewords(
+    data: &str,
+    mode: i32,
+    appearance: MaxicodeAppearance,
+) -> Result<[u8; 144], String> {
+    match appearance {
+        MaxicodeAppearance::Circular => encode_codewords(data, mode),
+        MaxicodeAppearance::Hexagonal => encode_symbol(data, mode, field_encoding::encode),
+    }
+}
+
+type MessageEncoder = fn(&[u8], usize) -> Result<Vec<u8>, String>;
+
+fn encode_symbol(
+    data: &str,
+    mode: i32,
+    encode_secondary: MessageEncoder,
+) -> Result<[u8; 144], String> {
     if data.is_empty() {
         return Err("MaxiCode: empty content".to_string());
     }
@@ -613,7 +639,7 @@ pub fn encode_codewords(data: &str, mode: i32) -> Result<[u8; 144], String> {
             }
 
             let secondary_bytes = latin1_bytes(secondary_str)?;
-            let message = encode_message(&secondary_bytes, 84)?;
+            let message = encode_secondary(&secondary_bytes, 84)?;
             codewords[20..104].copy_from_slice(&message);
         }
         4 => {
@@ -622,7 +648,7 @@ pub fn encode_codewords(data: &str, mode: i32) -> Result<[u8; 144], String> {
             // primary data block with the mode codeword; the remaining 84
             // occupy the secondary data block.
             let data_bytes = latin1_bytes(data)?;
-            let message = encode_message(&data_bytes, 93)?;
+            let message = encode_secondary(&data_bytes, 93)?;
             codewords[1..10].copy_from_slice(&message[..9]);
             codewords[20..104].copy_from_slice(&message[9..]);
         }
@@ -639,92 +665,35 @@ pub fn encode_codewords(data: &str, mode: i32) -> Result<[u8; 144], String> {
     Ok(codewords)
 }
 
-pub(crate) const SYMBOL_WIDTH: u32 = 200;
-pub(crate) const SYMBOL_HEIGHT: u32 = 193;
-pub(crate) const BULLSEYE_RINGS: [(u32, u32); 3] = [(4, 9), (14, 19), (24, 29)];
+mod circular;
+mod field_encoding;
+mod geometry;
+pub(crate) use geometry::SymbolGeometry;
 
-/// Calibrated module centers shared by pixel and vector consumers.
-pub(crate) fn module_positions(codewords: &[u8; 144]) -> Vec<(u32, u32)> {
-    let col_pitch = SYMBOL_WIDTH as f32 / 30.0;
-    let row_pitch = SYMBOL_HEIGHT as f32 / 33.0;
-    let mut centers = Vec::new();
-    for (row_idx, bitnr_row) in BITNR.iter().enumerate() {
-        let x_half_off = if row_idx % 2 == 1 {
-            col_pitch / 2.0
-        } else {
-            0.0
-        };
-        for (col_idx, &bit_nr) in bitnr_row.iter().enumerate() {
-            let black = match bit_nr {
-                -2 => true,
-                n if (0..864).contains(&n) => {
-                    let n = n as usize;
-                    (codewords[n / 6] >> (5 - n % 6)) & 1 != 0
-                }
-                _ => false,
-            };
-            if black {
-                let px = (col_idx as f32 * col_pitch + x_half_off + col_pitch / 2.0).round() as u32;
-                let py = (row_idx as f32 * row_pitch + row_pitch / 2.0).round() as u32;
-                centers.push((px, py));
-            }
-        }
+fn module_is_dark(words: &[u8; 144], bit: i16) -> bool {
+    match bit {
+        -2 => true, // fixed orientation mark
+        0..=863 => words[bit as usize / 6] & (1 << (5 - bit as usize % 6)) != 0,
+        _ => false,
     }
-    centers
 }
 
-/// Encode a MaxiCode symbol and return a 200x193 RGBA image.
+/// Encode a MaxiCode symbol at 8 dots/mm and return a 200x193 RGBA image.
 pub fn encode(data: &str, mode: i32) -> Result<RgbaImage, String> {
-    let codewords = encode_codewords(data, mode)?;
-    let mut img = RgbaImage::from_pixel(SYMBOL_WIDTH, SYMBOL_HEIGHT, Rgba([0, 0, 0, 0]));
-    let black = Rgba([0, 0, 0, 255]);
-    for (inner, outer) in BULLSEYE_RINGS {
-        draw_ring(
-            &mut img,
-            SYMBOL_WIDTH / 2,
-            SYMBOL_HEIGHT / 2,
-            inner,
-            outer,
-            black,
-        );
-    }
-    for (x, y) in module_positions(&codewords) {
-        draw_hexagon(&mut img, x, y, 3, black);
-    }
-    Ok(img)
+    encode_at_density(data, mode, 8, MaxicodeAppearance::Circular)
 }
 
-fn draw_ring(img: &mut RgbaImage, cx: u32, cy: u32, inner_r: u32, outer_r: u32, color: Rgba<u8>) {
-    let r2_outer = (outer_r * outer_r) as i64;
-    let r2_inner = (inner_r * inner_r) as i64;
-    let d = outer_r as i32;
-    for dy in -d..=d {
-        for dx in -d..=d {
-            let dist2 = dx as i64 * dx as i64 + dy as i64 * dy as i64;
-            if dist2 >= r2_inner && dist2 <= r2_outer {
-                let px = cx as i32 + dx;
-                let py = cy as i32 + dy;
-                if px >= 0 && py >= 0 && (px as u32) < img.width() && (py as u32) < img.height() {
-                    img.put_pixel(px as u32, py as u32, color);
-                }
-            }
-        }
-    }
-}
-
-fn draw_hexagon(img: &mut RgbaImage, cx: u32, cy: u32, r: u32, color: Rgba<u8>) {
-    let r2 = (r * r) as i64;
-    let ri = r as i32;
-    for dy in -ri..=ri {
-        for dx in -ri..=ri {
-            if (dx as i64 * dx as i64 + dy as i64 * dy as i64) <= r2 {
-                let px = cx as i32 + dx;
-                let py = cy as i32 + dy;
-                if px >= 0 && py >= 0 && (px as u32) < img.width() && (py as u32) < img.height() {
-                    img.put_pixel(px as u32, py as u32, color);
-                }
-            }
-        }
+pub(crate) fn encode_at_density(
+    data: &str,
+    mode: i32,
+    dpmm: i32,
+    appearance: MaxicodeAppearance,
+) -> Result<RgbaImage, String> {
+    let geometry = SymbolGeometry::at_density(dpmm)?;
+    let codewords = render_codewords(data, mode, appearance)?;
+    match appearance {
+        MaxicodeAppearance::Circular => Ok(circular::rasterize(&geometry, &codewords)),
+        MaxicodeAppearance::Hexagonal => geometry.rasterize(&codewords),
     }
 }
 

@@ -27,4 +27,10 @@ The implementation has not received independent overall verification.
 
 ## Additional barcode encoders
 
+The MaxiCode lattice, hexagon proportions and finder dimensions in
+`src/barcodes/maxicode/geometry.rs` were checked against OkapiBarcode's
+MaxiCode and Hexagon classes, copyright 2014–2015 Robin Stuart and Daniel
+Gredler, published under Apache License 2.0.
+[MaxiCode](https://github.com/woo-j/OkapiBarcode/blob/master/src/main/java/uk/org/okapibarcode/backend/MaxiCode.java) · [Hexagon](https://github.com/woo-j/OkapiBarcode/blob/master/src/main/java/uk/org/okapibarcode/graphics/Hexagon.java) · [License text](licenses/Roboto-Condensed-Apache2.txt)
+
 Labelize uses the MIT-licensed [anyd encoders](https://github.com/KarpelesLab/anydcode) and [BWIPP's Rust port](https://github.com/erdzan12/bwipp-rs) for linear, stacked and composite barcodes. The Code 49 numeric compaction and symbol checks follow the [Zint reference implementation](https://github.com/zint/zint/blob/master/backend/code49.c). The framing for TCIF Linked Code 39 follows the [published symbology](https://patents.google.com/patent/US20010045461A1/en). The existing Zint BSD notice is in [Third-party licenses](THIRD_PARTY_LICENSES.md).

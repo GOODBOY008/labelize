@@ -819,6 +819,129 @@ fn empty_maxicode_field_skips_barcode_but_renders_rest_of_label() {
     );
 }
 
+#[test]
+fn maxicode_keeps_its_physical_size_at_each_print_density() {
+    let labels = render_helpers::parse_zpl(b"^XA^BY7,,300^FO20,20^BD4^FDTEST123^FS^XZ");
+    // Right and bottom ink edges from Labelary at each density, relative to FO.
+    for (dpmm, right, bottom) in [(6, 149, 143), (8, 199, 192), (12, 299, 288), (24, 599, 578)] {
+        let options = DrawerOptions {
+            dpmm,
+            label_width_mm: 40.0,
+            label_height_mm: 40.0,
+            ..Default::default()
+        };
+        let check_extent = |png: &[u8]| {
+            let image = decode_png(png);
+            let extent = image
+                .enumerate_pixels()
+                .filter(|(_, _, pixel)| pixel[0] < 128)
+                .fold((0, 0), |(right, bottom), (x, y, _)| {
+                    (x.max(right), y.max(bottom))
+                });
+            assert_eq!(extent, (20 + right, 20 + bottom), "{dpmm} dots/mm");
+        };
+        check_extent(&render_label(&labels[0], options.clone()));
+        #[cfg(feature = "vector")]
+        {
+            let scene = labelize::LabelScene::new(&labels[0], options).unwrap();
+            assert_eq!(scene.stats().images, 0);
+            check_extent(&scene.to_png(Default::default()).unwrap());
+        }
+    }
+}
+
+#[test]
+fn maxicode_mode3_matches_the_reference_inside_the_symbol() {
+    use anyd::{codes::maxicode::scan, GrayFrame};
+
+    let label =
+        &render_helpers::parse_zpl(include_bytes!("../testdata/unit/maxicode_mode3_bytes.zpl"))[0];
+    let reference =
+        image::load_from_memory(include_bytes!("../testdata/maxicode/mode3-12dpmm.png"))
+            .unwrap()
+            .to_luma8();
+    assert_eq!(reference.dimensions(), (300, 289));
+    for antialias in [false, true] {
+        let options = DrawerOptions {
+            dpmm: 12,
+            label_width_mm: 32.0,
+            label_height_mm: 32.0,
+            antialias,
+            ..Default::default()
+        };
+        let check_symbol = |png: &[u8]| {
+            let page = image::load_from_memory(png).unwrap().to_luma8();
+            let symbol = scan(
+                &GrayFrame::new(&page, page.width() as usize, page.height() as usize).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(
+                symbol.payload_bytes(),
+                b"[)>\x1e01\x1d96TEST\xef\xbf\xbd\x1d\x1e\x04"
+            );
+            let anyd::symbol::SymbolMeta::MaxiCode(meta) = symbol.meta else {
+                panic!("expected MaxiCode")
+            };
+            assert_eq!(meta.mode, 3);
+            let carrier = meta.carrier.unwrap();
+            assert_eq!(
+                (carrier.postcode.as_str(), carrier.country, carrier.service),
+                ("12345 ", 999, 1)
+            );
+
+            // Sample the staggered grid before error correction. All 864 data
+            // and parity modules have solid centres in the reference. Only
+            // the reserved finder area contains fractional centre samples.
+            for row in 0..33 {
+                let y = ((0.4862 + f64::from(row) * 0.7259) * 12.0) as u32;
+                for col in 0..(30 - row % 2) {
+                    let offset = f64::from(col) + f64::from(row % 2) / 2.0;
+                    let x = ((0.4182 + offset * 0.8364) * 12.0) as u32;
+                    let tone = reference.get_pixel(x, y)[0];
+                    if matches!(tone, 0 | 255) {
+                        assert_eq!(
+                            page.get_pixel(24 + x, 24 + y)[0] <= 128,
+                            tone == 0,
+                            "module ({col}, {row})"
+                        );
+                    }
+                }
+            }
+
+            let errors = reference
+                .enumerate_pixels()
+                .filter(|(x, y, reference)| {
+                    let actual = page.get_pixel(24 + x, 24 + y)[0];
+                    if antialias {
+                        actual.abs_diff(reference[0]) > 32
+                    } else {
+                        (actual <= 128) != (reference[0] <= 128)
+                    }
+                })
+                .count();
+            // The denominator is the 86,700-dot symbol, including its finder.
+            assert!(
+                errors <= 260,
+                "{errors} differing dots exceed 0.30% (antialias={antialias})"
+            );
+        };
+        check_symbol(&render_label(label, options.clone()));
+        #[cfg(feature = "vector")]
+        {
+            let scene = labelize::LabelScene::new(label, options).unwrap();
+            assert_eq!(scene.stats().images, 0);
+            check_symbol(
+                &scene
+                    .to_png(labelize::ScenePngOptions {
+                        antialias,
+                        ..Default::default()
+                    })
+                    .unwrap(),
+            );
+        }
+    }
+}
+
 // --- ^FB line pitch for bitmap fonts ---
 
 /// Bottom-most dark row of the canvas, or None when blank.

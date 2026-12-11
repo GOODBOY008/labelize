@@ -846,6 +846,7 @@ fn parse_2d_maxicode(
         format!("{class:0>3}{country:0>3}{padded_postal}[)>\x1e\x1d{secondary}")
     };
     s.elements.push(LabelElement::Maxicode(MaxicodeWithData {
+        appearance: Default::default(),
         reverse_print: ReversePrint::default(),
         code: Maxicode { mode: 2 },
         position: s.position(x, y),

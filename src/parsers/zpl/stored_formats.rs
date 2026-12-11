@@ -23,7 +23,7 @@ use crate::elements::field_info::FieldInfo;
 use crate::elements::font::FontInfo;
 use crate::elements::graphic_symbol::GraphicSymbol;
 use crate::elements::label_element::LabelElement;
-use crate::elements::maxicode::MaxicodeWithData;
+use crate::elements::maxicode::{MaxicodeAppearance, MaxicodeWithData};
 use crate::elements::stored_format::{RecalledField, RecalledFormat};
 use crate::elements::text_field::TextField;
 use crate::elements::text_flow::{TextDirection, TextFlow};
@@ -146,10 +146,11 @@ pub(super) fn resolve_field(f: &RecalledField) -> Result<Option<LabelElement>, S
     match field.element.as_deref() {
         Some(LabelElement::MaxicodeConfig(mc)) => {
             Ok(Some(LabelElement::Maxicode(MaxicodeWithData {
+                appearance: MaxicodeAppearance::Hexagonal,
                 reverse_print: field.reverse_print.clone(),
                 code: mc.clone(),
                 position: field.position.clone(),
-                data: text.clone(),
+                data: maxicode_data(f, mc.mode, text),
             })))
         }
         Some(LabelElement::BarcodePdf417Config(bc)) => {
@@ -308,6 +309,32 @@ fn to_graphic_symbol_text_field(
         reverse_print: field.reverse_print.clone(),
         block: None,
     })))
+}
+
+fn maxicode_data(field: &RecalledField, mode: i32, text: &str) -> String {
+    let bytes = field.data_bytes.as_deref();
+    let charset = field.stored.field.current_charset;
+    // In single-byte character sets every source octet is encodable, including
+    // byte sequences that would combine or become U+FFFD if decoded as UTF-8.
+    let text = match (charset, bytes) {
+        (0..=13 | 27, Some(raw)) => return raw.iter().copied().map(char::from).collect(),
+        (28, raw) if matches!(mode, 2..=4) => {
+            String::from_utf8_lossy(raw.unwrap_or(field.data.as_bytes()))
+        }
+        _ => return text.to_owned(),
+    };
+    // The structured primary must still pass postal, country and service validation.
+    // For the message, the UTF-8 printer path skips characters outside Latin-1.
+    let message_start = if matches!(mode, 2 | 3) {
+        text.find("[)>").unwrap_or(text.len())
+    } else {
+        0
+    };
+    let (primary, message) = text.split_at(message_start);
+    let mut data = String::with_capacity(text.len());
+    data.push_str(primary);
+    data.extend(message.chars().filter(|&ch| u8::try_from(ch).is_ok()));
+    data
 }
 
 fn to_gs_text(text: &str) -> String {

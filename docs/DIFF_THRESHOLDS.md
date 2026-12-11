@@ -105,8 +105,10 @@ informational.
 | fb_single_line_overflow | zpl | 0.12 | 0.2 | Shipping header: long identifier wraps at character boundaries and overprints the last ^FB line; residual font metrics |
 | fo_lenient_coord | zpl | 0.02 | 5.0 | ^FO coordinate parsing leniency |
 | lowercase_orientation | zpl | 0.24 | 1.0 | Lowercase single-letter params (^FWr, ^BCr, ^A0r, ^FB c, y/n) — issue #104 |
-| maxicode_default_mode2 | zpl | 0.59 | 1.0 | MaxiCode mode 2 module placement |
-| maxicode_mode4 | zpl | 0.58 | 1.0 | MaxiCode mode 4 module placement |
+| maxicode_default_mode2 | zpl | 0.28 | 0.35 | MaxiCode mode 2 module placement |
+| maxicode_mode3_bytes | zpl | 0.31 | 0.4 | Labelary mode 3 reference with a space-padded postcode and three high bytes in the secondary message |
+| shipping_sheet_demo | zpl | 1.82 | 2.0 | Synthetic shipping sheet with an ASCII graphic, mode 3 MaxiCode, two Code 128 fields and four rotated Data Matrix fields |
+| maxicode_mode4 | zpl | 0.27 | 0.35 | MaxiCode mode 4 module placement |
 | mu_dpi_conversion | zpl | 0.05 | 2.0 | ^MU dpi conversion + font metrics |
 | mu_millimeters | zpl | 3.16 | 8.0 | ^MU millimeter units + font metrics |
 | pdf417_basic | zpl | 0.00 | 0.5 | Byte-identical to Labelary after compaction match |
@@ -115,7 +117,7 @@ informational.
 | qr_ft_600 | zpl | 0.47 | 1.0 | QR render with ^FT positioning |
 | qr_ft_by100 | zpl | 0.47 | 1.0 | QR render with ^FT positioning |
 | qr_ft_test | zpl | 0.47 | 1.0 | QR render with ^FT positioning |
-| ups_maxicode | zpl | 0.62 | 5.0 | MaxiCode + font metrics |
+| ups_maxicode | zpl | 0.31 | 0.4 | MaxiCode + font metrics |
 | ean8_upca | zpl | 0.41 | 2.0 | EAN-8/UPC-A ^B8/^BU (bars pixel-perfect, module-centered interpretation font) |
 | ge_ellipse | zpl | 0.22 | 2.0 | ^GE ellipse (exact ring; Labelary rasterizer cap differs slightly) |
 | lt_ls | zpl | 0.73 | 2.0 | ^LT/^LS content shift (position-perfect, font substitution on text) |
@@ -230,14 +232,14 @@ informational.
 | text_ft_r | zpl | 0.02 | 1.0 | Sub-pixel |
 | text_multiline | zpl | 0.24 | 1.5 | Word-wrap boundaries |
 | thick_rotated_fb_text | zpl | 0.11 | 1.0 | Rotated ^FB font-0 text (overlay now blends alpha; was stamped full-black AA skirt) |
-| ups | zpl | 2.88 | 8.0 | MaxiCode + font metrics |
-| ups_import_control | zpl | 3.41 | 4.5 | MaxiCode + font metrics |
+| ups | zpl | 2.56 | 2.8 | MaxiCode + font metrics |
+| ups_import_control | zpl | 3.10 | 3.4 | MaxiCode + font metrics |
 | cjlogistics | zpl | 1.53 | 3.0 | Real CJ Logistics production template (adapted fonts): rotated PDF417 + Code128 + CJK blank parity |
 | correiosbr | zpl | 3.47 | 3.7 | Real Correios postagem template (adapted): DataMatrix + Z64 SEDEX logo + font metrics; `Recebedor:______` signature lines improved by the font-0 underscore ink calibration (issue #78) |
-| kuehnenagel_intl | zpl | 4.80 | 7.0 | Real Kuehne+Nagel capture: ^GFA logos + font metrics |
+| kuehnenagel_intl | zpl | 4.48 | 4.9 | Real Kuehne+Nagel capture: ^GFA logos + font metrics |
 | kuehnenagel_eselect | zpl | 2.27 | 3.5 | Real Kuehne+Nagel capture: mid-format ^LH honored + ^BY wide:narrow ratio 2.7 applied to 2of5; remaining = font metrics + ^GFA graphics |
 | bring | zpl | 2.00 | 3.5 | Real Bring capture: ~DG graphic + font metrics |
-| ups_surepost | zpl | 3.58 | 10.0 | MaxiCode + font metrics |
+| ups_surepost | zpl | 3.25 | 3.6 | MaxiCode + font metrics |
 | usps | zpl | 2.58 | 5.0 | Font metrics + ® superscript glyph |
 | tnt_express | zpl | 2.40 | 4.0 | Real TNT capture (Centiro): mid-format ^LH honored; ^GFA logo + font metrics |
 | royalmail | zpl | 1.64 | 4.5 | QR code + font metrics |
@@ -268,14 +270,19 @@ informational.
 ## Known Limitations
 
 ### MaxiCode (ups, ups_surepost, ups_import_control)
-MaxiCode is a proprietary 2D symbology used by UPS. The encoder implements
-proper GF(64) Reed-Solomon ECC (primary 10+10, secondary 42+20 even/odd tracks)
-and greedy Set-A character encoding. Remaining diff (~3-4%) is due to minor
-hex module placement differences vs Labelary and font metric differences.
-Verified by visual inspection: the MaxiCode symbol renders at the correct
-position/size on all three; only the interior module bits differ, consistent
-with Labelary's secondary-message Set-switching heuristic diverging from our
-greedy Set-A-first one on the same (spec-valid) input.
+
+MaxiCode has a fixed physical footprint. The symbol occupies 200 × 193 dots
+at 8 dots/mm and 300 × 289 dots at 12 dots/mm. ZPL fields use staggered
+hexagons and three concentric rings. The default one-bit PNG introduces
+edge differences against Labelary's grayscale preview. The isolated
+symbol also has a 0.30% regression ceiling for equivalent output settings.
+[MaxiCode fixture and measurements](RENDERING_NOTES.md#maxicode)
+
+In ZPL character sets 0–13 and 27, MaxiCode uses the original field bytes
+after `^FH` expansion. In UTF-8 (`^CI28`), Labelary encodes Latin-1 message
+characters and skips unrepresentable ones. For example, `A_EF_BF_BDB` decodes
+to five bytes under `^CI0` and to `AB` under `^CI28`. Structured fields still
+require a valid service class, country and postal code.
 
 ### PDF417 (fedex, fedex_express, fedex_ground, dbschenker, dpdde, seur, tnt_express)
 The PDF417 pipeline (`src/barcodes/pdf417_encoding.rs`) reproduces the reference

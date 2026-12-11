@@ -138,7 +138,9 @@ pub fn decode_graphic_field_data(data: &str, row_bytes: i32) -> Result<Vec<u8>, 
     let row_hex = (row_bytes * 2) as usize;
 
     for ch in data.bytes() {
-        if matches!(ch, b' ' | b'\t' | b'\r' | b'\n') {
+        // ASCII-hex graphics can contain literal backslashes, including
+        // between a repeat count and its digit or after the final row.
+        if matches!(ch, b' ' | b'\t' | b'\r' | b'\n' | b'\\') {
             continue;
         }
 
@@ -155,19 +157,11 @@ pub fn decode_graphic_field_data(data: &str, row_bytes: i32) -> Result<Vec<u8>, 
         }
 
         match ch {
-            b',' => {
-                let l = row_hex.saturating_sub(line.len());
-                validate_embedded_image_size(result.len() + line.len(), l)?;
-                if row_hex > line.len() {
-                    line.extend(std::iter::repeat_n('0', l));
-                }
-            }
-            b'!' => {
-                let l = row_hex.saturating_sub(line.len());
-                validate_embedded_image_size(result.len() + line.len(), l)?;
-                if row_hex > line.len() {
-                    line.extend(std::iter::repeat_n('1', l));
-                }
+            b',' | b'!' => {
+                let remaining = row_hex.saturating_sub(line.len());
+                validate_embedded_image_size(result.len() + line.len(), remaining)?;
+                let nibble = if ch == b',' { '0' } else { 'F' };
+                line.extend(std::iter::repeat_n(nibble, remaining));
             }
             b':' => {
                 validate_embedded_image_size(result.len() + line.len(), prev_line.len())?;

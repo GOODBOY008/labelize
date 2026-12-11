@@ -74,6 +74,8 @@ fn decode_z64_through_graphic_field() {
 
     let decoded = hex::decode_graphic_field_data(&z64_data, 2).expect("z64 decode failed");
     assert_eq!(decoded, original);
+    let invalid_base64 = format!(":Z64:\\{b64}:CRC");
+    assert!(hex::decode_graphic_field_data(&invalid_base64, 2).is_err());
 }
 
 // --- Encoding conversion ---

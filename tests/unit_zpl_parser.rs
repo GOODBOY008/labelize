@@ -142,6 +142,24 @@ fn bd_explicit_mode_overrides_default() {
 }
 
 #[test]
+fn bd_preserves_single_byte_fields_and_decodes_utf8_fields() {
+    let labels = ZplParser::new()
+        .parse(
+            b"^XA^CI0^BD4^FH^FD\xff_C3_9C^FS^CI27^BD4^FH^FD_EF_BF_BD^FS^CI28^BD4^FH^FD_C3_9C^FS^XZ",
+        )
+        .unwrap();
+    let fields: Vec<_> = labels[0]
+        .elements
+        .iter()
+        .filter_map(|element| match element {
+            LabelElement::Maxicode(m) => Some(m.data.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(fields, ["\u{ff}\u{c3}\u{9c}", "\u{ef}\u{bf}\u{bd}", "Ü"]);
+}
+
+#[test]
 fn bc_produces_barcode128() {
     let labels = parse("^XA^FO50,50^BCN,100,Y,N,N^FD12345^FS^XZ");
     let bc = labels[0]
