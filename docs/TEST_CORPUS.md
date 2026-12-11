@@ -162,6 +162,11 @@ are maintained in [Diff thresholds](DIFF_THRESHOLDS.md).
 
 ### Synthetic fixtures
 
+`shipping_sheet_demo.zpl` uses fictional sender, recipient, routing and tracking
+data, synthetic barcode payloads and a generated DEMO bitmap. Its Labelary
+capture at 8 dots/mm covers an entire sheet with backslashes in compressed
+graphic rows and high bytes in a mode 3 MaxiCode secondary message.
+
 A number of older golden fixtures in `testdata/labels/` (e.g. `auspost`,
 `bpost`, `royalmail`, `canadapost`, `colissimo`, `correos`, `dpdde`, `evri`,
 `inpost`, `ontrac`, `postnl`, `seur`, `yodel`, `dbschenker`, `purolator`) are **stylized demos authored from public label designs**, kept

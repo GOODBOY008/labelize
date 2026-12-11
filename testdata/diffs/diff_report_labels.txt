@@ -50,6 +50,7 @@
 ║ purolator                      │ zpl  │    2.08% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ royalmail                      │ zpl  │    1.64% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ seur                           │ zpl  │    1.93% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
+║ shipping_sheet_demo            │ zpl  │    2.35% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ swisspost                      │ zpl  │    0.71% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
 ║ tnt_express                    │ zpl  │    2.40% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ ups                            │ zpl  │    2.88% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
@@ -60,5 +61,5 @@
 ║ usps_intl                      │ zpl  │    1.86% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ yodel                          │ zpl  │    1.86% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ╠══════════════════════════════════════════════════════════════════════════════╣
-║ Summary: 56 total │ 1 perfect │ 3 good │ 50 minor │ 2 moderate │ 0 high │ 0 skip │ 0 err
+║ Summary: 57 total │ 1 perfect │ 3 good │ 51 minor │ 2 moderate │ 0 high │ 0 skip │ 0 err
 ╚══════════════════════════════════════════════════════════════════════════════╝

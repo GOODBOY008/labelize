@@ -758,6 +758,10 @@ fn golden_maxicode_mode3_bytes() {
     golden_zpl_with_tolerance("maxicode_mode3_bytes", 0.9);
 }
 #[test]
+fn golden_shipping_sheet_demo() {
+    golden_zpl_with_tolerance("shipping_sheet_demo", 2.5);
+}
+#[test]
 fn golden_empty_barcodes() {
     golden_zpl_with_tolerance("empty_barcodes", 1.0);
 }

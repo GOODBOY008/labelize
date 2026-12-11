@@ -107,6 +107,7 @@ informational.
 | lowercase_orientation | zpl | 0.24 | 1.0 | Lowercase single-letter params (^FWr, ^BCr, ^A0r, ^FB c, y/n) — issue #104 |
 | maxicode_default_mode2 | zpl | 0.59 | 1.0 | MaxiCode mode 2 module placement |
 | maxicode_mode3_bytes | zpl | 0.86 | 0.9 | Labelary mode 3 reference with a space-padded postcode and three high bytes in the secondary message |
+| shipping_sheet_demo | zpl | 2.35 | 2.5 | Synthetic shipping sheet with an ASCII graphic, mode 3 MaxiCode, two Code 128 fields and four rotated Data Matrix fields |
 | maxicode_mode4 | zpl | 0.58 | 1.0 | MaxiCode mode 4 module placement |
 | mu_dpi_conversion | zpl | 0.05 | 2.0 | ^MU dpi conversion + font metrics |
 | mu_millimeters | zpl | 3.16 | 8.0 | ^MU millimeter units + font metrics |
@@ -269,14 +270,16 @@ informational.
 ## Known Limitations
 
 ### MaxiCode (ups, ups_surepost, ups_import_control)
-MaxiCode is a proprietary 2D symbology used by UPS. The encoder implements
-proper GF(64) Reed-Solomon ECC (primary 10+10, secondary 42+20 even/odd tracks)
-and greedy Set-A character encoding. Remaining diff (~3-4%) is due to minor
-hex module placement differences vs Labelary and font metric differences.
-Verified by visual inspection: the MaxiCode symbol renders at the correct
-position/size on all three; only the interior module bits differ, consistent
-with Labelary's secondary-message Set-switching heuristic diverging from our
-greedy Set-A-first one on the same (spec-valid) input.
+
+MaxiCode has a fixed physical footprint. The symbol occupies 200 × 193 dots
+at 8 dots/mm and 300 × 289 dots at 12 dots/mm. The remaining shipping-sheet
+differences include module placement, edge rendering and text metrics.
+
+In ZPL character sets 0–13 and 27, MaxiCode uses the original field bytes
+after `^FH` expansion. In UTF-8 (`^CI28`), Labelary encodes Latin-1 message
+characters and skips unrepresentable ones. For example, `A_EF_BF_BDB` decodes
+to five bytes under `^CI0` and to `AB` under `^CI28`. Structured fields still
+require a valid service class, country and postal code.
 
 ### PDF417 (fedex, fedex_express, fedex_ground, dbschenker, dpdde, seur, tnt_express)
 The PDF417 pipeline (`src/barcodes/pdf417_encoding.rs`) reproduces the reference
