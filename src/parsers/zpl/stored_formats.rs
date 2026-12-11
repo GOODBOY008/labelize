@@ -145,11 +145,20 @@ pub(super) fn resolve_field(f: &RecalledField) -> Result<Option<LabelElement>, S
 
     match field.element.as_deref() {
         Some(LabelElement::MaxicodeConfig(mc)) => {
+            // MaxiCode encodes raw bytes, so the ^FD field bytes (with ^FH
+            // escapes already resolved) are the payload. Do not reuse `text`:
+            // without an explicit ^CI character map it is a UTF-8 lossy decode,
+            // where non-UTF-8 bytes such as CP850 0x9A become U+FFFD and the
+            // encoder rejects an otherwise valid payload.
+            let data = match &f.data_bytes {
+                Some(bytes) => bytes.iter().copied().map(char::from).collect::<String>(),
+                None => text.clone(),
+            };
             Ok(Some(LabelElement::Maxicode(MaxicodeWithData {
                 reverse_print: field.reverse_print.clone(),
                 code: mc.clone(),
                 position: field.position.clone(),
-                data: text.clone(),
+                data,
             })))
         }
         Some(LabelElement::BarcodePdf417Config(bc)) => {
