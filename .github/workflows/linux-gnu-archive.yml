@@ -1,0 +1,61 @@
+name: Linux GNU release archive
+
+on:
+  workflow_call:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/linux-gnu-archive.yml'
+      - '.github/workflows/release.yml'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'e2e/cli/test_linux_archive.py'
+      - 'e2e/testdata/sample.zpl'
+      - 'e2e/vector/requirements.txt'
+
+permissions:
+  contents: read
+
+env:
+  ARCHIVE: labelize-x86_64-unknown-linux-gnu.tar.gz
+
+jobs:
+  build:
+    name: Package the Bookworm binary
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        env:
+          # The release job downloads all artifacts in the run.
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+        with:
+          context: .
+          platforms: linux/amd64
+          target: linux-dist
+          outputs: type=local,dest=${{ runner.temp }}/linux-dist
+          cache-from: type=gha,scope=linux-amd64
+      - name: Package the CLI and font license
+        run: tar -czf "$ARCHIVE" -C "$RUNNER_TEMP/linux-dist" labelize Unifont-OFL.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.ARCHIVE }}
+          path: ${{ env.ARCHIVE }}
+          if-no-files-found: error
+
+  verify:
+    name: Render from the archive on Debian 12 and 13
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ env.ARCHIVE }}
+          path: dist
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -c e2e/vector/requirements.txt Pillow pypdf
+      - run: python e2e/cli/test_linux_archive.py "dist/$ARCHIVE"

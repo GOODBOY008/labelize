@@ -93,6 +93,15 @@ labelize encode logo.png -l tspl               # TSPL SIZE + BITMAP output
 labelize encode logo.png --dpmm 12 --threshold 160
 ```
 
+The Linux Homebrew formula installs the official x86-64 archive. The v1.12.1
+and v1.13.0 archives require glibc 2.43. On Debian 12 or 13, use the official
+container to render a local label.
+
+```bash
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work \
+  ghcr.io/goodboy008/labelize:1.13.0 convert label.zpl --mode vector -t pdf -o label.pdf
+```
+
 ### Docker
 
 Pre-built multi-arch images (`linux/amd64` + `linux/arm64`) on every release:

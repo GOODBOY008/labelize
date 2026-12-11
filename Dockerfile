@@ -12,14 +12,19 @@ RUN cargo chef cook --release --locked --features serve,vector --recipe-path rec
 COPY . .
 RUN cargo build --release --locked --features serve,vector --bin labelize
 
+# The GNU archive and the runtime image ship the same Bookworm build.
+FROM scratch AS linux-dist
+COPY --from=builder /app/target/release/labelize /labelize
+COPY licenses/Unifont-OFL.txt /Unifont-OFL.txt
+
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin labelize
 
-COPY --from=builder /app/target/release/labelize /usr/local/bin/labelize
-COPY licenses/Unifont-OFL.txt /usr/share/doc/labelize/Unifont-OFL.txt
+COPY --from=linux-dist /labelize /usr/local/bin/labelize
+COPY --from=linux-dist /Unifont-OFL.txt /usr/share/doc/labelize/Unifont-OFL.txt
 
 USER labelize
 EXPOSE 8080
