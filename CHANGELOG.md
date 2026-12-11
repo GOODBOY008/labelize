@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-12-11
+
+### Fixed
+
+- Build the Linux x86-64 GNU archive and the official container from the same
+  Debian Bookworm binary. The release workflow runs the uploaded archive on
+  Debian 12 and 13 and checks its PNG and searchable vector PDF before
+  publishing the GitHub release and updating Homebrew.
+- Preserve single-byte ZPL MaxiCode field data and handle UTF-8 according
+  to the active character set. Raster and vector output share the staggered
+  hexagonal grid, finder rings and physical dimensions across print densities.
+- Decode literal backslash separators and black row fills in inline `^GFA`
+  and downloaded `~DG` graphics.
+- Correct CPCL line endpoints, thickness and inverse drawing order, and honor
+  zero and signed QR and PDF417 module sizes. Correct EPL line compositing
+  and the polarity and byte boundaries of `GW` graphics.
+- Give filled printer-job downloads a filename matching the printer language
+  in the native HTTP service and Worker.
+
+### Added
+
+- Preview filled printer templates in the playground and browse the project
+  website and documentation center.
+
+### Changed
+
+- Rust callers constructing `MaxicodeWithData` with a struct literal must
+  supply the new `appearance` field. Use `appearance: Default::default()`
+  for the previous circular rendering. The ZPL parser selects hexagonal
+  modules automatically.
+
 ## [1.13.0] - 2026-11-26
 
 ### Added
