@@ -528,12 +528,13 @@ fn apply_secondary_ecc(codewords: &mut [u8; 144]) {
 // Public encode entry point
 // ---------------------------------------------------------------------------
 
-fn latin1_bytes(data: &str) -> Result<Vec<u8>, String> {
+/// Convert text to the bytes MaxiCode can encode. Characters outside the
+/// Latin-1 range (e.g. U+FFFD or non-Latin script) are skipped rather than
+/// failing the whole symbol: a single unencodable character must not abort
+/// label conversion.
+fn latin1_bytes(data: &str) -> Vec<u8> {
     data.chars()
-        .map(|ch| {
-            u8::try_from(ch as u32)
-                .map_err(|_| format!("MaxiCode cannot encode character U+{:04X}", ch as u32))
-        })
+        .filter_map(|ch| u8::try_from(ch as u32).ok())
         .collect()
 }
 
@@ -612,7 +613,7 @@ pub fn encode_codewords(data: &str, mode: i32) -> Result<[u8; 144], String> {
                 encode_primary_mode3(&mut codewords, &pc6, country, service);
             }
 
-            let secondary_bytes = latin1_bytes(secondary_str)?;
+            let secondary_bytes = latin1_bytes(secondary_str);
             let message = encode_message(&secondary_bytes, 84)?;
             codewords[20..104].copy_from_slice(&message);
         }
@@ -621,7 +622,7 @@ pub fn encode_codewords(data: &str, mode: i32) -> Result<[u8; 144], String> {
             // Mode 4 has 93 message codewords. The first nine share the
             // primary data block with the mode codeword; the remaining 84
             // occupy the secondary data block.
-            let data_bytes = latin1_bytes(data)?;
+            let data_bytes = latin1_bytes(data);
             let message = encode_message(&data_bytes, 93)?;
             codewords[1..10].copy_from_slice(&message[..9]);
             codewords[20..104].copy_from_slice(&message[9..]);
@@ -787,8 +788,13 @@ mod tests {
     }
 
     #[test]
-    fn public_encoder_rejects_characters_outside_latin1() {
-        assert!(encode_codewords("€", 4).is_err());
+    fn public_encoder_skips_characters_outside_latin1() {
+        // Characters the encoder cannot represent (e.g. €, U+FFFD) are skipped
+        // rather than aborting the symbol. A fully skipped payload still
+        // produces a valid, padded symbol.
+        assert!(encode_codewords("€", 4).is_ok());
+        assert!(encode_codewords("AB€CD", 4).is_ok());
+        assert!(encode_codewords("A\u{fffd}B", 4).is_ok());
     }
 
     #[test]
