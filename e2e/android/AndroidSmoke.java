@@ -1,11 +1,44 @@
 import com.goodboy008.labelize.Labelize;
 import com.goodboy008.labelize.LabelizeException;
+import com.goodboy008.labelize.FontRegistry;
+import com.goodboy008.labelize.TextOptions;
+import java.io.ByteArrayInputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import javax.imageio.ImageIO;
 
 /** Host JVM check of the actual Kotlin/JNI boundary; no Android device is needed. */
 public class AndroidSmoke {
-    public static void main(String[] args) {
+    private static boolean hasInk(byte[] png) throws java.io.IOException {
+        var image = ImageIO.read(new ByteArrayInputStream(png));
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                if ((image.getRGB(x, y) & 255) < 128) return true;
+            }
+        }
+        return false;
+    }
+
+    private static byte[] render(byte[] job, TextOptions options) {
+        return Labelize.INSTANCE.renderOutputWithTextOptions(
+                job, 20, 10, 8, false, false, "zpl", "raster", 1, false, options);
+    }
+
+    private static void expectInvalid(Runnable action) {
+        try {
+            action.run();
+            throw new AssertionError("invalid text configuration was accepted");
+        } catch (LabelizeException e) {
+            if (e.getStage() != Labelize.STAGE_PARSE) throw new AssertionError("incorrect error stage");
+        }
+    }
+
+    public static void main(String[] args) throws java.io.IOException {
         byte[] source = ("^XA^FO20,20^A0N,30,20^FDPage One^FS^XZ"
                 + "^XA^FO20,20^A0N,30,20^FDPage Two^FS^XZ").getBytes(StandardCharsets.UTF_8);
         byte[] png = Labelize.INSTANCE.renderOutput(source, 40, 30, 8, false, false, "zpl", "vector", 3, false);
@@ -16,12 +49,57 @@ public class AndroidSmoke {
         if (!new String(pdf, 0, 4, StandardCharsets.US_ASCII).equals("%PDF")) {
             throw new AssertionError("PDF header");
         }
+        byte[] chinese = "^XA^CI28^FO10,10^A0N,32,32^FD中文^FS^XZ".getBytes(StandardCharsets.UTF_8);
+        byte[] enabled = render(chinese, new TextOptions("unicode", "ja", true));
+        byte[] disabled = render(chinese, new TextOptions());
+        byte[] original = Labelize.INSTANCE.renderOutput(
+                chinese, 20, 10, 8, false, false, "zpl", "raster", 1, false);
+        if (!hasInk(enabled) || hasInk(disabled) || !Arrays.equals(original, disabled)) {
+            throw new AssertionError("Unicode mode must be opt-in");
+        }
+
+        byte[] greek = "^XA^CI28^FO10,10^A0N,32,32^FDΩЖ^FS^XZ".getBytes(StandardCharsets.UTF_8);
+        byte[] missing = "^XA^CI28^FO10,10^A0N,32,32^FD𠀀^FS^XZ".getBytes(StandardCharsets.UTF_8);
+        byte[] regular = Files.readAllBytes(Path.of("src/assets/fonts/DejaVuSansMono.ttf"));
+        byte[] bold = Files.readAllBytes(Path.of("src/assets/fonts/DejaVuSansMonoBold.ttf"));
+        FontRegistry fonts = new FontRegistry();
+        expectInvalid(() -> fonts.registerBytes("invalid", new byte[4]));
+        expectInvalid(() -> fonts.registerBytes("invalid", regular, List.of("ja_JP")));
+        FontRegistry other = new FontRegistry();
+        TextOptions japanese = new TextOptions("unicode", "ja", true, fonts);
+        TextOptions greekOptions = new TextOptions("unicode", "el", true, fonts);
+        TextOptions second = new TextOptions("unicode", "ja", true, other);
+        byte[] builtIn = render(greek, new TextOptions("unicode", "ja", true));
+        List<String> tags = new ArrayList<>(List.of("ja", "ko"));
+        fonts.registerBytes("first", regular, tags);
+        byte[] custom = render(greek, japanese);
+        if (!Arrays.equals(builtIn, render(greek, greekOptions)) || !Arrays.equals(builtIn, render(greek, second))) {
+            throw new AssertionError("registration leaked to another locale or instance");
+        }
+        tags.set(0, "el");
+        Arrays.fill(regular, (byte) 0);
+        fonts.registerBytes("second", bold, List.of("ja", "el"));
+        other.registerBytes("first", bold, List.of("ja"));
+        expectInvalid(() -> fonts.registerBytes("first", bold));
+        byte[] alternate = render(greek, second);
+        if (Arrays.equals(custom, alternate) || Arrays.equals(custom, builtIn)
+                || !Arrays.equals(custom, render(greek, japanese))
+                || !Arrays.equals(custom, render(greek, new TextOptions("unicode", "ja-JP", true, fonts)))
+                || !Arrays.equals(alternate, render(greek, greekOptions))
+                || !Arrays.equals(builtIn, render(greek, new TextOptions("unicode", "en", true, fonts)))
+                || !Arrays.equals(builtIn, render(greek, new TextOptions("unicode", "ja", true)))) {
+            throw new AssertionError("font order, locale selection or registry isolation");
+        }
+        expectInvalid(() -> render(greek, new TextOptions("printer", null, false, fonts)));
+        expectInvalid(() -> render(greek, new TextOptions("printer", "ja")));
+        expectInvalid(() -> render(greek, new TextOptions("unicode", "ja_JP")));
+        expectInvalid(() -> render(missing, new TextOptions("unicode", null, true)));
         try {
             Labelize.INSTANCE.renderOutput(source, 40, 30, 8, false, false, "zpl", "vector", Double.NaN, false);
             throw new AssertionError("invalid scale was accepted");
         } catch (LabelizeException e) {
             if (e.getStage() != Labelize.STAGE_PARSE) throw new AssertionError("incorrect error stage");
         }
-        System.out.println("Kotlin/JNI vector PNG, PDF, multipage request, and invalid-option exception: PASS");
+        System.out.println("Kotlin/JNI Unicode mode, instance fonts, vector PNG, PDF, multipage request, and invalid-option exception: PASS");
     }
 }

@@ -30,10 +30,12 @@ use crate::elements::stored_format::{RecalledFieldData, StoredField, StoredForma
 use crate::elements::text_flow::{TextDirection, TextFlow};
 use crate::hex;
 
+use super::charsets::TextDecoding;
 use super::command_utils::*;
 use super::fs::*;
-use super::stored_formats;
+use super::stored_formats::{self, ImplicitFields};
 use super::virtual_printer::VirtualPrinter;
+use std::collections::HashMap;
 
 /// Opt-in controls for consumers that receive complete printer jobs.
 /// The default preserves the canvas and framing behavior of [`ZplParser::parse`].
@@ -53,6 +55,8 @@ pub struct ZplParseOptions {
 pub struct ZplParser {
     printer: VirtualPrinter,
     syntax: super::stream::Syntax,
+    decoding: TextDecoding,
+    format_decoding: HashMap<String, ImplicitFields>,
 }
 
 impl Default for ZplParser {
@@ -60,6 +64,8 @@ impl Default for ZplParser {
         ZplParser {
             printer: VirtualPrinter::new(),
             syntax: Default::default(),
+            decoding: TextDecoding::Printer,
+            format_decoding: HashMap::new(),
         }
     }
 }
@@ -76,7 +82,19 @@ impl ZplParser {
         ZplParser {
             printer: VirtualPrinter::with_dpmm(dpmm),
             syntax: Default::default(),
+            decoding: TextDecoding::Printer,
+            format_decoding: HashMap::new(),
         }
+    }
+
+    /// Select the initial text decoding policy. A subsequent explicit ^CI,
+    /// including ^CI0, persists across formats and calls on this printer.
+    pub fn with_dpmm_and_text_options(dpmm: i32, text: crate::TextOptions) -> Self {
+        let mut parser = Self::with_dpmm(dpmm);
+        if text.is_unicode() {
+            parser.decoding = TextDecoding::PreferUtf8;
+        }
+        parser
     }
 
     pub fn parse(&mut self, zpl_data: &[u8]) -> Result<Vec<LabelInfo>, String> {
@@ -112,6 +130,7 @@ impl ZplParser {
         let mut format_open = false;
         let mut height_at_first_field = None;
         let mut result_elements: Vec<LabelElement> = Vec::new();
+        let mut implicit = ImplicitFields::default();
         let mut mirror_at_format_start = self.printer.label_mirrored;
 
         let mut commands = super::stream::Stream::new(zpl_data, self.syntax);
@@ -191,8 +210,12 @@ impl ZplParser {
                     // recall format's own ^LT/^LS (Labelary behavior, verified). This
                     // also makes the shift retroactive for fields placed before the
                     // command appeared in the format.
-                    let mut shifted =
-                        stored_formats::resolve_copy(&result_elements, 0, &self.printer.clock)?;
+                    let mut shifted = stored_formats::resolve_copy(
+                        &result_elements,
+                        0,
+                        &self.printer.clock,
+                        &implicit,
+                    )?;
                     apply_label_offsets(
                         &mut shifted,
                         self.printer.label_shift,
@@ -240,6 +263,7 @@ impl ZplParser {
                                 &result_elements,
                                 copy / replicas,
                                 &self.printer.clock,
+                                &implicit,
                             )?;
                             apply_label_offsets(
                                 &mut label.elements,
@@ -251,11 +275,23 @@ impl ZplParser {
                         results.push(label.clone());
                     }
                     if self.printer.keep_bitmap && print_image {
-                        let static_fields: Vec<_> = result_elements.iter().filter(|el| !matches!(el, LabelElement::RecalledField(f) if f.stored.field.variable)).cloned().collect();
+                        let mut retained = ImplicitFields::default();
+                        let mut static_fields = Vec::new();
+                        for (slot, element) in result_elements.iter().enumerate() {
+                            if matches!(element, LabelElement::RecalledField(f) if f.stored.field.variable)
+                            {
+                                continue;
+                            }
+                            if implicit.contains(&slot) {
+                                retained.insert(static_fields.len());
+                            }
+                            static_fields.push(element.clone());
+                        }
                         label.elements = stored_formats::resolve_copy(
                             &static_fields,
                             quantity.saturating_sub(1) / replicas,
                             &self.printer.clock,
+                            &retained,
                         )?;
                         apply_label_offsets(
                             &mut label.elements,
@@ -275,6 +311,10 @@ impl ZplParser {
                         self.printer.next_download_format_name.clone(),
                         std::mem::take(&mut self.printer.image_saves),
                     );
+                    self.format_decoding.insert(
+                        self.printer.next_download_format_name.clone(),
+                        std::mem::take(&mut implicit),
+                    );
                     self.printer.stored_formats.insert(
                         self.printer.next_download_format_name.clone(),
                         StoredFormat {
@@ -288,6 +328,7 @@ impl ZplParser {
                 }
 
                 result_elements.clear();
+                implicit.clear();
                 continue;
             }
 
@@ -311,28 +352,56 @@ impl ZplParser {
                 height_at_first_field = Some(self.printer.label_length);
             }
 
-            // Try each command parser
-            let parsed = if upper.starts_with("^GF") {
-                self.parse_graphic_field(&bytes)?
-            } else {
-                self.parse_command(command)?
-            };
-            if let Some(el) = parsed {
-                // Handle template swap
-                if let LabelElement::RecalledFormat(rf) = el {
-                    if let Some(ref prev_rf) = current_recalled_format {
-                        result_elements.extend(prev_rf.elements.iter().cloned());
+            if upper.starts_with("^XF") {
+                if let Some((key, rf)) = self.parse_recall_format(command)? {
+                    if let Some(previous) = current_recalled_format.take() {
+                        result_elements.extend(previous.elements);
+                    }
+                    if let Some(fields) = self.format_decoding.get(&key) {
+                        implicit.extend(fields.iter().map(|slot| result_elements.len() + slot));
                     }
                     self.printer.label_inverted = rf.inverted;
                     if let Some(mirrored) = rf.mirrored {
                         self.printer.set_print_mirror(mirrored);
                     }
                     current_recalled_format = Some(rf);
-                    continue;
                 }
-
-                // If template in use, add elements to template
+                continue;
+            }
+            let parsed = if upper.starts_with("^GF") {
+                self.parse_graphic_field(&bytes)?
+            } else {
+                self.parse_command(command)?
+            };
+            if let Some(el) = parsed {
+                if self.decoding == TextDecoding::PreferUtf8 {
+                    let deferred = match &el {
+                        LabelElement::StoredField(f) => Some(f),
+                        LabelElement::RecalledField(f) => Some(&f.stored),
+                        _ => None,
+                    };
+                    if deferred.is_some_and(|f| {
+                        matches!(
+                            f.field.element.as_deref(),
+                            None | Some(LabelElement::FieldBlockConfig(_))
+                        )
+                    }) {
+                        let slot = result_elements.len()
+                            + current_recalled_format
+                                .as_ref()
+                                .map_or(0, |rf| rf.elements.len());
+                        implicit.insert(slot);
+                    }
+                }
                 if let Some(ref mut rf) = current_recalled_format {
+                    stored_formats::bind_encoding(
+                        rf,
+                        &el,
+                        result_elements.len(),
+                        &mut implicit,
+                        &self.printer,
+                        self.decoding,
+                    );
                     rf.add_element(el);
                     continue;
                 }
@@ -431,6 +500,7 @@ impl ZplParser {
             let parts = self.parameters(command, "^CI");
             if let Some(v) = parts.first().and_then(|s| parse_int(s)) {
                 self.printer.current_charset = v;
+                self.decoding = TextDecoding::Printer;
                 self.printer.character_map = None;
                 if (0..=13).contains(&v) && parts.len() >= 3 {
                     let mut map = std::array::from_fn(|i| i as u8);
@@ -716,9 +786,6 @@ impl ZplParser {
         if upper.starts_with("^DF") {
             self.parse_download_format(command)?;
             return Ok(None);
-        }
-        if upper.starts_with("^XF") {
-            return self.parse_recall_format(command);
         }
 
         // Serial fields are evaluated when copies are emitted.
@@ -1204,7 +1271,7 @@ impl ZplParser {
             if dynamic {
                 Some(LabelElement::RecalledField(rf))
             } else {
-                stored_formats::resolve_field(&rf)?
+                stored_formats::resolve_field(&rf, self.decoding)?
             }
         } else if self.printer.next_download_format_name.is_empty() {
             Some(LabelElement::RecalledFieldData(RecalledFieldData {
@@ -1933,7 +2000,10 @@ impl ZplParser {
         Ok(())
     }
 
-    fn parse_recall_format(&mut self, command: &str) -> Result<Option<LabelElement>, String> {
+    fn parse_recall_format(
+        &mut self,
+        command: &str,
+    ) -> Result<Option<(String, crate::elements::stored_format::RecalledFormat)>, String> {
         let path_text = command_text(command, "^XF");
         let path = if path_text.is_empty() {
             STORED_FORMAT_DEFAULT_PATH.to_string()
@@ -1946,7 +2016,7 @@ impl ZplParser {
             if let Some(saves) = self.printer.format_saves.get(&key) {
                 self.printer.image_saves.extend(saves.iter().cloned());
             }
-            Ok(Some(LabelElement::RecalledFormat(v.to_recalled_format())))
+            Ok(Some((key, v.to_recalled_format())))
         } else {
             Ok(None)
         }
@@ -1971,6 +2041,7 @@ impl ZplParser {
         {
             let key = ensure_extension(name, "ZPL");
             self.printer.stored_formats.remove(&key);
+            self.format_decoding.remove(&key);
             self.printer.format_saves.remove(&key);
         }
     }

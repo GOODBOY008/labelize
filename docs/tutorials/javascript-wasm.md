@@ -95,6 +95,16 @@ try {
 The package also exports `lz_playground_html(): string`, the standalone
 playground page (same HTML the HTTP service serves at `/`).
 
+### Unicode text
+
+For [multilingual fallback](../LANGUAGES.md#unicode-text), call
+`lz_render_output_with_text_options` with the same arguments as
+`lz_render_output` and a final `{ textMode: "unicode" }` object. To add a
+Japanese font, call `fonts.registerBytes("japanese", bytes, ["ja"])` on a new
+`FontRegistry` and pass `{ textMode: "unicode", locale: "ja", strictGlyphs: true, fonts }`.
+Release it with `fonts.free()` when finished.
+[Node.js example with custom fonts](../../wasm/npm/README.md#unicode-text-and-custom-fonts)
+
 ## 6. Without npm
 
 Every GitHub Release attaches `labelize-wasm-wasm32.zip` containing the raw

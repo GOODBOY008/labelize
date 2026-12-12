@@ -5,7 +5,10 @@
 // so we skip it: import the core glue functions and instantiate the engine
 // manually. Workerd gives us the .wasm as bytes via esbuild's binary loader.
 import * as engine from "../wasm/npm/labelize_wasm_bg.js";
-const { lz_render_output, lz_playground_html, lz_validate, lz_format, lz_encode, lz_template_fill_attachment } = engine;
+const {
+  lz_render_output_with_text_options, lz_playground_html, lz_validate,
+  lz_format, lz_encode, lz_template_fill_attachment,
+} = engine;
 import wasmBytes from "../wasm/npm/labelize_wasm_bg.wasm";
 import openapi from "../src/playground/openapi.json";
 
@@ -116,7 +119,7 @@ function renderStatus(err) {
 
 async function convert(request, url) {
   const ct = request.headers.get("content-type") || "";
-  let width, height, dpmm, scale, antialias, wantPdf, mode, allPages;
+  let width, height, dpmm, scale, antialias, textOptions, wantPdf, mode, allPages;
   try {
     const parameter = (name, fallback) => {
       const values = url.searchParams.getAll(name);
@@ -129,6 +132,11 @@ async function convert(request, url) {
       const number = Number(value);
       if (!Number.isFinite(number) || number <= 0) throw new Error(`invalid ${name}`);
       return number;
+    };
+    const flag = (name) => {
+      const value = parameter(name, "false");
+      if (!["true", "false"].includes(value)) throw new Error(`${name} must be true or false`);
+      return value === "true";
     };
     mode = parameter("mode", "raster");
     // The new mode uses each label's declared dimensions unless overridden.
@@ -143,9 +151,12 @@ async function convert(request, url) {
     const output = parameter("output", "png");
     if (!["png", "pdf"].includes(output)) throw new Error("output must be png or pdf");
     wantPdf = output === "pdf";
-    const aa = parameter("antialias", "false");
-    if (!["true", "false"].includes(aa)) throw new Error("antialias must be true or false");
-    antialias = aa === "true";
+    antialias = flag("antialias");
+    textOptions = {
+      textMode: parameter("text_mode", "printer"),
+      locale: parameter("locale", undefined),
+      strictGlyphs: flag("strict_glyphs"),
+    };
     const pages = parameter("pages", "first");
     if (!["first", "all"].includes(pages)) throw new Error("pages must be first or all");
     allPages = pages === "all";
@@ -172,8 +183,10 @@ async function convert(request, url) {
   }
 
   try {
-    const png = lz_render_output(body, width, height, dpmm, antialias, wantPdf, lang, mode, scale, allPages);
-    return new Response(png, {
+    const rendered = lz_render_output_with_text_options(
+      body, width, height, dpmm, antialias, wantPdf, lang, mode, scale, allPages, textOptions,
+    );
+    return new Response(rendered, {
       headers: { "content-type": wantPdf ? "application/pdf" : "image/png" },
     });
   } catch (err) {

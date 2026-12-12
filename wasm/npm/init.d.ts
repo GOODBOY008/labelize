@@ -54,3 +54,24 @@ export function lz_render_output(
   antialias: boolean, want_pdf: boolean, lang: string, mode: string,
   scale: number, all_pages: boolean,
 ): Uint8Array;
+
+/** Registration validates and copies each font. Release the registry after its last render. */
+export class FontRegistry {
+  constructor();
+  registerBytes(id: string, bytes: Uint8Array, locales: readonly string[]): void;
+  free(): void;
+}
+
+export interface TextOptions {
+  textMode?: "printer" | "unicode";
+  locale?: string;
+  strictGlyphs?: boolean;
+  fonts?: FontRegistry;
+}
+
+/** As lz_render_output, with per-render text handling. */
+export function lz_render_output_with_text_options(
+  src: Uint8Array, width_mm: number, height_mm: number, dpmm: number,
+  antialias: boolean, want_pdf: boolean, lang: string, mode: string,
+  scale: number, all_pages: boolean, options: TextOptions,
+): Uint8Array;

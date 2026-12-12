@@ -11,13 +11,19 @@
   function apiPlaygroundParameters(params, language) {
     if (!params) return { language: language };
     return { width: params.w_mm, height: params.h_mm, dpmm: params.dpmm, mode: params.mode,
-      antialias: String(params.aa), scale: params.scale, pages: params.allPages ? "all" : "first", language: params.fmt };
+      antialias: String(params.aa), text_mode: params.textMode, locale: params.locale,
+      strict_glyphs: String(!!params.strictGlyphs),
+      scale: params.scale, pages: params.allPages ? "all" : "first", language: params.fmt };
   }
   function apiBuildRequest(spec, state, origin) {
     var operation = apiOperation(spec, state.path);
     var url = new URL(state.path, origin);
     var values = Object.assign({}, state.parameters);
     var mode = values.mode || "raster", output = values.output || "png";
+    if (state.path === "/convert" && values.text_mode !== "unicode" &&
+        (values.locale || String(values.strict_glyphs) === "true")) {
+      throw new Error("locale and strict_glyphs=true require text_mode=unicode");
+    }
     (operation.definition.parameters || []).forEach(function (item) {
       var parameter = apiResolve(spec, item), schema = parameter.schema;
       var raw = values[parameter.name];

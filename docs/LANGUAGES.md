@@ -153,6 +153,84 @@ remains available across label formats within that job. Other image encodings,
 polygons, circles and several legacy barcodes are unsupported. External DPL comparisons use a
 layout preview, not a printer-grade renderer; see [corpus provenance](TEST_CORPUS.md#cpcl-and-dpl).
 
+## Unicode text
+
+**Printer** is the default and preserves the original encoding and font
+behavior. Select **Unicode** under **Text mode** in the playground, use
+`labelize convert product.zpl --text-mode unicode` or send a request to
+`POST /convert?text_mode=unicode` to enable multilingual font fallback
+for PNG and PDF. This leaves printer bytes, barcode data and graphics intact.
+
+- Include `^CI28` for UTF-8 ZPL. In Unicode mode only, an ordinary text field
+  without an explicit `^CI` can also use UTF-8 if the entire field decodes
+  cleanly. Any explicit `^CI`, including `^CI0`, takes precedence.
+- Use UTF-8 for EPL and DPL text. For TSPL, `CODEPAGE 936` still expects GBK.
+  CPCL still accepts GB18030 through `COUNTRY` or `ENCODING`. Send original
+  bytes for these encodings.
+
+### How fonts are chosen
+
+Labelize tries the selected and linked printer fonts first. When a glyph
+is missing, **Auto** tries [custom fonts](USAGE.md#custom-fonts) in registration
+order. A locale such as `ja-JP` prioritizes the exact normalized BCP 47 tag,
+then its parent `ja`, then untagged fonts. Registration order breaks ties.
+Fonts tagged only for other locales are skipped. The final fallback is an
+embedded GNU Unifont subset. A locale guides font choice and leaves the input
+encoding unchanged.
+
+Coverage depends on the available fonts. By default, a missing glyph keeps
+the printer's blank space or replacement mark. Enable **Require all glyphs**
+(`--strict-glyphs` or `strict_glyphs=true`) to fail the render with the
+label number instead. Locale and strict checks require Unicode mode.
+
+### Chinese and Japanese examples
+
+Try each example at **60 × 25 mm, 8 dpmm**. Save the first four as UTF-8
+files with the matching extension, or paste one into the playground and
+select its language. For a Japanese version, replace `商品：保温杯 A123`
+with `商品：マグカップ A123` and select **Japanese** (`ja`).
+
+**ZPL**
+
+```zpl
+^XA^CI28^FO20,20^A0N,32,32^FD商品：保温杯 A123^FS^XZ
+```
+
+**EPL**
+
+```epl
+N
+A20,20,0,4,1,1,N,"商品：保温杯 A123"
+P1
+```
+
+**TSPL**
+
+```tspl
+SIZE 60 mm,25 mm
+CODEPAGE UTF-8
+CLS
+TEXT 20,20,"3",0,1,1,"商品：保温杯 A123"
+PRINT 1,1
+```
+
+**CPCL**
+
+```cpcl
+! 0 203 203 200 1
+PAGE-WIDTH 480
+ENCODING UTF-8
+TEXT 4 0 20 20 商品：保温杯 A123
+PRINT
+```
+
+**DPL** requires an STX byte and carriage returns. In a UTF-8 shell, create
+`product.dpl` with this command.
+
+```sh
+printf '\002L\r141100000200010商品：保温杯 A123\rE\r' > product.dpl
+```
+
 ## Choose the parser explicitly
 
 | Surface | Selection |

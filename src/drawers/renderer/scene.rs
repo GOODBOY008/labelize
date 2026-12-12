@@ -70,6 +70,7 @@ enum Op {
     Text {
         face: text_layout::LayoutFont,
         glyphs: Vec<text_layout::PlacedGlyph>,
+        native_run: bool,
     },
     TextBlock {
         logical_text: String,
@@ -102,6 +103,15 @@ pub struct LabelScene {
 impl LabelScene {
     /// Compile a language-neutral label without changing the source resolution.
     pub fn new(label: &LabelInfo, options: DrawerOptions) -> Result<Self, LabelizeError> {
+        Self::with_text_options(label, options, Default::default())
+    }
+
+    /// Compile a scene with the same glyph policy used by the raster renderer.
+    pub fn with_text_options(
+        label: &LabelInfo,
+        options: DrawerOptions,
+        text_options: crate::TextOptions,
+    ) -> Result<Self, LabelizeError> {
         let options = options.with_defaults();
         let (width, height) = dimensions(&options)?;
         let content_width = if label.print_width > 0 {
@@ -139,7 +149,7 @@ impl LabelScene {
         let mut background = needs_compositing
             .then(|| RgbaImage::from_pixel(content_width, height, Rgba([255, 255, 255, 255])));
         let renderer = Renderer::new();
-        let mut saved_images = SavedImageCache::default();
+        let mut context = RenderContext::new(text_options);
         let mut background_state = DrawerState::new();
         for (index, element) in label.elements.iter().enumerate() {
             if matches!(element, LabelElement::InvertRegion(_)) {
@@ -148,15 +158,13 @@ impl LabelScene {
             if let Some(background) = &mut background {
                 if element.is_reverse_print() {
                     let mut mask = RgbaImage::new(content_width, height);
-                    renderer
-                        .draw_element(
-                            &mut mask,
-                            element,
-                            &options,
-                            &mut background_state,
-                            &mut saved_images,
-                        )
-                        .map_err(LabelizeError::Render)?;
+                    renderer.draw_element(
+                        &mut mask,
+                        element,
+                        &options,
+                        &mut background_state,
+                        &mut context,
+                    )?;
                     images::reverse_print::reverse_print(&mask, background);
                     if let Some(bounds) = covered_bounds(&mask, 30) {
                         record_fallback(
@@ -169,30 +177,26 @@ impl LabelScene {
                     state = background_state.clone();
                     continue;
                 }
-                renderer
-                    .draw_element(
-                        background,
-                        element,
-                        &options,
-                        &mut background_state,
-                        &mut saved_images,
-                    )
-                    .map_err(LabelizeError::Render)?;
+                renderer.draw_element(
+                    background,
+                    element,
+                    &options,
+                    &mut background_state,
+                    &mut context,
+                )?;
                 if let LabelElement::GraphicField(g) = element
                     && g.mode == GraphicFieldMode::Xor
                 {
                     let mut mask = RgbaImage::new(content_width, height);
                     let mut ordinary = g.clone();
                     ordinary.mode = GraphicFieldMode::Or;
-                    renderer
-                        .draw_element(
-                            &mut mask,
-                            &LabelElement::GraphicField(ordinary),
-                            &options,
-                            &mut DrawerState::new(),
-                            &mut saved_images,
-                        )
-                        .map_err(LabelizeError::Render)?;
+                    renderer.draw_element(
+                        &mut mask,
+                        &LabelElement::GraphicField(ordinary),
+                        &options,
+                        &mut DrawerState::new(),
+                        &mut context,
+                    )?;
                     if let Some(bounds) = covered_bounds(&mask, 1) {
                         record_fallback(&mut scene.stats, index, "bitmap XOR", bounds);
                     }
@@ -203,13 +207,19 @@ impl LabelScene {
             let element = adjusted.as_ref().unwrap_or(element);
             match element {
                 LabelElement::Text(text) => {
-                    let field =
-                        text_layout::layouts(text, &mut state).map_err(LabelizeError::Render)?;
+                    let field = text_layout::layouts(text, &mut state, &context.text)?;
                     let start = ops.len();
                     let logical_text = field
                         .logical_text
                         .filter(|_| field.runs.iter().any(|run| !run.glyphs.is_empty()));
-                    let runs = field.runs.into_iter().map(text_op);
+                    // A font switch within a Unicode field must not split
+                    // logical words or reorder lines in PDF readers.
+                    let native_run =
+                        text.flow.direction == TextDirection::Horizontal && field.used_fallback;
+                    let runs = field
+                        .runs
+                        .into_iter()
+                        .map(|layout| text_op(layout, native_run));
                     if let Some(logical_text) = logical_text {
                         ops.push(Op::TextBlock {
                             logical_text,
@@ -367,9 +377,13 @@ impl LabelScene {
                 }
                 LabelElement::RasterLabel(_) => {
                     let mut image = RgbaImage::new(content_width, height);
-                    renderer
-                        .draw_element(&mut image, element, &options, &mut state, &mut saved_images)
-                        .map_err(LabelizeError::Render)?;
+                    renderer.draw_element(
+                        &mut image,
+                        element,
+                        &options,
+                        &mut state,
+                        &mut context,
+                    )?;
                     if let Some((image, x, y)) = crop_covered(&image) {
                         ops.push(Op::Image {
                             image: Arc::new(image),
@@ -469,7 +483,7 @@ impl LabelScene {
                                 });
                             }
                             barcode_layout::BarcodePart::Text { layout, .. } => {
-                                ops.push(text_op(layout))
+                                ops.push(text_op(layout, false))
                             }
                         }
                     }
@@ -520,15 +534,13 @@ impl LabelScene {
                     let mut state = DrawerState::new();
                     for element in &label.elements {
                         if !matches!(element, LabelElement::InvertRegion(_)) {
-                            renderer
-                                .draw_element(
-                                    &mut image,
-                                    element,
-                                    &options,
-                                    &mut state,
-                                    &mut saved_images,
-                                )
-                                .map_err(LabelizeError::Render)?;
+                            renderer.draw_element(
+                                &mut image,
+                                element,
+                                &options,
+                                &mut state,
+                                &mut context,
+                            )?;
                         }
                     }
                     background = Some(image);
@@ -597,9 +609,7 @@ impl LabelScene {
         } else {
             transform
         };
-        let margins = saved_images
-            .margins(label, &options, width, content_width, height, None)
-            .map_err(LabelizeError::Render)?;
+        let margins = context.margins(label, &options, width, content_width, height, None)?;
         for (page_x, margin) in margins {
             if let Some((image, x, y)) = crop_covered(&margin) {
                 scene.ops.push(Op::Group {
@@ -672,8 +682,9 @@ fn dimensions(options: &DrawerOptions) -> Result<(u32, u32), LabelizeError> {
     Ok((w as u32, h as u32))
 }
 
-fn text_op(layout: text_layout::TextLayout) -> Op {
+fn text_op(layout: text_layout::TextLayout, native_run: bool) -> Op {
     let text = Op::Text {
+        native_run,
         face: layout.face,
         glyphs: layout.glyphs,
     };
@@ -891,7 +902,7 @@ fn collect_text_bounds(ops: &[Op], transform: Transform, clip: Option<Rect>, out
     for op in ops {
         match op {
             Op::TextBlock { ops, .. } => collect_text_bounds(ops, transform, clip, out),
-            Op::Text { face, glyphs } => {
+            Op::Text { face, glyphs, .. } => {
                 let Ok(font) = FontRef::try_from_slice(face.ttf_data()) else {
                     continue;
                 };

@@ -85,6 +85,14 @@ labelize convert label.zpl --width 100 --height 150 --dpmm 12
 | `-f, --format`  | auto    | Input format: `zpl`, `epl`, `tspl`, `cpcl` or `dpl` |
 | `-t, --type`    | png     | Output type: `png` or `pdf`          |
 | `-o, --output`  | auto    | Output file path                     |
+| `--text-mode` | `printer` | Select `unicode` for [multilingual font fallback](LANGUAGES.md#unicode-text) |
+| `--locale` | automatic | Prefer fonts for a BCP 47 tag such as `zh-Hans`, `zh-Hant` or `ja` |
+| `--strict-glyphs` | off | Fail if a required glyph is unavailable |
+| `--font-config` | none | Load local fonts from a [JSON manifest](#custom-fonts) |
+
+The last three options require `--text-mode unicode` on `convert` and
+`template render`. Text mode works independently of `--mode raster` or
+`--mode vector`.
 
 ### Multi-label files
 
@@ -94,6 +102,38 @@ When a ZPL file contains multiple `^XA…^XZ` blocks, each label is output as a 
 labelize convert multi.zpl
 # → multi_1.png, multi_2.png, multi_3.png, …
 ```
+
+With `--strict-glyphs`, the CLI checks all numbered labels before replacing
+any output. A missing glyph on the second label reports label 2 and leaves
+previous files intact.
+
+### Custom fonts
+
+For additional glyphs or regional forms, create `fonts.json` and put your
+own font files at the indicated paths, relative to that manifest.
+
+```json
+{
+  "fonts": [
+    {"id": "japanese", "path": "fonts/ja.ttf", "locales": ["ja"]},
+    {"id": "symbols", "path": "fonts/symbols.otf"}
+  ]
+}
+```
+
+Use unique nonempty IDs and single-face TTF or OpenType outline fonts with
+a Unicode character map, up to 16 MiB each. Omit `locales` for a general
+fallback. The array order sets priority within each
+[matching locale](LANGUAGES.md#how-fonts-are-chosen).
+
+```sh
+labelize convert product.zpl --text-mode unicode --locale ja-JP --strict-glyphs --font-config fonts.json
+labelize serve --font-config fonts.json
+```
+
+The native server loads and validates the manifest once at startup. Its fonts
+are available to Unicode requests only. Restart it after changing the fonts.
+HTTP clients cannot supply local font paths or upload additional fonts.
 
 ---
 
@@ -163,6 +203,9 @@ curl -X POST "http://localhost:8080/convert?width=100&height=62&dpmm=12" \
 | `height` | declared, then 152 | Label height in mm |
 | `dpmm`    | 8       | Dots per mm             |
 | `output`  | png     | Output format: png/pdf  |
+| `text_mode` | `printer` | Set to `unicode` for [multilingual font fallback](LANGUAGES.md#unicode-text) |
+| `locale` | omitted | Optional BCP 47 tag in Unicode mode |
+| `strict_glyphs` | `false` | `true` in Unicode mode returns HTTP 400 for missing glyphs |
 
 ### Validate label source via HTTP
 
@@ -232,6 +275,9 @@ fn main() {
     std::fs::write("output.png", out.bytes).unwrap();
 }
 ```
+
+Use [`TextOptions` with PNG or PDF](tutorials/rust-library.md#unicode-text)
+to enable Unicode mode for a single job.
 
 ### Render to PDF
 

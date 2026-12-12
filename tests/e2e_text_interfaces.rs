@@ -1,0 +1,443 @@
+//! Check the real CLI and Axum entry points against the Rust rendering API.
+#![cfg(feature = "cli")]
+
+use labelize::{render_png, render_png_with_text_options, RenderOptions, TextOptions};
+use std::{fs, path::Path, process::Command};
+
+const JOB: &str = "^XA^FO8,8^A0N,32,32^FD保温杯^FS^XZ";
+const SECOND: &str = "^XA^CI28^FO8,8^A0N,32,32^FD中文^FS^XZ";
+const MISSING: &str = "^XA^CI28^FO8,8^A0N,32,32^FD𠀀^FS^XZ";
+const MIXED_SCRIPT: &str = "^XA^CI28^FO8,8^A0N,32,32^FDΩЖ^FS^XZ";
+
+fn size() -> RenderOptions {
+    RenderOptions {
+        width_mm: Some(36.0),
+        height_mm: Some(12.0),
+        ..RenderOptions::default()
+    }
+}
+
+fn expected_png(job: &str) -> Vec<u8> {
+    render_png_with_text_options(
+        job.as_bytes(),
+        size(),
+        Default::default(),
+        TextOptions::unicode(),
+    )
+    .unwrap()
+    .bytes
+}
+
+fn cli(dir: &Path, args: &[&str]) {
+    let result = run(dir, args);
+    assert!(
+        result.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+fn run(dir: &Path, args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_labelize"))
+        .current_dir(dir)
+        .args(args)
+        .args(["--width", "36", "--height", "12"])
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn convert_keeps_the_default_and_applies_fallback_to_every_output_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(dir.join("job.zpl"), JOB).unwrap();
+    cli(dir, &["convert", "job.zpl"]);
+    let legacy = render_png(JOB.as_bytes(), size()).unwrap().bytes;
+    assert_eq!(fs::read(dir.join("job.png")).unwrap(), legacy);
+
+    let expected = expected_png(&JOB.replace("^XA", "^XA^CI28"));
+    assert_ne!(expected, legacy);
+    cli(dir, &["convert", "job.zpl", "--text-mode", "unicode"]);
+    assert_eq!(fs::read(dir.join("job.png")).unwrap(), expected);
+
+    fs::write(dir.join("job.zpl"), format!("{JOB}{SECOND}")).unwrap();
+    cli(
+        dir,
+        &[
+            "convert",
+            "job.zpl",
+            "--text-mode",
+            "unicode",
+            "--strict-glyphs",
+        ],
+    );
+    assert_eq!(fs::read(dir.join("job_1.png")).unwrap(), expected);
+    assert_eq!(
+        fs::read(dir.join("job_2.png")).unwrap(),
+        expected_png(SECOND)
+    );
+}
+
+#[test]
+fn strict_failure_on_the_second_label_preserves_numbered_destinations() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(dir.join("job.zpl"), format!("{JOB}{MISSING}")).unwrap();
+    fs::write(dir.join("preview_1.png"), b"previous").unwrap();
+    let result = run(
+        dir,
+        &[
+            "convert",
+            "job.zpl",
+            "--text-mode",
+            "unicode",
+            "--strict-glyphs",
+            "-o",
+            "preview.png",
+        ],
+    );
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(!result.status.success());
+    assert!(error.contains("label 2"), "{error}");
+    assert!(error.contains("U+20000"), "{error}");
+    assert!(result.stdout.is_empty());
+    assert_eq!(fs::read(dir.join("preview_1.png")).unwrap(), b"previous");
+    assert!(!dir.join("preview_2.png").exists());
+    assert_eq!(
+        fs::read_dir(dir).unwrap().count(),
+        2,
+        "temporary file leaked"
+    );
+}
+
+fn font_config(dir: &Path) -> Vec<u8> {
+    let registry = dir.join("registry");
+    fs::create_dir(&registry).unwrap();
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/assets/fonts");
+    let font = assets.join("DejaVuSansMono.ttf");
+    fs::copy(&font, registry.join("mono.ttf")).unwrap();
+    fs::copy(
+        assets.join("DejaVuSansMonoBold.ttf"),
+        registry.join("bold.ttf"),
+    )
+    .unwrap();
+    fs::write(
+        registry.join("fonts.json"),
+        r#"{"fonts":[
+            {"id":"bold","path":"bold.ttf"},
+            {"id":"mono","path":"mono.ttf","locales":["ja"]}
+        ]}"#,
+    )
+    .unwrap();
+    let fonts = labelize::FontRegistry::builder()
+        .with_embedded_fonts()
+        .register_bytes("mono", fs::read(font).unwrap(), &["ja"])
+        .unwrap()
+        .build()
+        .unwrap();
+    let text = TextOptions::from_params("unicode", Some("ja"), true)
+        .unwrap()
+        .with_font_registry(fonts);
+    let expected =
+        render_png_with_text_options(MIXED_SCRIPT.as_bytes(), size(), Default::default(), text)
+            .unwrap()
+            .bytes;
+    assert!(
+        expected != expected_png(MIXED_SCRIPT),
+        "test fixture must exercise the custom font"
+    );
+    expected
+}
+
+#[test]
+fn local_font_paths_resolve_relative_to_the_manifest() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let expected = font_config(dir);
+    fs::write(dir.join("job.zpl"), MIXED_SCRIPT).unwrap();
+    cli(
+        dir,
+        &[
+            "convert",
+            "job.zpl",
+            "--text-mode",
+            "unicode",
+            "--locale",
+            "ja",
+            "--strict-glyphs",
+            "--font-config",
+            "registry/fonts.json",
+        ],
+    );
+    assert!(fs::read(dir.join("job.png")).unwrap() == expected);
+}
+
+#[test]
+fn invalid_text_options_and_font_manifests_fail_before_replacing_output() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(dir.join("job.zpl"), JOB).unwrap();
+    fs::write(dir.join("job.png"), b"previous").unwrap();
+    fs::write(dir.join("fonts.json"), r#"{"fonts":[]}"#).unwrap();
+    for args in [
+        &["--text-mode", "other"][..],
+        &["--strict-glyphs"],
+        &["--locale", "ja"],
+        &["--text-mode", "unicode", "--locale", "ja_JP"],
+        &["--font-config", "fonts.json"],
+    ] {
+        let result = run(dir, &[&["convert", "job.zpl"][..], args].concat());
+        assert!(!result.status.success(), "{args:?}");
+    }
+    let font = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/assets/fonts/DejaVuSansMono.ttf");
+    fs::copy(font, dir.join("mono.ttf")).unwrap();
+    fs::File::create(dir.join("large.ttf"))
+        .unwrap()
+        .set_len(16 * 1024 * 1024 + 1)
+        .unwrap();
+    let args = [
+        "convert",
+        "job.zpl",
+        "--text-mode",
+        "unicode",
+        "--font-config",
+        "fonts.json",
+    ];
+    for (entries, message) in [
+        (
+            r#"{"id":"a","path":"mono.ttf"},{"id":"a","path":"mono.ttf"}"#,
+            "duplicate",
+        ),
+        (
+            r#"{"id":"a","path":"mono.ttf","locales":["ja_JP"]}"#,
+            "locale",
+        ),
+        (
+            r#"{"id":"a","path":"mono.ttf","locale":"ja"}"#,
+            "unknown field",
+        ),
+        (r#"{"id":"a","path":"missing.ttf"}"#, "missing.ttf"),
+        (r#"{"id":"a","path":"job.zpl"}"#, "job.zpl"),
+        (r#"{"id":"a","path":"large.ttf"}"#, "16 MiB"),
+    ] {
+        fs::write(
+            dir.join("fonts.json"),
+            format!(r#"{{"fonts":[{entries}]}}"#),
+        )
+        .unwrap();
+        let result = run(dir, &args);
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success(), "{entries}");
+        assert!(error.contains(message), "{entries}: {error}");
+    }
+    assert_eq!(fs::read(dir.join("job.png")).unwrap(), b"previous");
+}
+
+#[test]
+fn template_render_uses_fallback_for_a_missing_named_font() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(
+        dir.join("job.tpl.zpl"),
+        "^XA\n^CI28\n^FXLabelize field text^FS\n^FO8,8^A@N,32,32,E:F.TTF^FH^FD{{product}}^FS\n^XZ\n",
+    )
+    .unwrap();
+    fs::write(dir.join("data.json"), r#"{"product":"保温杯"}"#).unwrap();
+    let render = [
+        "template",
+        "render",
+        "job.tpl.zpl",
+        "--data",
+        "data.json",
+        "--text-mode",
+        "unicode",
+        "--strict-glyphs",
+        "-o",
+    ];
+    cli(dir, &[&render[..], &["job.png"]].concat());
+    let job = "^XA^CI28^FO8,8^A@N,32,32,E:F.TTF^FD保温杯^FS^XZ";
+    let expected = expected_png(job);
+    assert_ne!(expected, render_png(job.as_bytes(), size()).unwrap().bytes);
+    assert_eq!(fs::read(dir.join("job.png")).unwrap(), expected);
+    #[cfg(feature = "vector")]
+    {
+        cli(
+            dir,
+            &[&render[..], &["job.pdf", "--mode", "vector"]].concat(),
+        );
+        assert_pdf(&fs::read(dir.join("job.pdf")).unwrap(), job, 1);
+    }
+}
+
+#[cfg(feature = "vector")]
+fn assert_pdf(bytes: &[u8], job: &str, pages: usize) {
+    let pdf = lopdf::Document::load_mem(bytes).unwrap();
+    assert_eq!(pdf.get_pages().len(), pages);
+    let output = labelize::OutputOptions {
+        mode: labelize::OutputMode::Vector,
+        all_pages: pages > 1,
+        ..Default::default()
+    };
+    let expected = labelize::render_pdf_with_text_options(
+        job.as_bytes(),
+        size(),
+        output,
+        TextOptions::unicode(),
+    )
+    .unwrap();
+    assert!(bytes == expected.bytes, "vector PDF differs from the SDK");
+}
+
+#[cfg(feature = "vector")]
+#[test]
+fn convert_applies_fallback_to_all_pdf_pages() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(dir.join("job.zpl"), format!("{JOB}{SECOND}")).unwrap();
+    let args = [
+        "convert",
+        "job.zpl",
+        "--text-mode",
+        "unicode",
+        "--strict-glyphs",
+        "-t",
+        "pdf",
+        "--mode",
+        "vector",
+        "--all-pages",
+    ];
+    cli(dir, &args);
+    let previous = fs::read(dir.join("job.pdf")).unwrap();
+    assert_pdf(&previous, &format!("{JOB}{SECOND}"), 2);
+    fs::write(dir.join("job.zpl"), format!("{JOB}{MISSING}")).unwrap();
+    let failed = run(dir, &args);
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("label 2"));
+    assert!(fs::read(dir.join("job.pdf")).unwrap() == previous);
+}
+
+#[cfg(feature = "serve")]
+#[test]
+fn http_text_options_are_validated_and_scoped_to_one_request() {
+    use std::{net::TcpListener, process::Child, time::Duration};
+
+    struct Server(Child);
+    impl Drop for Server {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let custom = font_config(dir);
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let _server = Server(
+        Command::new(env!("CARGO_BIN_EXE_labelize"))
+            .current_dir(dir)
+            .args([
+                "serve",
+                "--font-config",
+                "registry/fonts.json",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                &port.to_string(),
+            ])
+            .spawn()
+            .unwrap(),
+    );
+    let base = format!("http://127.0.0.1:{port}");
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .unwrap();
+    assert!(
+        (0..150).any(|_| {
+            if client
+                .get(format!("{base}/health"))
+                .send()
+                .is_ok_and(|r| r.status() == 200)
+            {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+            false
+        }),
+        "server did not start on {base}"
+    );
+    // The server must have loaded the manifest at startup.
+    fs::remove_dir_all(dir.join("registry")).unwrap();
+    let post = |query: &str, source: &str| {
+        client
+            .post(format!("{base}/convert?width=36&height=12{query}"))
+            .header("content-type", "application/zpl")
+            .body(source.to_owned())
+            .send()
+            .unwrap()
+    };
+    let legacy = render_png(JOB.as_bytes(), size()).unwrap().bytes;
+    let enabled = expected_png(JOB);
+    assert_ne!(enabled, legacy);
+    for (query, expected) in [
+        ("&text_mode=unicode", &enabled),
+        ("", &legacy),
+        ("&text_mode=printer&strict_glyphs=false", &legacy),
+    ] {
+        let response = post(query, JOB);
+        assert_eq!(response.status(), 200, "{query}");
+        assert_eq!(response.bytes().unwrap().as_ref(), expected, "{query}");
+    }
+    let custom_response = post(
+        "&text_mode=unicode&locale=ja-JP&strict_glyphs=true",
+        MIXED_SCRIPT,
+    );
+    assert_eq!(custom_response.status(), 200);
+    assert!(custom_response.bytes().unwrap().as_ref() == custom);
+    // Auto uses manifest order, while an unrelated locale skips the ja entry.
+    for query in ["&text_mode=unicode", "&text_mode=unicode&locale=ko"] {
+        let response = post(query, MIXED_SCRIPT);
+        assert_eq!(response.status(), 200);
+        let bytes = response.bytes().unwrap();
+        assert!(bytes.as_ref() != custom && bytes.as_ref() != expected_png(MIXED_SCRIPT));
+    }
+    let printer = post("&text_mode=printer", MIXED_SCRIPT);
+    assert!(
+        printer.bytes().unwrap().as_ref()
+            == render_png(MIXED_SCRIPT.as_bytes(), size()).unwrap().bytes
+    );
+    for query in [
+        "text_mode=",
+        "text_mode=unknown",
+        "text_mode=unicode&text_mode=printer",
+        "locale=ja",
+        "strict_glyphs=true",
+        "text_mode=unicode&locale=ja_JP",
+        "text_mode=unicode&locale=ja&locale=en",
+        "text_mode=unicode&strict_glyphs=",
+        "text_mode=unicode&strict_glyphs=1",
+        "text_mode=unicode&strict_glyphs=TRUE",
+        "text_mode=unicode&strict_glyphs=true&strict_glyphs=false",
+    ] {
+        assert_eq!(post(&format!("&{query}"), JOB).status(), 400, "{query}");
+    }
+    let missing = post("&text_mode=unicode&strict_glyphs=true", MISSING);
+    assert_eq!(missing.status(), 400);
+    assert!(missing.text().unwrap().contains("label 1"));
+    assert_eq!(post("&text_mode=unicode", MISSING).status(), 200);
+    #[cfg(feature = "vector")]
+    {
+        let response = post(
+            "&text_mode=unicode&output=pdf&mode=vector&pages=all",
+            &format!("{JOB}{SECOND}"),
+        );
+        assert_eq!(response.status(), 200);
+        assert_pdf(&response.bytes().unwrap(), &format!("{JOB}{SECOND}"), 2);
+    }
+}

@@ -1,7 +1,9 @@
 # Android JNI host smoke check
 
 `AndroidSmoke.java` exercises the Kotlin/JNI boundary on a host JVM. It checks
-vector PNG dimensions, PDF output, a multipage request and exception stages.
+Unicode mode, strict missing-glyph errors, custom font order, locale matching,
+registry isolation, vector PNG dimensions, PDF output and a multipage request.
+Run from the repository root so the test can read the bundled DejaVu fixtures.
 
 Build `android/Cargo.toml` for the host and assemble the Android library as
 described in [android/README.md](../../android/README.md). Compile this source
@@ -14,7 +16,7 @@ Write compiled classes under ignored `output/`, for example:
 # LABELIZE_ANDROID_CLASSPATH contains classes.jar and the Kotlin standard library.
 # LABELIZE_ANDROID_NATIVE_DIR contains the host JNI library.
 mkdir -p output/android-smoke
-javac -cp "$LABELIZE_ANDROID_CLASSPATH" -d output/android-smoke e2e/android/AndroidSmoke.java
+javac -encoding UTF-8 -cp "$LABELIZE_ANDROID_CLASSPATH" -d output/android-smoke e2e/android/AndroidSmoke.java
 java -Djava.library.path="$LABELIZE_ANDROID_NATIVE_DIR" \
   -cp "output/android-smoke:$LABELIZE_ANDROID_CLASSPATH" AndroidSmoke
 ```

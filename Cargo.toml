@@ -40,6 +40,8 @@ encoding_rs = "0.8"
 unicode-segmentation = "1"
 unicode-bidi = "0.3"
 unicode-script = "0.5"
+oxilangtag = "0.1.6"
+unicode-normalization = "0.1"
 rustybuzz = "0.20"
 write-fonts = "0.56"
 # 0.1.1 has identical encoders but caps the unrelated PNG dependency below image 0.25.10.
@@ -70,7 +72,7 @@ serde_json = { version = "1", optional = true }
 
 [features]
 default = []
-cli = ["dep:clap", "dep:serde_json", "dep:tempfile"]
+cli = ["dep:clap", "dep:serde", "dep:serde_json", "dep:tempfile"]
 playground = []
 # Serialize the report types (Language, ValidationReport) so HTTP layers and
 # SDK consumers share one wire shape instead of re-declaring mirror structs.

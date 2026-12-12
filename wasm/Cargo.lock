@@ -987,6 +987,7 @@ dependencies = [
  "imageproc",
  "krilla",
  "lopdf",
+ "oxilangtag",
  "png",
  "qrcode 0.15.0",
  "rustybuzz",
@@ -996,6 +997,7 @@ dependencies = [
  "thiserror",
  "tiny-skia",
  "unicode-bidi",
+ "unicode-normalization",
  "unicode-script",
  "unicode-segmentation",
  "write-fonts 0.56.0",
@@ -1007,6 +1009,7 @@ version = "0.1.0"
 dependencies = [
  "getrandom 0.4.3",
  "image",
+ "js-sys",
  "labelize",
  "wasm-bindgen",
 ]
@@ -1301,6 +1304,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "36820e9051aca1014ddc75770aab4d68bc1e9e632f0f5627c4086bc216fb583b"
 dependencies = [
  "ttf-parser",
+]
+
+[[package]]
+name = "oxilangtag"
+version = "0.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d3b4eb570abd4a1dcb062c31fd37b832264d9dc7292c3e69acfe926c87b063f"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

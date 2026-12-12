@@ -34,7 +34,7 @@ fn rust_files_under(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Shared pipeline modules that must never reach into a language frontend.
-const DOWNSTREAM_MODULES: &[&str] = &["drawers", "elements", "barcodes", "images"];
+const DOWNSTREAM_MODULES: &[&str] = &["drawers", "elements", "barcodes", "images", "text"];
 
 #[test]
 fn shared_pipeline_never_depends_on_parsers() {
@@ -104,7 +104,10 @@ fn strip_comments(source: &str) -> String {
 #[test]
 fn drawers_are_language_blind() {
     let mut violations = Vec::new();
-    for path in rust_files_under(&src_dir().join("drawers")) {
+    for path in ["drawers", "text"]
+        .into_iter()
+        .flat_map(|dir| rust_files_under(&src_dir().join(dir)))
+    {
         let content = fs::read_to_string(&path).unwrap();
         let code = strip_comments(&content);
         for (line_no, line) in code.lines().enumerate() {

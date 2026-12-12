@@ -37,8 +37,8 @@ let out = render_png(input, RenderOptions::default())?;
 std::fs::write("output.png", out.bytes)?;
 ```
 
-`render_pdf` takes the same arguments and returns PDF bytes. Everything is
-steerable through `RenderOptions`:
+`render_pdf` takes the same arguments and returns PDF bytes. Use
+`RenderOptions` for language, canvas size, resolution and antialiasing.
 
 ```rust
 use labelize::{render_pdf, Language, RenderOptions};
@@ -56,6 +56,43 @@ let out = render_pdf(epl_bytes, opts)?;
 Errors are a single `LabelizeError`: `Parse` variants are user-input
 problems, everything else is engine-side — the same split the built-in HTTP
 service maps to 400 vs 500.
+
+### Unicode text
+
+Use `TextOptions::unicode()` for [multilingual font fallback](../LANGUAGES.md#unicode-text)
+on one job. The default is printer mode. For UTF-8 ZPL, include `^CI28`.
+
+```rust
+use labelize::{render_png_with_text_options, TextOptions};
+
+let job = "^XA^CI28^FO20,20^A0N,32,32^FD商品：保温杯 A123^FS^XZ";
+let text = TextOptions::unicode().with_locale("zh-Hans")?;
+let png = render_png_with_text_options(
+    job.as_bytes(), Default::default(), Default::default(), text.clone(),
+)?;
+std::fs::write("product.png", png.bytes)?;
+```
+
+`render_pdf_with_text_options` takes the same arguments. To process labels
+individually, use `parse_labels_with_text_options(language, bytes, dpmm, text.clone())`
+and `render_label_with_text_options(label, drawer, output, pdf, text.clone())`.
+Clones share the immutable font data.
+
+To add a local Japanese font and reject missing glyphs, supply your own
+`fonts/ja.ttf` and use the following settings. A registry can serve many jobs.
+
+```rust
+use labelize::{FontRegistry, MissingGlyphPolicy, TextOptions};
+
+let fonts = FontRegistry::builder()
+    .with_embedded_fonts()
+    .register_bytes("japanese", std::fs::read("fonts/ja.ttf")?, &["ja"])?
+    .build()?;
+let text = TextOptions::unicode()
+    .with_locale("ja")?
+    .with_font_registry(fonts)
+    .with_missing_glyph_policy(MissingGlyphPolicy::Error);
+```
 
 ### Render a filled printer template
 

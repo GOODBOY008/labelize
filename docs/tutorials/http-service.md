@@ -52,6 +52,9 @@ graphics in the other languages.
 | `dpmm` | `8` | Positive integer source dots per mm; typical choices 6, 8, 12, 24 |
 | `output` | `png` | `png` or `pdf` |
 | `antialias` | `false` | `true` preserves grayscale edges in PNG |
+| `text_mode` | `printer` | `unicode` enables [multilingual font fallback](../LANGUAGES.md#unicode-text) in PNG and PDF |
+| `locale` | omitted | A BCP 47 language tag such as `ja` in Unicode mode |
+| `strict_glyphs` | `false` | Set to `true` in Unicode mode to fail with HTTP 400 on missing glyphs |
 | `mode` | `raster` | `vector` requires a build with vector support |
 | `scale` | `1` | Positive PNG scale; values other than 1 require vector PNG |
 | `pages` | `first` | `all` requires vector PDF |

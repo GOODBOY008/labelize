@@ -1,3 +1,4 @@
+use crate::LabelizeError;
 use std::io::Write;
 
 use ab_glyph::{Font as _, FontRef, PxScale, ScaleFont as _};
@@ -23,7 +24,7 @@ use super::drawer_state::DrawerState;
 pub(crate) mod barcode_layout;
 mod barcode_raster;
 mod saved_images;
-use saved_images::SavedImageCache;
+use saved_images::RenderContext;
 mod advanced_text;
 #[cfg(feature = "vector")]
 pub mod scene;
@@ -99,32 +100,47 @@ impl Renderer {
         output: &mut dyn Write,
         options: DrawerOptions,
     ) -> Result<(), String> {
+        self.draw_label_as_png_with_text_options(label, output, options, Default::default())
+            .map_err(|e| match e {
+                LabelizeError::Render(message) => message,
+                other => other.to_string(),
+            })
+    }
+
+    /// Render a parsed label, including any saved images, with a per-job text policy.
+    pub fn draw_label_as_png_with_text_options(
+        &self,
+        label: &LabelInfo,
+        output: &mut dyn Write,
+        options: DrawerOptions,
+        text: crate::TextOptions,
+    ) -> Result<(), LabelizeError> {
         let options = options.with_defaults();
-        let canvas = self.draw_label_canvas(label, &options, &mut SavedImageCache::default())?;
+        let canvas = self.draw_label_canvas(label, &options, &mut RenderContext::new(text))?;
         let mut buf = Vec::new();
         images::monochrome::encode_png_with(&canvas, &mut buf, options.antialias)
-            .map_err(|e| format!("failed to encode png: {e}"))?;
+            .map_err(|e| LabelizeError::Render(format!("failed to encode png: {e}")))?;
         output
             .write_all(&buf)
-            .map_err(|e| format!("failed to write png: {e}"))
+            .map_err(|e| LabelizeError::Render(format!("failed to write png: {e}")))
     }
 
     fn draw_label_canvas(
         &self,
         label: &LabelInfo,
         options: &DrawerOptions,
-        saved_images: &mut SavedImageCache,
-    ) -> Result<RgbaImage, String> {
-        self.draw_label_canvas_with_background(label, options, saved_images, None)
+        context: &mut RenderContext,
+    ) -> Result<RgbaImage, LabelizeError> {
+        self.draw_label_canvas_with_background(label, options, context, None)
     }
 
     fn draw_label_canvas_with_background(
         &self,
         label: &LabelInfo,
         options: &DrawerOptions,
-        saved_images: &mut SavedImageCache,
+        context: &mut RenderContext,
         background: Option<&saved_images::SavedBitmap>,
-    ) -> Result<RgbaImage, String> {
+    ) -> Result<RgbaImage, LabelizeError> {
         let mut state = DrawerState::new();
         let label_width = canvas_dots(options.label_width_mm, options.dpmm) as u32;
         let image_width = if label.print_width > 0 {
@@ -171,10 +187,10 @@ impl Renderer {
                 for pixel in buf.pixels_mut() {
                     *pixel = Rgba([0, 0, 0, 0]);
                 }
-                self.draw_element(buf, element, options, &mut state, saved_images)?;
+                self.draw_element(buf, element, options, &mut state, context)?;
                 images::reverse_print::reverse_print(buf, &mut canvas);
             } else {
-                self.draw_element(&mut canvas, element, options, &mut state, saved_images)?;
+                self.draw_element(&mut canvas, element, options, &mut state, context)?;
             }
         }
 
@@ -200,7 +216,7 @@ impl Renderer {
             let mut page = RgbaImage::from_pixel(label_width, image_height, Rgba([255; 4]));
             let offset = (label_width - image_width) / 2;
             image::imageops::overlay(&mut page, &canvas, i64::from(offset), 0);
-            for (x, margin) in saved_images.margins(
+            for (x, margin) in context.margins(
                 label,
                 options,
                 label_width,
@@ -228,8 +244,8 @@ impl Renderer {
         element: &LabelElement,
         options: &DrawerOptions,
         state: &mut DrawerState,
-        saved_images: &mut SavedImageCache,
-    ) -> Result<(), String> {
+        context: &mut RenderContext,
+    ) -> Result<(), LabelizeError> {
         // Text and shapes flip here. Packed rows and image-drawn elements
         // use their actual bitmap extents to resolve bottom-origin positions.
         let flipped;
@@ -241,7 +257,7 @@ impl Renderer {
             None => element,
         };
         match element {
-            LabelElement::Text(text) => self.draw_text(canvas, text, state),
+            LabelElement::Text(text) => self.draw_text(canvas, text, state, &context.text),
             LabelElement::GraphicBox(gb) => {
                 self.draw_graphic_box(canvas, gb);
                 Ok(())
@@ -270,7 +286,7 @@ impl Renderer {
                 } else {
                     0
                 };
-                saved_images
+                context
                     .bitmap(image, options)?
                     .draw(canvas, image, offset, false);
                 Ok(())
@@ -288,7 +304,9 @@ impl Renderer {
             | LabelElement::BarcodeQr(_)
             | LabelElement::Maxicode(_)
             | LabelElement::BarcodeUcpe(_) => {
-                barcode_layout::layout(element, canvas.height(), options)?.draw(canvas);
+                barcode_layout::layout(element, canvas.height(), options)
+                    .map_err(LabelizeError::Render)?
+                    .draw(canvas);
                 Ok(())
             }
             _ => Ok(()), // Config/template elements are not drawn
@@ -300,9 +318,10 @@ impl Renderer {
         canvas: &mut RgbaImage,
         text: &TextField,
         state: &mut DrawerState,
-    ) -> Result<(), String> {
-        for run in text_layout::layouts(text, state)?.runs {
-            run.draw(canvas)?;
+        options: &crate::TextOptions,
+    ) -> Result<(), LabelizeError> {
+        for run in text_layout::layouts(text, state, options)?.runs {
+            run.draw(canvas).map_err(LabelizeError::Render)?;
         }
         Ok(())
     }

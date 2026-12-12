@@ -30,30 +30,7 @@ pub(crate) struct TextBuffer {
     pub y: i32,
 }
 
-#[derive(Clone, Debug)]
-pub(crate) enum LayoutFont {
-    Resident(FontFace),
-    Downloaded(std::sync::Arc<[u8]>),
-}
-
-impl LayoutFont {
-    pub fn ttf_data(&self) -> &[u8] {
-        match self {
-            Self::Resident(face) => face.ttf_data(),
-            Self::Downloaded(bytes) => bytes,
-        }
-    }
-}
-impl PartialEq for LayoutFont {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Resident(a), Self::Resident(b)) => a == b,
-            (Self::Downloaded(a), Self::Downloaded(b)) => std::sync::Arc::ptr_eq(a, b),
-            _ => false,
-        }
-    }
-}
-impl Eq for LayoutFont {}
+pub(crate) use crate::text::resolver::FontSource as LayoutFont;
 
 #[derive(Clone, Debug)]
 pub(crate) struct TextLayout {
@@ -98,13 +75,19 @@ impl TextLayout {
 }
 
 pub(crate) struct FieldLayout {
+    #[cfg(feature = "vector")]
+    pub used_fallback: bool,
     pub runs: Vec<TextLayout>,
     /// Reading order for a reverse block, shared by all of its lines and fonts.
     #[cfg_attr(not(feature = "vector"), allow(dead_code))]
     pub logical_text: Option<String>,
 }
 
-pub(crate) fn layouts(text: &TextField, state: &mut DrawerState) -> Result<FieldLayout, String> {
+pub(crate) fn layouts(
+    text: &TextField,
+    state: &mut DrawerState,
+    options: &crate::TextOptions,
+) -> Result<FieldLayout, LabelizeError> {
     if let Some((block, height)) = text
         .block
         .as_ref()
@@ -116,7 +99,9 @@ pub(crate) fn layouts(text: &TextField, state: &mut DrawerState) -> Result<Field
             || height > 32000
             || u64::from(width) * u64::from(height) > 16 * 1024 * 1024
         {
-            return Err("Text block dimensions exceed the supported image size".into());
+            return Err(LabelizeError::Render(
+                "Text block dimensions exceed the supported image size".into(),
+            ));
         }
         let mut local = text.clone();
         let orientation = local.font.orientation;
@@ -124,7 +109,7 @@ pub(crate) fn layouts(text: &TextField, state: &mut DrawerState) -> Result<Field
         local.alignment = crate::elements::field_alignment::FieldAlignment::Left;
         local.position = Default::default();
         local.block.as_mut().unwrap().max_height = None;
-        let mut field = layouts(&local, &mut DrawerState::new())?;
+        let mut field = layouts(&local, &mut DrawerState::new(), options)?;
         let (mut x, mut y) = state.get_text_position(text);
         let rotated_width = if matches!(
             orientation,
@@ -163,33 +148,48 @@ pub(crate) fn layouts(text: &TextField, state: &mut DrawerState) -> Result<Field
         state.update_automatic_text_position(text, f64::from(width));
         return Ok(field);
     }
-    if let Some(resources) = &text.font.resources {
-        let props = &resources.properties;
-        if resources.primary.is_none()
-            && !props.shape
-            && !props.open_type
-            && (!props.bidirectional || !unicode_bidi::BidiInfo::new(&text.text, None).has_rtl())
-        {
-            let face = text.font.face;
-            let font = FontRef::try_from_slice(face.ttf_data()).map_err(|e| e.to_string())?;
-            let ordinary = text.text.chars().all(|c| {
-                let c = if face.uppercases_input() {
-                    c.to_ascii_uppercase()
-                } else {
-                    c
-                };
-                c.is_whitespace()
-                    || effective_glyph_id(&font, c, face == FontFace::CondensedBold).0 != 0
-            });
-            // No fallback or missing-glyph marker is needed for this field.
-            if ordinary || (!props.show_missing && resources.fallbacks.is_empty()) {
-                return resident_field(text, state);
-            }
-        }
-        super::advanced_text::layout(text, state, resources)
+    use unicode_normalization::{is_nfc_quick, IsNormalized, UnicodeNormalization};
+    // Normalize only display text. Never rewrite printer data or barcode bytes.
+    let mut normalized;
+    let text = if options.is_unicode() && is_nfc_quick(text.text.chars()) != IsNormalized::Yes {
+        normalized = text.clone();
+        normalized.text = text.text.nfc().collect();
+        &normalized
     } else {
-        resident_field(text, state)
+        text
+    };
+    let empty = Default::default();
+    let resources = text.font.resources.as_deref().unwrap_or(&empty);
+    let props = &resources.properties;
+    let simple = resources.primary.is_none()
+        && !props.shape
+        && !props.open_type
+        && (!props.bidirectional || !unicode_bidi::BidiInfo::new(&text.text, None).has_rtl());
+    if simple {
+        // Keep the calibrated resident path when no font switch is needed.
+        if !options.is_unicode() && !props.show_missing && resources.fallbacks.is_empty() {
+            return resident_field(text, state).map_err(LabelizeError::Render);
+        }
+        let face = text.font.face;
+        let font = FontRef::try_from_slice(face.ttf_data())
+            .map_err(|e| LabelizeError::Render(e.to_string()))?;
+        let ordinary = text.text.chars().all(|c| {
+            let c = if face.uppercases_input() {
+                c.to_ascii_uppercase()
+            } else {
+                c
+            };
+            (if options.is_unicode() {
+                !crate::text::resolver::requires_glyph(c)
+            } else {
+                c.is_whitespace()
+            }) || effective_glyph_id(&font, c, face == FontFace::CondensedBold).0 != 0
+        });
+        if ordinary {
+            return resident_field(text, state).map_err(LabelizeError::Render);
+        }
     }
+    super::advanced_text::layout(text, state, resources, options)
 }
 
 fn resident_field(text: &TextField, state: &mut DrawerState) -> Result<FieldLayout, String> {
@@ -199,6 +199,8 @@ fn resident_field(text: &TextField, state: &mut DrawerState) -> Result<FieldLayo
         return layout_directed_block(text, state, block);
     }
     Ok(FieldLayout {
+        #[cfg(feature = "vector")]
+        used_fallback: false,
         runs: vec![layout(text, state)?],
         logical_text: None,
     })
@@ -222,6 +224,10 @@ impl ResidentMetrics {
         let font_size = text.font.get_size() as f32;
         let scale_x = if face == text.font.face {
             text.font.get_scale_x()
+        } else if face == FontFace::BitmapSquare {
+            // Last-resort Han glyphs occupy a full em even when the primary
+            // font has a narrow Latin cell. Named faces keep their own scale.
+            1.0
         } else if text.font.height != 0.0 {
             face.width_ratio() * text.font.width / text.font.height
         } else {
@@ -896,6 +902,8 @@ fn layout_directed_block(
     }
     expand_buffer_to_ink(&mut result, font)?;
     Ok(FieldLayout {
+        #[cfg(feature = "vector")]
+        used_fallback: false,
         runs: vec![result],
         logical_text,
     })

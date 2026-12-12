@@ -28,6 +28,10 @@ test('OpenAPI describes the existing API with resolvable refs and safe embedded 
   assert.equal(spec.openapi, '3.0.3');
   assert.deepEqual(Object.keys(spec.paths).sort(), ['/convert', '/encode', '/format', '/health', '/template/fill', '/validate']);
   assert.equal(spec.servers[0].url, '/');
+  const schema = name => spec.paths['/convert'].post.parameters.find(p => p.name === name).schema;
+  assert.deepEqual(schema('text_mode'), { type: 'string', enum: ['printer', 'unicode'], default: 'printer' });
+  assert.deepEqual(schema('locale'), { type: 'string', minLength: 1 });
+  assert.deepEqual(schema('strict_glyphs'), { type: 'boolean', default: false });
   assert.ok(!readFileSync(new URL('src/playground/openapi.json', root), 'utf8').includes('<'));
   function visit(value) {
     if (!value || typeof value !== 'object') return;
@@ -67,7 +71,7 @@ test('request construction preserves bodies, checks values and separates PNG/PDF
   }
   const query = new URL(api.apiBuildRequest(spec, state({ parameters: { mode: 'raster', scale: '3', pages: 'all', width: '' } }), 'https://example.com').url).searchParams;
   assert.ok(!query.has('scale') && !query.has('pages') && !query.has('width'));
-  for (const [name, value] of [['width', '0'], ['height', 'NaN'], ['dpmm', '1.5'], ['dpmm', '2147483648'], ['width', '1junk'], ['output', 'svg'], ['antialias', 'yes']]) {
+  for (const [name, value] of [['width', '0'], ['height', 'NaN'], ['dpmm', '1.5'], ['dpmm', '2147483648'], ['width', '1junk'], ['output', 'svg'], ['antialias', 'yes'], ['text_mode', 'bad'], ['strict_glyphs', '1']]) {
     assert.throws(() => api.apiBuildRequest(spec, state({ parameters: { [name]: value } }), 'https://example.com'), /Invalid/);
   }
   const file = new File([new Uint8Array([0, 255, 13, 10])], 'raw.tspl');
@@ -80,10 +84,24 @@ test('request construction preserves bodies, checks values and separates PNG/PDF
   assert.ok(!health.body);
 });
 
+test('conversion requests only accept locale and strict glyph checks in Unicode mode', () => {
+  const request = parameters => api.apiBuildRequest(spec, state({ parameters }), 'https://example.com');
+  for (const text_mode of [undefined, 'printer']) {
+    assert.throws(() => request({ text_mode, locale: 'ja' }), /text_mode=unicode/);
+    assert.throws(() => request({ text_mode, strict_glyphs: 'true' }), /text_mode=unicode/);
+    assert.ok(request({ text_mode, strict_glyphs: false }));
+  }
+  assert.ok(!new URL(request({ text_mode: 'unicode', locale: '' }).url).searchParams.has('locale'));
+  for (const locale of ['zh-Hans', 'zh-Hant', 'ja', 'x-user-font']) {
+    const query = new URL(request({ text_mode: 'unicode', locale }).url).searchParams;
+    assert.equal(query.get('locale'), locale);
+  }
+});
+
 test('playground defaults produce matching conversion, validation and formatting requests', () => {
   const source = 'SIZE 40 mm,30 mm\nCLS\nTEXT 10,10,"1",0,1,1,"Shared label"\nPRINT 1';
   const parameters = api.apiPlaygroundParameters({ fmt: 'tspl', w_mm: 40, h_mm: 30, dpmm: 12,
-    mode: 'vector', scale: 3, allPages: true, aa: true }, 'zpl');
+    mode: 'vector', scale: 3, allPages: true, aa: true, textMode: 'unicode', locale: 'ja', strictGlyphs: true }, 'zpl');
   for (const path of ['/convert', '/validate', '/format']) {
     const request = api.apiBuildRequest(spec, state({ path, parameters, text: source, contentType: 'application/tspl' }), 'https://example.com');
     const query = new URL(request.url).searchParams;
@@ -96,10 +114,20 @@ test('playground defaults produce matching conversion, validation and formatting
       assert.equal(query.get('mode'), 'vector');
       assert.equal(query.get('scale'), '3');
       assert.equal(query.get('antialias'), 'true');
+      assert.equal(query.get('text_mode'), 'unicode');
+      assert.equal(query.get('locale'), 'ja');
+      assert.equal(query.get('strict_glyphs'), 'true');
+      for (const snippet of Object.values(api.apiExamples(request))) {
+        assert.match(snippet, /text_mode=unicode&locale=ja&strict_glyphs=true/);
+      }
       assert.equal(query.has('pages'), false);
       const pdf = api.apiBuildRequest(spec, state({ parameters: { ...parameters, output: 'pdf' } }), 'https://example.com');
       assert.equal(new URL(pdf.url).searchParams.get('pages'), 'all');
-    } else assert.equal(query.get('language'), 'tspl');
+      assert.equal(new URL(pdf.url).searchParams.get('locale'), 'ja');
+    } else {
+      assert.equal(query.get('language'), 'tspl');
+      for (const name of ['text_mode', 'locale', 'strict_glyphs']) assert.equal(query.has(name), false);
+    }
   }
 });
 
@@ -195,7 +223,7 @@ test('directory jobs process sequentially, report failures and preserve binary r
 });
 
 test('endpoint drafts keep their original uploaded file across the health page', () => {
-  const element = () => ({ appendChild() {}, replaceChildren() {} });
+  const element = () => ({ appendChild() {}, replaceChildren() {}, setAttribute() {} });
   const file = {
     files: [],
     // Chromium clears the current FileList in place when the picker is reset.

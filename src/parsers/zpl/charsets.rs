@@ -1,3 +1,12 @@
+/// The policy is distinct from the printer's numeric code page. A field
+/// with an explicit ^CI0 still has code page zero but never probes UTF-8.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TextDecoding {
+    #[default]
+    Printer,
+    PreferUtf8,
+}
+
 /// Convert text from a ZPL charset to Unicode.
 /// Charsets 0-13 are variants of CP850, charset 27 is Windows-1252.
 pub fn to_unicode_text(text: &str, charset: i32) -> Result<String, String> {

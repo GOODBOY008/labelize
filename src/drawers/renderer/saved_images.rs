@@ -1,5 +1,6 @@
 use super::{canvas_dots, BitmapRows, DrawerOptions, LabelElement, LabelInfo, Renderer, RgbaImage};
 use crate::elements::raster_label::RasterLabel;
+use crate::LabelizeError;
 use std::{collections::HashMap, rc::Rc};
 
 /// Keep at most one maximum-size RGBA canvas worth of packed source bitmaps
@@ -16,8 +17,11 @@ struct BitmapKey {
     allow_inversion: bool,
 }
 
+/// One rendering pass, including recalled images and the backgrounds used
+/// for local raster compositing. Cache entries never cross text policies.
 #[derive(Default)]
-pub(super) struct SavedImageCache {
+pub(super) struct RenderContext {
+    pub(super) text: crate::TextOptions,
     entries: HashMap<BitmapKey, Rc<SavedBitmap>>,
     bytes: usize,
 }
@@ -58,12 +62,19 @@ impl SavedBitmap {
     }
 }
 
-impl SavedImageCache {
+impl RenderContext {
+    pub(super) fn new(text: crate::TextOptions) -> Self {
+        Self {
+            text,
+            ..Default::default()
+        }
+    }
+
     pub(super) fn bitmap(
         &mut self,
         saved: &RasterLabel,
         options: &DrawerOptions,
-    ) -> Result<Rc<SavedBitmap>, String> {
+    ) -> Result<Rc<SavedBitmap>, LabelizeError> {
         let mut stages = Vec::new();
         let mut frame = saved;
         let mut parent = options.clone();
@@ -111,7 +122,9 @@ impl SavedImageCache {
                 || !(1.0..=32000.0).contains(&height)
                 || width * height > 16_777_216.0
             {
-                return Err("Saved image exceeds the 16 Mi pixel or 32000-dot limit".into());
+                return Err(LabelizeError::Render(
+                    "Saved image exceeds the 16 Mi pixel or 32000-dot limit".into(),
+                ));
             }
             // Render children before allocating this source canvas. Alternative
             // placements of the same child reuse its pixels even in nested saves.
@@ -123,7 +136,9 @@ impl SavedImageCache {
             let row_bytes = (width as usize).div_ceil(8);
             let byte_count = row_bytes * height as usize;
             if byte_count > MAX_CACHE_BYTES - self.bytes {
-                return Err("Saved image bitmaps exceed the 64 MiB render cache limit".into());
+                return Err(LabelizeError::Render(
+                    "Saved image bitmaps exceed the 64 MiB render cache limit".into(),
+                ));
             }
             let page = Renderer.draw_label_canvas_with_background(
                 label,
@@ -163,7 +178,7 @@ impl SavedImageCache {
         print_width: u32,
         height: u32,
         background: Option<&SavedBitmap>,
-    ) -> Result<Vec<(u32, RgbaImage)>, String> {
+    ) -> Result<Vec<(u32, RgbaImage)>, LabelizeError> {
         if width == print_width
             || background.is_none()
                 && !label
@@ -229,7 +244,7 @@ mod tests {
             label_height_mm: 3.0,
             ..Default::default()
         };
-        let mut cache = SavedImageCache::default();
+        let mut cache = RenderContext::default();
         cache.bitmap(&pair, &options).unwrap();
         let first = cache.bitmap(&stamp, &options).unwrap();
         assert!(Rc::ptr_eq(
@@ -255,7 +270,7 @@ mod tests {
             label_height_mm: 0.125,
             ..Default::default()
         };
-        let mut cache = SavedImageCache {
+        let mut cache = RenderContext {
             bytes: MAX_CACHE_BYTES - 1,
             ..Default::default()
         };

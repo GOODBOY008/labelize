@@ -1,5 +1,7 @@
 //! labelize compiled to wasm32-unknown-unknown, exposed through wasm-bindgen.
 
+mod text;
+
 use labelize::template::{
     fill_json_job, fill_json_request, FilledTemplateJob, TemplateRequestError,
 };
@@ -123,6 +125,66 @@ pub fn lz_render_output(
     scale: f64,
     all_pages: bool,
 ) -> Result<Vec<u8>, String> {
+    render_output(
+        src,
+        width_mm,
+        height_mm,
+        dpmm,
+        antialias,
+        want_pdf,
+        lang,
+        mode,
+        scale,
+        all_pages,
+        Default::default(),
+    )
+}
+
+/// Render with the same controls as `lz_render_output` and per-call text options.
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
+pub fn lz_render_output_with_text_options(
+    src: &[u8],
+    width_mm: f64,
+    height_mm: f64,
+    dpmm: i32,
+    antialias: bool,
+    want_pdf: bool,
+    lang: &str,
+    mode: &str,
+    scale: f64,
+    all_pages: bool,
+    options: &text::JsTextOptions,
+) -> Result<Vec<u8>, String> {
+    render_output(
+        src,
+        width_mm,
+        height_mm,
+        dpmm,
+        antialias,
+        want_pdf,
+        lang,
+        mode,
+        scale,
+        all_pages,
+        text::options(options)?,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_output(
+    src: &[u8],
+    width_mm: f64,
+    height_mm: f64,
+    dpmm: i32,
+    antialias: bool,
+    want_pdf: bool,
+    lang: &str,
+    mode: &str,
+    scale: f64,
+    all_pages: bool,
+    text_options: labelize::TextOptions,
+) -> Result<Vec<u8>, String> {
     let language = if lang.is_empty() {
         None
     } else {
@@ -141,9 +203,9 @@ pub fn lz_render_output(
         all_pages,
     };
     let result = if want_pdf {
-        labelize::render_pdf_with_output(src, options, output)
+        labelize::render_pdf_with_text_options(src, options, output, text_options)
     } else {
-        labelize::render_png_with_output(src, options, output)
+        labelize::render_png_with_text_options(src, options, output, text_options)
     };
     result.map(|out| out.bytes).map_err(|e| match e {
         labelize::LabelizeError::Parse(msg) => format!("1:{msg}"),
@@ -354,6 +416,41 @@ mod tests {
         let out = lz_render(SAMPLE_ZPL.as_bytes(), 102.0, 152.0, 8, false, false, false)
             .expect("render ok");
         assert!(png(&out), "expected PNG magic");
+    }
+
+    #[test]
+    fn unicode_mode_draws_ink_only_when_requested() {
+        let src = "^XA^CI28^FO20,20^A0N,32,32^FD中文^FS^XZ".as_bytes();
+        let render = |mode| {
+            render_output(
+                src,
+                20.0,
+                10.0,
+                8,
+                false,
+                false,
+                "zpl",
+                "raster",
+                1.0,
+                false,
+                labelize::TextOptions::from_params(mode, None, false).unwrap(),
+            )
+            .unwrap()
+        };
+        let has_ink = |png: &[u8]| {
+            image::load_from_memory(png)
+                .unwrap()
+                .to_luma8()
+                .iter()
+                .any(|&p| p < 128)
+        };
+        assert!(has_ink(&render("unicode")));
+        let old = lz_render_output(
+            src, 20.0, 10.0, 8, false, false, "zpl", "raster", 1.0, false,
+        )
+        .unwrap();
+        assert!(!has_ink(&old));
+        assert_eq!(render("printer"), old);
     }
 
     #[test]

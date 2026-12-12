@@ -19,7 +19,7 @@ const png = lz_render(zpl, 102.0, 152.0, 8, false, false, false);
 ```
 
 The package is the standard wasm-bindgen bundler output: `labelize_wasm.js` initializes
-the engine at module top level and exports `lz_render` / `lz_render_lang` / `lz_playground_html`.
+the engine at module top level and exports the rendering functions directly.
 
 ### Node.js (≥ 20)
 
@@ -32,6 +32,41 @@ const png = lz_render(zpl, 102.0, 152.0, 8, false, false, false);
 
 The `/init` subpath instantiates the engine from the packaged `.wasm` directly,
 without bundler support or Node flags.
+
+### Unicode text and custom fonts
+
+Use `lz_render_output_with_text_options` for any of the five printer languages.
+Its first ten arguments match `lz_render_output`. The last argument is a
+`TextOptions` object for this job. Existing calls retain printer mode.
+Pass `{ textMode: "unicode" }` to use the built-in fallback fonts.
+
+```js
+import { readFileSync } from "node:fs";
+import { FontRegistry, lz_render_output_with_text_options } from "@goodboy008/labelize-wasm/init";
+
+const fonts = new FontRegistry();
+try {
+  fonts.registerBytes("shop", readFileSync("shop.ttf"), ["ja", "zh-Hant"]);
+  const src = new TextEncoder().encode("^XA^CI28^FO20,20^A0N,32,32^FD東京 A123^FS^XZ");
+  const png = lz_render_output_with_text_options(
+    src, 40, 20, 8, false, false, "zpl", "raster", 1, false,
+    { textMode: "unicode", locale: "ja", strictGlyphs: true, fonts },
+  );
+} finally {
+  fonts.free();
+}
+```
+
+In a browser, import the same exports from `@goodboy008/labelize-wasm`
+and pass a `Uint8Array` for each font. Registration validates and copies
+a single TTF or OpenType face of up to 16 MiB. Use a unique ID and
+BCP 47 locale tags, or an empty array for a general fallback. Fonts of
+equal priority are tried in registration order. Each registry belongs to
+its caller and can be reused across renders.
+
+Omit `locale` for automatic selection. Set `strictGlyphs: true` to throw a
+`1:` error for missing glyphs. Locale, strict checks and registered fonts
+require Unicode mode. The setting leaves printer job bytes intact.
 
 ### Fill a printer template
 

@@ -10,6 +10,8 @@ const source = readFileSync(new URL('../src/playground.rs', import.meta.url), 'u
     [...includes.matchAll(/include_str!\("([^"]+)"\)/g)].map(([, path]) => readFileSync(new URL('../src/' + path, import.meta.url), 'utf8')).join(''));
 const upload = source.slice(source.indexOf('  /* ── Image → Code'), source.indexOf('  fileInput.addEventListener("change"'));
 const params = source.slice(source.indexOf('  var SIZE_PRESETS ='), source.indexOf('  function buildUrl('));
+const textSettings = source.slice(source.indexOf('  restoreTextSettings(store.get('), source.indexOf('  outputMode.addEventListener('));
+const build = source.slice(source.indexOf('  function buildUrl('), source.indexOf('  /* ── Zoom '));
 
 test('saved, system and manually selected themes stay synchronized with Tabler', () => {
   const prepaint = /<script>\s*\/\* Apply the saved[\s\S]*?<\/script>/.exec(source)[0]
@@ -43,7 +45,7 @@ test('saved, system and manually selected themes stay synchronized with Tabler',
 });
 
 function element(value = '') {
-  return { value, style: {}, disabled: false, listeners: {}, addEventListener(name, fn) { this.listeners[name] = fn; }, click() {}, focus() {}, remove() {} };
+  return { value, style: {}, parentElement: {}, setAttribute(name, value) { this[name] = value; }, disabled: false, listeners: {}, addEventListener(name, fn) { this.listeners[name] = fn; }, click() {}, focus() {}, remove() {} };
 }
 function harness({ width = 813, height = 1626, lang = 'zpl', dpmm = 8, fetch, readError = false } = {}) {
   const button = element(), fileInput = element();
@@ -51,7 +53,9 @@ function harness({ width = 813, height = 1626, lang = 'zpl', dpmm = 8, fetch, re
   const context = {
     fmtSel: element(lang), dpmmSel: element(String(dpmm)), widthInput: element('101.6'), heightInput: element('152.4'), sizeUnit: element('mm'),
     outputMode: element('raster'), outputScale: element('1'), allPdfPages: { checked: false },
-    sizePreset: element('4x6'), input: element('existing code'), aaChk: { checked: false },
+    sizePreset: element('4x6'), input: element('existing code'), aaChk: { ...element(), checked: false },
+    textMode: element('printer'), textLocale: element(), customLocale: element(), localeError: element(),
+    strictGlyphs: { ...element(), checked: false }, store: new Map(),
     fmtUserTouched: true, autoLoaded: null,
     document: { getElementById: id => id === 'img2code-btn' ? button : fileInput,
       body: { appendChild() {} }, createElement() { const a = element(); a.click = () => downloads.push(a); return a; } },
@@ -134,7 +138,7 @@ test('merged playground markup has unique IDs and a visible upload entry point',
   const html = source.slice(source.indexOf('<!DOCTYPE html>'), source.indexOf('</html>'));
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);
   assert.equal(new Set(ids).size, ids.length, 'duplicate controls after merge');
-  for (const id of ['img-input', 'img2code-btn', 'label-width', 'label-height', 'size-unit']) {
+  for (const id of ['img-input', 'img2code-btn', 'label-width', 'label-height', 'size-unit', 'text-mode', 'text-locale', 'custom-locale', 'strict-glyphs']) {
     assert.ok(ids.includes(id), `missing ${id}`);
   }
   for (const [, attributes, script] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
@@ -144,7 +148,6 @@ test('merged playground markup has unique IDs and a visible upload entry point',
 
 test('output controls keep source dpmm and omit PNG scaling from PDF requests', () => {
   const h = harness();
-  const build = source.slice(source.indexOf('  function buildUrl('), source.indexOf('  function ctFor('));
   runInNewContext(build, h.context);
   h.context.outputMode.value = 'vector';
   h.context.outputScale.value = '3';
@@ -157,6 +160,126 @@ test('output controls keep source dpmm and omit PNG scaling from PDF requests', 
   h.context.outputMode.value = 'raster';
   assert.equal(h.context.getParams().scale, 1);
   assert.equal(h.context.getParams().allPages, false);
+});
+
+test('Unicode settings follow PNG/PDF requests and shared links, independently of UI language', () => {
+  const { context } = harness();
+  Object.assign(context, {
+    TextEncoder, TextDecoder, btoa, atob, vectorEnabled: true,
+    shareBtn: element(), location: {},
+    history: { replaceState(_, __, hash) { context.location.hash = hash; } },
+    navigator: { clipboard: { writeText: async () => {} } },
+  });
+  const share = source.slice(source.indexOf('  /* ── Share permalink'), source.indexOf('  /* ── Samples'));
+  runInNewContext(textSettings + build + share, context);
+  const { textMode, textLocale, customLocale, strictGlyphs, shareBtn } = context;
+  const code = '^XA^FO10,10^A0,32,32^FD保温杯 電話 A12^FS^XZ';
+  context.input.value = code;
+  const query = output => new URL(context.buildUrl(context.getParams(), output), 'https://example.com').searchParams;
+  assert.equal(textMode.value, 'printer');
+  assert.equal(textLocale.parentElement.hidden, true);
+  assert.equal(strictGlyphs.parentElement.hidden, true);
+  shareBtn.listeners.click();
+  const legacy = context.location.hash;
+  assert.doesNotMatch(legacy, /text_mode|locale|strict_glyphs/);
+  textMode.value = 'unicode';
+  textMode.listeners.change();
+  assert.equal(context.rendered, true);
+  assert.equal(textLocale.parentElement.hidden, false);
+  assert.equal(strictGlyphs.parentElement.hidden, false);
+  assert.equal(customLocale.parentElement.hidden, true);
+  assert.equal(query().get('text_mode'), 'unicode');
+  assert.equal(query().has('locale'), false);
+  for (const locale of ['zh-Hans', 'zh-Hant', 'ja']) {
+    textLocale.value = locale;
+    textLocale.listeners.change();
+    assert.equal(query().get('locale'), locale);
+  }
+  textLocale.value = 'custom';
+  textLocale.listeners.change();
+  assert.equal(customLocale.parentElement.hidden, false);
+  customLocale.value = '   ';
+  customLocale.listeners.input();
+  assert.equal(context.localeError.hidden, false);
+  assert.equal(context.getParams(), null);
+  customLocale.value = 'ko-KR';
+  customLocale.listeners.change();
+  strictGlyphs.checked = true;
+  strictGlyphs.listeners.change();
+  assert.equal(context.localeError.hidden, true);
+  for (const mode of ['raster', 'vector']) {
+    context.outputMode.value = mode;
+    for (const output of [null, 'pdf']) {
+      assert.equal(query(output).get('text_mode'), 'unicode');
+      assert.equal(query(output).get('locale'), 'ko-KR');
+      assert.equal(query(output).get('strict_glyphs'), 'true');
+    }
+  }
+  shareBtn.listeners.click();
+  const shared = context.location.hash;
+  context.location.hash = legacy;
+  assert.equal(context.loadFromHash(), true);
+  assert.equal(textMode.value, 'printer');
+  assert.equal(strictGlyphs.checked, false);
+  // A shared link must not overwrite stored settings.
+  runInNewContext(textSettings, context);
+  assert.equal(textMode.value, 'unicode');
+  assert.equal(textLocale.value, 'custom');
+  assert.equal(customLocale.value, 'ko-KR');
+  assert.equal(strictGlyphs.checked, true);
+  textMode.value = 'printer';
+  textMode.listeners.change();
+  for (const name of ['text_mode', 'locale', 'strict_glyphs']) assert.equal(query().has(name), false);
+  context.location.hash = shared;
+  context.input.value = '';
+  assert.equal(context.loadFromHash(), true);
+  assert.equal(query().get('locale'), 'ko-KR');
+  assert.equal(strictGlyphs.checked, true);
+  assert.equal(context.input.value, code);
+});
+
+function renderHarness(fetch) {
+  const { context } = harness({ fetch });
+  const view = () => ({ ...element(), classList: { add() {}, remove() {} } });
+  Object.assign(context, {
+    performance, renderSeq: 0, pngBlobUrl: null, firstLine: text => text.split('\n')[0],
+    compareSection: view(), fmt: (_, values) => values.body,
+    btn: view(), loading: view(), loadingText: view(), statusSize: view(), statusTime: view(),
+    dlPng: view(), previewImg: view(), emptyState: view(), errBanner: view(), dlBar: view(), zoomCtrl: view(),
+  });
+  const render = source.slice(source.indexOf('  function render(opts)'), source.indexOf('  /* ── Auto-render on typing'));
+  runInNewContext(textSettings + build + render, context);
+  return context;
+}
+
+test('changing text mode during a manual render replaces the preview and unlocks Render', async () => {
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const context = renderHarness(url => url.includes('text_mode=unicode') ? new Response('new') : pending);
+  context.render();
+  assert.equal(context.btn.disabled, true);
+  context.textMode.value = 'unicode';
+  context.textMode.listeners.change();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(context.btn.disabled, false);
+  release(new Response('old'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(await context.lastPngBlob.text(), 'new');
+});
+
+test('a strict glyph failure clears the live preview instead of leaving a stale download', async () => {
+  const diagnostic = 'label 1: missing glyph for U+20000';
+  const context = renderHarness(() => new Response(diagnostic, { status: 400 }));
+  context.textMode.value = 'unicode';
+  context.pngBlobUrl = 'blob:last-good';
+  context.render({ auto: true });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(context.pngBlobUrl, 'blob:last-good');
+  context.strictGlyphs.checked = true;
+  context.strictGlyphs.listeners.change();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(context.pngBlobUrl, null);
+  assert.equal(context.errBanner.textContent, diagnostic);
 });
 
 test('bundled documentation is self-contained, with resolvable routes and runnable examples', () => {

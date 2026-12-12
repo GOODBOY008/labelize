@@ -21,6 +21,8 @@ pub mod playground;
 pub mod render;
 pub mod reverse;
 pub mod template;
+pub mod text;
+pub use text::{FontEntry, FontRegistry, FontRegistryBuilder, MissingGlyphPolicy, TextMode};
 pub(crate) mod tuning;
 
 /// Font-0 characters Labelary blanks even though the substitute subset has
@@ -41,15 +43,17 @@ pub use error::LabelizeError;
 pub use images::monochrome::encode_png;
 pub use images::pdf::encode_pdf;
 pub use lang::{
-    detect_language, format_source, parse_labels, validate, Language, ValidationReport,
+    detect_language, format_source, parse_labels, parse_labels_with_text_options, validate,
+    Language, ValidationReport,
 };
 pub use output::{
-    render_label_with_output, render_pdf_with_output, render_png_with_output, OutputMode,
+    render_label_with_output, render_label_with_text_options, render_pdf_with_output,
+    render_pdf_with_text_options, render_png_with_output, render_png_with_text_options, OutputMode,
     OutputOptions,
 };
 pub use parsers::{CpclParser, DplParser, EplParser, TsplParser, ZplParseOptions, ZplParser};
 pub use render::{
-    render_pdf, render_png, RenderOptions, Rendered, DEFAULT_LABEL_HEIGHT_MM,
+    render_pdf, render_png, RenderOptions, Rendered, TextOptions, DEFAULT_LABEL_HEIGHT_MM,
     DEFAULT_LABEL_WIDTH_MM,
 };
 pub use reverse::{

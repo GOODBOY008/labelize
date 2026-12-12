@@ -172,7 +172,11 @@ fn draw_ops(
                 surface.end_tagged();
                 result?;
             }
-            Op::Text { face, glyphs } => {
+            Op::Text {
+                face,
+                glyphs,
+                native_run,
+            } => {
                 let font = if let Some((_, font)) = fonts.iter().find(|(f, _)| f == face) {
                     font.clone()
                 } else {
@@ -188,8 +192,16 @@ fn draw_ops(
                     .units_per_em()
                     .ok_or_else(|| LabelizeError::Render("font has no em size".into()))?
                     / metrics.height_unscaled();
-                if in_text_block {
-                    draw_line(glyphs, &font, &metrics, factor, surface, outlined)?;
+                if in_text_block || *native_run {
+                    draw_line(
+                        glyphs,
+                        &font,
+                        &metrics,
+                        factor,
+                        surface,
+                        outlined,
+                        *native_run,
+                    )?;
                     continue;
                 }
                 let mut rest = glyphs.as_slice();
@@ -213,7 +225,7 @@ fn draw_ops(
                     surface.start_tagged(ContentTag::Span(
                         SpanTag::empty().with_actual_text(Some(&text)),
                     ));
-                    let result = draw_line(line, &font, &metrics, factor, surface, outlined);
+                    let result = draw_line(line, &font, &metrics, factor, surface, outlined, false);
                     surface.end_tagged();
                     result?;
                 }
@@ -295,6 +307,7 @@ fn draw_line(
     factor: f32,
     surface: &mut Surface<'_>,
     outlined: bool,
+    native_run: bool,
 ) -> Result<(), LabelizeError> {
     let mut rest = glyphs;
     while let Some(first) = rest.first() {
@@ -324,34 +337,49 @@ fn draw_line(
             ..Fill::default()
         }));
         surface.push_transform(&PdfTransform::from_scale(sx, sy));
-        // CID widths are fractional PDF font units, but some viewers use
-        // integer widths. Starting every glyph at its shared layout position
-        // avoids accumulating that rounding across a long line, while the
-        // enclosing ActualText span preserves the logical line for extraction.
-        for g in run {
-            let mut utf8 = [0; 4];
-            let text = g
-                .extracted
-                .as_deref()
-                .unwrap_or_else(|| g.character.encode_utf8(&mut utf8));
-            let positioned = KrillaGlyph {
-                glyph_id: GlyphId::new(g.glyph.id.0 as u32),
-                text_range: 0..text.len(),
-                x_advance: metrics.h_advance_unscaled(g.glyph.id)
-                    / metrics.units_per_em().unwrap_or(1.0),
-                y_advance: 0.0,
-                x_offset: 0.0,
-                y_offset: 0.0,
-                location: None,
-            };
+        // Use native runs for mixed-font lines. Separate ActualText spans
+        // at font boundaries can split words or reorder rows in readers.
+        // Otherwise position each glyph independently to avoid accumulating
+        // rounding errors from viewers that use integer CID widths.
+        let group_size = if native_run { run.len() } else { 1 };
+        let mut text = String::new();
+        let mut glyphs = Vec::with_capacity(group_size);
+        for group in run.chunks(group_size) {
+            text.clear();
+            glyphs.clear();
+            let origin = &group[0];
+            for (index, g) in group.iter().enumerate() {
+                let start = text.len();
+                if let Some(value) = &g.extracted {
+                    text.push_str(value);
+                } else {
+                    text.push(g.character);
+                }
+                let advance = group.get(index + 1).map_or_else(
+                    || {
+                        metrics.h_advance_unscaled(g.glyph.id)
+                            / metrics.units_per_em().unwrap_or(1.0)
+                    },
+                    |next| (next.glyph.position.x - g.glyph.position.x) / sx,
+                );
+                glyphs.push(KrillaGlyph {
+                    glyph_id: GlyphId::new(g.glyph.id.0 as u32),
+                    text_range: start..text.len(),
+                    x_advance: advance,
+                    y_advance: 0.0,
+                    x_offset: 0.0,
+                    y_offset: (origin.glyph.position.y - g.glyph.position.y) / sy,
+                    location: None,
+                });
+            }
             surface.draw_glyphs(
                 Point::from_xy(
-                    (g.x as f32 + g.glyph.position.x) / sx,
-                    (g.y as f32 + g.glyph.position.y) / sy,
+                    (origin.x as f32 + origin.glyph.position.x) / sx,
+                    (origin.y as f32 + origin.glyph.position.y) / sy,
                 ),
-                &[positioned],
+                &glyphs,
                 font.clone(),
-                text,
+                &text,
                 1.0,
                 outlined,
             );

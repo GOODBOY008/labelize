@@ -37,6 +37,7 @@ and `labels` counts **all labels in the input**. Set `width_mm`, `height_mm` or
 
 | Task | How |
 | --- | --- |
+| Preview multilingual text | Pass `TextOptions::unicode()` as the fourth argument to `render_png_with_text_options` or `render_pdf_with_text_options`. Use `^CI28` for UTF-8 ZPL. [Rust examples with custom fonts and strict checks](https://labelize.764629910.workers.dev/docs/rust/#unicode-text) |
 | Fill an exported printer template | Load a `PrintTemplate` once, then call `fill` for each order and pass the returned printer bytes to `render_png` or `render_pdf`. [Rust template example](https://labelize.764629910.workers.dev/docs/print-templates/#rust-sdk) |
 | Preview every label in a batch | [`parse_labels`](https://docs.rs/labelize/latest/labelize/lang/fn.parse_labels.html) returns one `LabelInfo` per label. Pass each one to `Renderer::draw_label_as_png`. |
 | Check input before rendering | [`validate`](https://docs.rs/labelize/latest/labelize/lang/fn.validate.html) reports the detected language, label count and any parse error. |

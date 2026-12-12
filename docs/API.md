@@ -70,6 +70,14 @@ parser using `Content-Type: application/zpl` (or `epl`, `tspl`, `cpcl`, `dpl`).
 `/validate` and `/format` use `?language=…` or detect the source, independently
 of Content-Type. `/encode?language=zpl|tspl` selects the output language.
 
+For [Unicode text](LANGUAGES.md#unicode-text), use
+`POST /convert?text_mode=unicode&locale=ja&strict_glyphs=true`. Omit `locale`
+for automatic selection. The defaults are `text_mode=printer` and
+`strict_glyphs=false`. Invalid or repeated values, a locale or strict checking
+in printer mode, and missing glyphs under strict checking return HTTP 400.
+The public API has no font upload endpoint. A self-hosted native service can
+load [custom fonts](USAGE.md#custom-fonts) at startup.
+
 Errors may be plain text or JSON. Check the HTTP status before saving output;
 for validation, also reject reports with `ok: false`. Keep file content and
 TSPL output as bytes throughout. See the [HTTP service guide](tutorials/http-service.md)
