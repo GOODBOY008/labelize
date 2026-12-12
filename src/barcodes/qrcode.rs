@@ -1,8 +1,27 @@
 use image::{Rgba, RgbaImage};
-use qrcode::types::EcLevel;
-use qrcode::{bits::encode_auto, canvas::Canvas, ec::construct_codewords};
+use qrcode::bits::{encode_auto, Bits};
+use qrcode::optimize::{total_encoded_len, Optimizer, Parser, Segment};
+use qrcode::types::{EcLevel, Mode, QrResult, Version};
+use qrcode::{canvas::Canvas, ec::construct_codewords};
 
 use crate::elements::barcode_qr::QrErrorCorrectionLevel;
+
+fn encoder_level(level: QrErrorCorrectionLevel) -> EcLevel {
+    match level {
+        QrErrorCorrectionLevel::L => EcLevel::L,
+        QrErrorCorrectionLevel::M => EcLevel::M,
+        QrErrorCorrectionLevel::Q => EcLevel::Q,
+        QrErrorCorrectionLevel::H => EcLevel::H,
+    }
+}
+
+/// Size the symbol with the same segmentation as the renderer, without
+/// constructing error-correction codewords, evaluating masks or drawing it.
+pub(crate) fn symbol_modules(content: &str, level: QrErrorCorrectionLevel) -> Option<i32> {
+    encode_payload(content.as_bytes(), encoder_level(level))
+        .ok()
+        .map(|bits| i32::from(bits.version().width()))
+}
 
 /// Generate a QR code image using a proper QR code encoder.
 pub fn encode(
@@ -16,14 +35,9 @@ pub fn encode(
 
     let mag = magnification.max(1) as u32;
 
-    let ec = match ec_level {
-        QrErrorCorrectionLevel::L => EcLevel::L,
-        QrErrorCorrectionLevel::M => EcLevel::M,
-        QrErrorCorrectionLevel::Q => EcLevel::Q,
-        QrErrorCorrectionLevel::H => EcLevel::H,
-    };
+    let ec = encoder_level(ec_level);
 
-    let bits = encode_auto(content.as_bytes(), ec)
+    let bits = encode_payload(content.as_bytes(), ec)
         .map_err(|e| format!("QR code encoding failed: {}", e))?;
     let version = bits.version();
     let side = version.width() as u32;
@@ -57,4 +71,90 @@ pub fn encode(
     }
 
     Ok(img)
+}
+
+// A greedy left-to-right merge can spend a short digit run on the preceding
+// Byte segment before it sees a longer alphanumeric span on the right.
+fn encode_payload(data: &[u8], ec: EcLevel) -> QrResult<Bits> {
+    let original = encode_auto(data, ec)?;
+    // Versions 1–9 share character-count widths. Leave the other version
+    // groups and the dependency's multibyte/Kanji decisions alone.
+    let Version::Normal(max_version @ 1..=9) = original.version() else {
+        return Ok(original);
+    };
+    if !data.is_ascii() {
+        return Ok(original);
+    }
+
+    let mut runs: Vec<_> = Parser::new(data).collect();
+    let mut previous_byte = None;
+    let mut changed = false;
+    for end in 0..runs.len() {
+        if runs[end].mode != Mode::Byte {
+            continue;
+        }
+        if let Some(start) = previous_byte.replace(end) {
+            // At least two distinct runs (digits and alphanumerics) bounded
+            // on both sides by data that requires Byte mode.
+            if end - start >= 3 {
+                changed |= fold_mixed_runs(&mut runs[start..=end]);
+            }
+        }
+    }
+    if !changed {
+        return Ok(original);
+    }
+
+    // Present the whole span to the greedy optimizer, including its first digits.
+    runs.dedup_by(|next, prev| {
+        if prev.mode != next.mode {
+            return false;
+        }
+        prev.end = next.end;
+        true
+    });
+    let segments: Vec<_> = Optimizer::new(runs.into_iter(), original.version()).collect();
+    let needed = total_encoded_len(&segments, original.version());
+    for number in 1..=max_version {
+        let mut bits = Bits::new(Version::Normal(number));
+        if needed <= bits.max_len(ec)? {
+            bits.push_segments(data, segments.into_iter())?;
+            bits.push_terminator(ec)?;
+            return Ok(bits);
+        }
+    }
+    // Never enlarge a symbol just to match a different segmentation.
+    Ok(original)
+}
+
+/// Classify short runs from both byte boundaries before joining them.
+/// The run thresholds follow the Okapi heuristic for versions 1–9
+/// (see the QR segmentation probes in docs/RENDERING_NOTES.md).
+/// Switching back to the same mode costs an extra segment header.
+fn fold_mixed_runs(runs: &mut [Segment]) -> bool {
+    use Mode::{Alphanumeric, Byte, Numeric};
+
+    let mut changed = false;
+    for _ in 0..2 {
+        for i in 1..runs.len() - 1 {
+            let previous = runs[i - 1].mode;
+            let returns = previous == runs[i + 1].mode;
+            let min_len = match (previous, runs[i].mode, returns) {
+                (Byte, Numeric, false) => 3,
+                (Byte, Numeric, true) => 4,
+                (Byte, Alphanumeric, false) => 4,
+                (Byte, Alphanumeric, true) => 7,
+                (Alphanumeric, Numeric, false) => 6,
+                (Alphanumeric, Numeric, true) => 9,
+                _ => continue,
+            };
+            if runs[i].end - runs[i].begin < min_len {
+                runs[i].mode = previous;
+                changed = true;
+            }
+        }
+        // The second pass works from the other end and restores byte order.
+        runs.reverse();
+    }
+    changed
 }

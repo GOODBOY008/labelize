@@ -649,16 +649,22 @@ fn draw_barcode_qr(
 
     let quiet_zone_px = 4 * bc.barcode.magnification;
 
-    let mut position = bc.position.clone();
-    if position.calculate_from_bottom {
-        // The baseline is one module below the reference point used for QR.
-        position.y += bc.barcode.magnification;
-    }
     let orientation = bc.barcode.orientation;
-    let mut origin = adjust_image_typeset_position(&img, &position, orientation, canvas.height());
-    if !position.calculate_from_bottom {
-        origin.y += bc.height;
-    }
+    let mut origin = if bc.position.calculate_from_bottom {
+        // Anchor the visible symbol before applying the parser's gap.
+        // Near the top edge the gap can clip the first rows of modules.
+        let symbol_height = img.height() as i32 - 2 * quiet_zone_px;
+        let top = bc.position.y.saturating_sub(symbol_height).max(0);
+        LabelPosition {
+            y: top - bc.height,
+            ..bc.position.clone()
+        }
+    } else {
+        let mut pos =
+            adjust_image_typeset_position(&img, &bc.position, orientation, canvas.height());
+        pos.y += bc.height;
+        pos
+    };
     // The field origin locates the symbol modules. The transparent border
     // extends four modules beyond them on every side in every orientation.
     origin.x -= quiet_zone_px;

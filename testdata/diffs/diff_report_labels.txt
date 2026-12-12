@@ -34,7 +34,7 @@
 ║ glscz                          │ zpl  │    1.51% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ glsdk_return                   │ zpl  │    2.51% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ icapaket                       │ zpl  │    3.07% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
-║ inpost                         │ zpl  │    3.10% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
+║ inpost                         │ zpl  │    2.20% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ jcpenney                       │ zpl  │    2.34% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ kmart                          │ zpl  │    3.40% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ kuehnenagel_eselect            │ zpl  │    2.27% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
@@ -43,7 +43,7 @@
 ║ ontrac                         │ zpl  │    1.97% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ pnldpd                         │ zpl  │    7.06% │      813x1626 │      813x1626 │ MODERATE(<15%) ║
 ║ pocztex                        │ zpl  │    1.91% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
-║ porterbuddy                    │ zpl  │    5.65% │      813x1626 │      813x1626 │ MODERATE(<15%) ║
+║ porterbuddy                    │ zpl  │    1.93% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ posteit                        │ zpl  │    2.62% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ posten                         │ zpl  │    0.80% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
 ║ postnl                         │ zpl  │    1.91% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
@@ -61,5 +61,5 @@
 ║ usps_intl                      │ zpl  │    1.86% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ yodel                          │ zpl  │    1.86% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ╠══════════════════════════════════════════════════════════════════════════════╣
-║ Summary: 57 total │ 1 perfect │ 3 good │ 51 minor │ 2 moderate │ 0 high │ 0 skip │ 0 err
+║ Summary: 57 total │ 1 perfect │ 3 good │ 52 minor │ 1 moderate │ 0 high │ 0 skip │ 0 err
 ╚══════════════════════════════════════════════════════════════════════════════╝

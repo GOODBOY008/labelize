@@ -159,6 +159,21 @@ text). labelize now inverts the region; labelixa skips the command
 entirely, portakal draws a plain black rect (both blind to the documented
 behavior — the fix landed on manual semantics, not on either baseline).
 
+### QR origin and quiet zone (2026-12-12)
+
+An isolated `DIRECTION 1` probe with no reference offset reproduced the
+origin differences in `tspl_real_drybox`, `tspl_real_probe_full` and
+`tspl_real_sklad`. Labelixa started the first dark module four cells
+inside both specified coordinates (24 dots for six-dot cells, 20 for five).
+The matrix sizes agreed, but the masks differed on both H-level URI fields.
+For the literal `${qrData}` field, Labelixa used Q despite the requested L.
+
+The [TSC manual's J1 diagram](https://fs.chinatsc.cn/system/files/tspl_tspl2_programming_2018_5_17_scjiantizhongwen.pdf#page=80)
+places the crosshairs on the visible symbol edges. [Portakal at 7abc65f](https://github.com/productdevbook/portakal/blob/7abc65fe402296d1e6d461b59165b5abbc9f8b74/src/parsers/tsc.ts)
+accepted the command but produced no preview element. Keep the first module
+at the specified origin and respect the requested correction level pending
+an independent print measurement.
+
 ### QR version/quiet zone on CJK content (~4.4% on doc_QRCODE_sample_1)
 
 Both engines pick versions automatically; module counts not yet compared
