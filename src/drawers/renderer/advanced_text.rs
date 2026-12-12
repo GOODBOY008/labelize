@@ -6,7 +6,7 @@ use super::text_layout::{
 };
 use super::*;
 use crate::elements::font::FontResources;
-use unicode_script::{Script, UnicodeScript};
+use crate::text::{resolver::FontResolver, script};
 use unicode_segmentation::UnicodeSegmentation;
 
 struct Run {
@@ -21,6 +21,7 @@ struct Cluster {
 }
 
 struct Line {
+    missing: Option<String>,
     runs: Vec<Run>,
     clusters: Vec<Cluster>,
     width: f32,
@@ -65,6 +66,7 @@ impl Line {
     }
 }
 struct Faces<'a> {
+    options: &'a crate::TextOptions,
     shapers: Vec<rustybuzz::Face<'a>>,
     fonts: Vec<FontRef<'a>>,
     scales: Vec<PxScale>,
@@ -74,26 +76,26 @@ struct Faces<'a> {
 }
 
 impl Faces<'_> {
-    fn choose(&self, cluster: &str) -> usize {
-        self.fonts
-            .iter()
-            .enumerate()
-            .find_map(|(index, font)| {
-                cluster
-                    .chars()
-                    .all(|c| {
-                        let id = self.resident[index].map_or_else(
-                            || font.glyph_id(c),
-                            |m| effective_glyph_id(font, m.letter(c), m.subst.f0),
-                        );
-                        c.is_control() || c == '\u{200d}' || id.0 != 0
-                    })
-                    .then_some(index)
-            })
-            .unwrap_or(0)
+    fn choose(&self, cluster: &str) -> Option<usize> {
+        FontResolver::select(
+            cluster,
+            self.fonts.len(),
+            self.options.is_unicode(),
+            |index, c| {
+                let font = &self.fonts[index];
+                self.resident[index]
+                    .map_or_else(
+                        || font.glyph_id(c),
+                        |m| effective_glyph_id(font, m.letter(c), m.subst.f0),
+                    )
+                    .0
+                    != 0
+            },
+        )
     }
     fn line(&self, text: &str) -> Line {
         let mut line = Line {
+            missing: None,
             runs: Vec::new(),
             clusters: Vec::new(),
             width: 0.0,
@@ -111,33 +113,20 @@ impl Faces<'_> {
         };
         for range in ranges {
             let rtl = properties.bidirectional && bidi.levels[range.start].is_rtl();
-            let mut groups: Vec<(usize, Script, std::ops::Range<usize>)> = Vec::new();
+            let mut groups = Vec::new();
             for (i, cluster) in text[range.clone()].grapheme_indices(true) {
-                let font = self.choose(cluster);
-                let script = cluster
-                    .chars()
-                    .map(|c| c.script())
-                    .find(|s| !matches!(s, Script::Common | Script::Inherited))
-                    .unwrap_or(Script::Common);
-                let from = range.start + i;
-                if let Some((_, previous, span)) = groups.last_mut().filter(|(index, prior, _)| {
-                    *index == font
-                        && (script == Script::Common
-                            || *prior == Script::Common
-                            || *prior == script)
-                }) {
-                    if *previous == Script::Common {
-                        *previous = script
+                let font = self.choose(cluster).unwrap_or_else(|| {
+                    if self.options.is_strict() && line.missing.is_none() {
+                        line.missing = Some(cluster.into());
                     }
-                    span.end = from + cluster.len();
-                } else {
-                    groups.push((font, script, from..from + cluster.len()));
-                }
+                    0
+                });
+                script::append(&mut groups, font, range.start + i, cluster);
             }
             if rtl {
                 groups.reverse()
             }
-            for (face, _, span) in groups {
+            for script::TextRun { face, span, .. } in groups {
                 let value = &text[span.clone()];
                 let font = &self.fonts[face];
                 let scale = self.scales[face];
@@ -201,6 +190,9 @@ impl Faces<'_> {
                         } else {
                             rustybuzz::Direction::LeftToRight
                         });
+                        if let Some(lang) = self.options.locale().and_then(|tag| tag.parse().ok()) {
+                            buffer.set_language(lang);
+                        }
                         buffer.guess_segment_properties();
                         let features = if properties.open_type {
                             Vec::new()
@@ -307,26 +299,14 @@ pub(super) fn layout(
     text: &TextField,
     state: &mut DrawerState,
     resources: &FontResources,
-) -> Result<FieldLayout, String> {
-    let mut assets = vec![resources
-        .primary
-        .clone()
-        .map(LayoutFont::Downloaded)
-        .unwrap_or(LayoutFont::Resident(text.font.face))];
-    assets.extend(
-        resources
-            .fallbacks
-            .iter()
-            .cloned()
-            .map(LayoutFont::Downloaded),
-    );
-    if !resources.fallbacks.is_empty() {
-        assets.push(LayoutFont::Resident(FontFace::CondensedBold));
-    }
+    options: &crate::TextOptions,
+) -> Result<FieldLayout, LabelizeError> {
+    let assets = FontResolver::sources(text, resources, options)?;
     let fonts = assets
         .iter()
         .map(|a| FontRef::try_from_slice(a.ttf_data()).map_err(|e| e.to_string()))
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(LabelizeError::Render)?;
     let h = text.font.height.max(1.0) as f32;
     let mut w = text.font.width.max(1.0) as f32;
     if let Some((cw, ch)) = resources.native_cell {
@@ -337,19 +317,26 @@ pub(super) fn layout(
         .zip(&fonts)
         .map(|(asset, font)| match asset {
             LayoutFont::Resident(face) => Some(ResidentMetrics::new(text, *face, font)),
-            LayoutFont::Downloaded(_) => None,
+            LayoutFont::Supplied(_) => None,
         })
         .collect();
     let scales = fonts
         .iter()
         .zip(&resident)
-        .map(|(font, calibration)| {
+        .enumerate()
+        .map(|(index, (font, calibration))| {
             calibration.map_or_else(
                 || {
                     let factor = font.height_unscaled()
                         / font.units_per_em().unwrap_or(font.height_unscaled());
                     PxScale {
-                        x: w * factor,
+                        // Registry fonts use their own advance within one
+                        // full em. Printer fonts retain their explicit width.
+                        x: if index > resources.fallbacks.len() {
+                            h
+                        } else {
+                            w
+                        } * factor,
                         y: h * factor,
                     }
                 },
@@ -358,6 +345,7 @@ pub(super) fn layout(
         })
         .collect();
     let faces = Faces {
+        options,
         shapers: if resources.properties.shape || resources.properties.open_type {
             assets
                 .iter()
@@ -365,7 +353,8 @@ pub(super) fn layout(
                     rustybuzz::Face::from_slice(a.ttf_data(), 0)
                         .ok_or_else(|| "Could not load font shaping tables".to_string())
                 })
-                .collect::<Result<_, _>>()?
+                .collect::<Result<_, _>>()
+                .map_err(LabelizeError::Render)?
         } else {
             Vec::new()
         },
@@ -410,6 +399,14 @@ pub(super) fn layout(
             }
         })
         .collect();
+    // Wrapping measures discarded text too. Only retained lines can fail
+    // strict rendering or change how the PDF writer emits mixed font runs.
+    if let Some(cluster) = lines.iter().find_map(|line| line.missing.as_deref()) {
+        return Err(FontResolver::missing(options, cluster));
+    }
+    #[cfg(feature = "vector")]
+    let used_fallback =
+        options.is_unicode() && lines.iter().flat_map(|l| &l.runs).any(|r| r.face != 0);
     let width = block.map_or_else(
         || lines.iter().map(|l| l.width).fold(0.0, f32::max),
         |b| b.max_width.max(1) as f32,
@@ -517,7 +514,8 @@ pub(super) fn layout(
                     glyphs,
                     buffer: buffer.clone(),
                 };
-                expand_buffer_to_ink(&mut layout, &faces.fonts[run.face])?;
+                expand_buffer_to_ink(&mut layout, &faces.fonts[run.face])
+                    .map_err(LabelizeError::Render)?;
                 if directed_field {
                     align_directed(text, &mut layout);
                 }
@@ -526,13 +524,15 @@ pub(super) fn layout(
                         || b.height > 32000
                         || u64::from(b.width) * u64::from(b.height) > 16 * 1024 * 1024
                 }) {
-                    return Err("Text field is too large".into());
+                    return Err(LabelizeError::Render("Text field is too large".into()));
                 }
                 out.push(layout);
             }
         }
     }
     Ok(FieldLayout {
+        #[cfg(feature = "vector")]
+        used_fallback,
         runs: out,
         logical_text,
     })

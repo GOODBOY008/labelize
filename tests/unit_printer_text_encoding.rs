@@ -185,3 +185,67 @@ fn declared_encodings_reject_invalid_sequences_in_text_fields() {
         assert!(err.contains("invalid") && err.contains(error), "{err}");
     }
 }
+
+fn zpl_text(job: &[u8], unicode: bool) -> Vec<String> {
+    labelize::parse_labels_with_text_options(
+        Language::Zpl,
+        job,
+        8,
+        if unicode {
+            labelize::TextOptions::unicode()
+        } else {
+            Default::default()
+        },
+    )
+    .unwrap()
+    .iter()
+    .flat_map(|label| label.elements.iter().map(|e| text(e).to_owned()))
+    .collect()
+}
+
+#[test]
+fn implicit_utf8_is_field_local_and_explicit_charsets_persist() {
+    let job = concat!(
+        "^XA^FD商品A^FS^FH^FD_E4_B8_AD^FS^FV臺北^FS^FDé^FS^XZ",
+        "^XA^CI0^FD商品A^FS^XZ^XA^FD商品A^FS^XZ",
+        "^XA^CI28^FD商品A^FS^XZ^XA^FD商品A^FS^XZ",
+    )
+    .as_bytes();
+    let normal = zpl_text(job, false);
+    let detected = zpl_text(job, true);
+    assert_eq!(detected[..3], ["商品A", "中", "臺北"]);
+    assert_ne!(normal[0], detected[0]);
+    assert_eq!(detected[3], "é");
+    assert_eq!(detected[4..], normal[4..]);
+    assert_eq!(detected[4], normal[0]);
+    assert_eq!(detected[5], normal[0]);
+    assert_eq!(detected[6..], ["商品A", "商品A"]);
+    let invalid = [b"^XA^FD\xff".as_slice(), "中文^FS^XZ".as_bytes()].concat();
+    assert_eq!(zpl_text(&invalid, true), zpl_text(&invalid, false));
+    let mapped = "^XA^CI0,66,65^FDA中文^FS^XZ".as_bytes();
+    assert_eq!(zpl_text(mapped, true), zpl_text(mapped, false));
+}
+
+#[test]
+fn implicit_utf8_runs_after_stored_field_substitution() {
+    let source = "^XA^DFR:C.ZPL^FO12,12^A0N,32,32^FN1^FS^XZ^XA^XFR:C.ZPL^FS^FN1^FD保温杯^FS^XZ";
+    assert_eq!(zpl_text(source.as_bytes(), true), ["保温杯"]);
+    let explicit = source.replace("^FN1^FD", "^CI0^FN1^FD");
+    assert_eq!(
+        zpl_text(explicit.as_bytes(), true),
+        zpl_text(explicit.as_bytes(), false)
+    );
+}
+
+#[test]
+fn implicit_fields_follow_recalled_format_offsets_and_mixed_declarations() {
+    let source = concat!(
+        "^XA^DFR:A.ZPL^FO10,10^FN1^FS^XZ",
+        "^XA^DFR:B.ZPL^FO20,10^FN2^FS^XZ",
+        "^XA^FO0,0^FD先頭^FS^XFR:A.ZPL^FS^FN1^FDかな^FS",
+        "^XFR:B.ZPL^FS^CI0^FN2^FDé^FS^XZ"
+    );
+    let actual = zpl_text(source.as_bytes(), true);
+    assert_eq!(actual[..2], ["先頭", "かな"]);
+    assert_eq!(actual[2], zpl_text(source.as_bytes(), false)[2]);
+}

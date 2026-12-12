@@ -39,6 +39,9 @@ src/elements/ ── language-neutral IR
   │   BEFORE the element exists (see "Calibration lives parser-side").
   │
   ▼
+src/text/ ── Unicode script runs, font registry and grapheme fallback
+  │
+  ▼
 src/drawers/ ── language-blind layout and rendering
   │   dispatches per element type; keys text off FontFace (asset +
   │   substitute calibration), never off a printer's font names.
@@ -84,7 +87,7 @@ plus the substitute's measured calibration (cap scale, advance ratio,
 line-height factor). The renderer's `draw_text` branches on the face, not on
 font names. `tests/unit_architecture.rs` enforces both directions in CI:
 
-- shared modules (`drawers`, `elements`, `barcodes`, `images`) must not
+- shared modules (`text`, `drawers`, `elements`, `barcodes`, `images`) must not
   reference `parsers::`;
 - `drawers` code (comments stripped) must carry no `zpl`/`epl`/`tspl` tokens.
 
@@ -92,6 +95,38 @@ Barcode encoders (`src/barcodes/`) are deliberately exempt from the token
 scan: symbology-level stream semantics (Code 128 invocation codes, ECC 200
 DataMatrix escapes) are encoder concerns — the language flavor is only which
 parameters a command exposes.
+
+## Multilingual text
+
+Printer command languages and human writing systems are independent.
+The default `Printer` mode keeps the calibrated resident-font path. In
+`Unicode` mode each parser still owns field decoding. ZPL records which
+deferred text slots had no explicit charset so it can test the final bytes
+for valid UTF-8 after template expansion. Barcode and image bytes bypass
+that decision. The text engine works on decoded fields only.
+
+`TextOptions` carries a per-job locale, missing-glyph policy and a shared
+immutable `FontRegistry`. Build the registry once from trusted local font
+bytes. Registration checks outline support and indexes the Unicode character
+map. A request cannot change another request's registry. No host fonts are
+discovered implicitly. [Unicode text](LANGUAGES.md#unicode-text) describes
+the selection order and [custom fonts](USAGE.md#custom-fonts) documents the
+manifest used by the CLI and native service.
+
+`FontResolver` selects a face for an entire grapheme, keeping printer-selected
+and linked faces ahead of the registry. The layout engine normalizes Unicode
+display text to NFC, groups graphemes by face and script within directional
+runs and shares measurement and placement across outputs. Explicit shaping
+and bidirectional settings still apply. The strict check runs on retained
+lines after wrapping. PDF output uses the actual font runs and logical text
+order independently of the selected locale.
+
+To extend glyph coverage, register an outline font with suitable language
+tags and test mixed fields, wrapping, rotation and PDF text extraction.
+Check regional glyph variants using distinct fonts for the same code point.
+For scripts requiring new shaping, bidirectional or line-breaking behavior,
+add that behavior and fixtures in the shared text pipeline. Adding a font
+alone does not establish full typographic support for a writing system.
 
 ## Public API surface
 

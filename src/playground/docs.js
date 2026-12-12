@@ -138,6 +138,7 @@
     allPdfPages.checked = false;
     allPdfPages.disabled = true;
     aaChk.checked = false;
+    restoreTextSettings("printer");
     autoLoaded = null;
     fmtUserTouched = true;
     updateCompareState();

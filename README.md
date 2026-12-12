@@ -60,7 +60,7 @@ Previewing thermal labels today usually means one of three compromises: send you
 - 🖼️ **PNG & PDF output** — black/white by default, optional grayscale. Opt-in [vector PDF and scalable PNG](docs/VECTOR_OUTPUT.md) share one layout and preserve searchable text
 - **Dynamic printer templates** — fill Studio exports for ZPL, EPL2, TSPL/TSC, CPCL and DPL with per-label data. Download a native printer job and render the same bytes to PNG or PDF. [Template guide](docs/PRINT_TEMPLATES.md)
 - 🔄 **Reverse rendering (image → code)** — turn any raster (PNG/JPEG/GIF/BMP) into ZPL `^GFA` or TSPL `BITMAP` printer code; pixel-faithful, round-trip tested
-- 🔤 **Embedded fonts** — zero runtime font dependencies (Roboto Condensed, DejaVu Sans Mono, ZPL GS — all permissively licensed)
+- 🔤 **Embedded fonts** — no runtime font dependencies. [Unicode mode](docs/LANGUAGES.md#unicode-text) adds multilingual fallback, [custom fonts](docs/USAGE.md#custom-fonts) and strict glyph checks across all five languages.
 - ⚡ **~5 ms per render** — no network, no interpreter, no printer
 - 🧪 **Golden-file E2E tests** against reference renders on every push, including eight image-to-code cases
 
@@ -86,6 +86,7 @@ labelize convert label.epl -t pdf             # EPL in, PDF out
 labelize convert label.cpcl                    # CPCL in (Zebra mobile)
 labelize convert label.dpl                     # DPL in (Datamax)
 labelize convert label.zpl --width 100 --height 62 --dpmm 12
+labelize convert label.zpl --text-mode unicode --locale ja --strict-glyphs
 
 # Reverse rendering: image → printer code (one pixel = one dot)
 labelize encode logo.png                       # → logo.zpl (ZPL ^GFA graphic field)
@@ -376,10 +377,15 @@ Convert Options:
   --height <MM>         Label height in mm [default: 152; TSPL: from SIZE, CPCL: from header]
   --dpmm <N>            Dots per mm: 6, 8, 12, or 24 [default: 8]
   --antialias           8-bit grayscale output (default: 1-bit)
+  --text-mode <MODE>    printer (default) or unicode
+  --locale <TAG>        Prefer fonts for a BCP 47 tag in Unicode mode
+  --strict-glyphs       Fail on missing glyphs in Unicode mode
+  --font-config <PATH>  Local font manifest for Unicode mode
 
 Serve Options:
   --host <HOST>         Bind address [default: 0.0.0.0]
   -p, --port <PORT>     Listen port [default: 8080]
+  --font-config <PATH>  Load fonts for Unicode requests at startup
 ```
 
 </details>
@@ -403,6 +409,9 @@ Serve Options:
 | `dpmm`    | 8       | Dots per mm |
 | `output`  | png     | Output format: png/pdf |
 | `antialias` | false | Preserve antialiased greys instead of 1-bit |
+| `text_mode` | printer | Select `unicode` for multilingual font fallback |
+| `locale` | omitted | BCP 47 tag for Unicode font selection, e.g. `ja` |
+| `strict_glyphs` | false | In Unicode mode, `true` returns HTTP 400 for missing glyphs |
 
 Status codes: `200` success (body is PNG/PDF bytes) · `400` parse error (bad label data) · `500` render error. The first label is rendered by default; `mode=vector&output=pdf&pages=all` combines all labels in one PDF.
 

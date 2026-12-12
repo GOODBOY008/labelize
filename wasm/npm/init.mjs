@@ -13,7 +13,6 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import * as engine from "./labelize_wasm_bg.js";
-const { __wbg_set_wasm, lz_render, lz_render_lang, lz_render_output, lz_playground_html, lz_encode, lz_template_fill } = engine;
 
 const bytes = readFileSync(
   fileURLToPath(new URL("./labelize_wasm_bg.wasm", import.meta.url)),
@@ -22,7 +21,10 @@ const bytes = readFileSync(
 const { instance } = await WebAssembly.instantiate(bytes, {
   "./labelize_wasm_bg.js": engine,
 });
-__wbg_set_wasm(instance.exports);
+engine.__wbg_set_wasm(instance.exports);
 instance.exports.__wbindgen_start();
 
-export { lz_render, lz_render_lang, lz_render_output, lz_playground_html, lz_encode, lz_template_fill };
+export {
+  FontRegistry, lz_render, lz_render_lang, lz_render_output, lz_render_output_with_text_options,
+  lz_playground_html, lz_encode, lz_template_fill,
+} from "./labelize_wasm_bg.js";

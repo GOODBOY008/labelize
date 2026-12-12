@@ -44,6 +44,8 @@ pub(super) enum TemplateCommand {
         /// Preserve grayscale antialiasing
         #[arg(long)]
         antialias: bool,
+        #[command(flatten)]
+        text: super::cli_text::TextArgs,
         /// Output backend (vector requires the vector feature)
         #[arg(long, default_value = "raster")]
         mode: OutputMode,
@@ -108,6 +110,7 @@ impl TemplateCommand {
                 height,
                 dpmm,
                 antialias,
+                text,
                 mode,
                 scale,
                 all_pages,
@@ -125,14 +128,19 @@ impl TemplateCommand {
                     scale,
                     all_pages,
                 };
+                let text_options = text.options()?;
                 let ext = record
                     .output
                     .extension()
                     .and_then(|s| s.to_str())
                     .unwrap_or("");
                 let rendered = match ext.to_ascii_lowercase().as_str() {
-                    "png" => labelize::render_png_with_output(&job, render, options)?,
-                    "pdf" => labelize::render_pdf_with_output(&job, render, options)?,
+                    "png" => {
+                        labelize::render_png_with_text_options(&job, render, options, text_options)?
+                    }
+                    "pdf" => {
+                        labelize::render_pdf_with_text_options(&job, render, options, text_options)?
+                    }
                     _ => {
                         return Err(
                             "Template render output must have a .png or .pdf extension".into()
@@ -148,6 +156,11 @@ impl TemplateCommand {
 }
 
 fn write_output(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    stage_output(path, bytes)?.persist(path)?;
+    Ok(())
+}
+
+pub(super) fn stage_output(path: &Path, bytes: &[u8]) -> std::io::Result<tempfile::TempPath> {
     // Write on the destination filesystem so a short write never truncates
     // an existing order. New files honor the umask as other CLI outputs do.
     let directory = path
@@ -172,8 +185,7 @@ fn write_output(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         tmp.as_file()
             .set_permissions(fs::Permissions::from_mode(mode))?;
     }
-    tmp.persist(path)?;
-    Ok(())
+    Ok(tmp.into_temp_path())
 }
 
 #[cfg(all(test, unix))]

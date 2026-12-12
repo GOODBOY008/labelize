@@ -31,6 +31,11 @@ selection, encoding and rotation first. A character needs both the correct
 input encoding and a glyph in the selected font. Image-to-code preserves
 appearance as a bitmap when editable text is unnecessary.
 
+For UTF-8 ZPL, declare `^CI28`. If text is still missing, select
+[Unicode mode](LANGUAGES.md#unicode-text) and enable **Require all glyphs**
+to identify unsupported text. Check the locale or add a
+[custom font](USAGE.md#custom-fonts). The printer still needs a suitable font.
+
 ## Barcode looks different or will not scan
 
 Check payload, symbology, module width and available whitespace. Avoid text

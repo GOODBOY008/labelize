@@ -63,6 +63,7 @@ Java calls the same static methods.
 | `renderEplToPng(src, widthMm, heightMm, …)` | EPL → PNG |
 | `renderEplToPdf(src, widthMm, heightMm, …)` | EPL → PDF |
 | `render(src, widthMm, heightMm, dpmm, antialias, pdf, epl)` | raw entry point — same parameter order as the JS `lz_render` |
+| `renderOutputWithTextOptions(…, textOptions)` | Select [Unicode text](../LANGUAGES.md#unicode-text), a locale and fonts for this render. |
 | `version()` | engine/binding version, for support diagnostics |
 
 The convenience methods default to 4″ × 6″ at 8 dpmm; use `render(…)` for full
@@ -74,6 +75,14 @@ Failures throw `LabelizeException(stage, message)`:
 - `STAGE_RENDER` — engine error (the HTTP-500 analog)
 
 These mirror the `1:` / `2:` stage codes used by the wasm binding.
+
+### Unicode text
+
+Pass `textOptions = TextOptions(textMode = "unicode")` to use the embedded
+fonts. To include a Japanese font from the app's assets, create a
+`FontRegistry` with `registerBytes` and pass
+`textOptions = TextOptions(textMode = "unicode", locale = "ja", strictGlyphs = true, fonts = fonts)`.
+[Kotlin example with custom fonts](../../android/README.md#unicode-text-and-custom-fonts)
 
 ## 5. Threading note
 

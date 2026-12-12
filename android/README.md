@@ -34,6 +34,40 @@ val png = Labelize.renderZplToPng(zpl.toByteArray(), widthMm = 102.0, heightMm =
 
 See the root README's *Use from Android* section for the full API.
 
+### Unicode text and custom fonts
+
+`renderOutputWithTextOptions` accepts the same arguments as `renderOutput`
+plus a final `TextOptions` object. Existing methods retain printer mode.
+Use `TextOptions(textMode = "unicode")` for built-in font fallback in any
+of the five printer languages. To add an app asset, pass its bytes to
+an instance of `FontRegistry`.
+
+```kotlin
+import com.goodboy008.labelize.FontRegistry
+import com.goodboy008.labelize.Labelize
+import com.goodboy008.labelize.TextOptions
+
+val fonts = FontRegistry().registerBytes(
+    "shop", context.assets.open("shop.ttf").use { it.readBytes() }, listOf("ja", "zh-Hant"),
+)
+val png = Labelize.renderOutputWithTextOptions(
+    src = "^XA^CI28^FO20,20^A0N,32,32^FD東京 A123^FS^XZ".toByteArray(),
+    widthMm = 40.0, heightMm = 20.0, dpmm = 8,
+    antialias = false, pdf = false, lang = "zpl", mode = "raster",
+    scale = 1.0, allPages = false,
+    textOptions = TextOptions(textMode = "unicode", locale = "ja", strictGlyphs = true, fonts = fonts),
+)
+```
+
+Registration copies and validates a single TTF or OpenType face of up to
+16 MiB. Use a unique ID and BCP 47 locale tags. Omit the list for a
+general fallback. Fonts of equal priority are tried in registration order.
+The registry is local to your app instance. Each render reads a snapshot.
+
+Omit `locale` for automatic selection. Set `strictGlyphs = true` to raise a
+parse-stage `LabelizeException` for missing glyphs. Locale, strict checks
+and custom fonts require Unicode mode.
+
 ## Build from source
 
 Requirements:

@@ -55,6 +55,15 @@ the `vector` feature also support `--mode vector`, including `--all-pages` for
 a multipage PDF. The CLI replaces the destination only after the entire record
 has been validated, rendered if requested, and written successfully.
 
+For [multilingual previews](LANGUAGES.md#unicode-text), add
+`--text-mode unicode` to `template render` or send the filled bytes to
+`POST /convert?text_mode=unicode`. The CLI also accepts `--locale ja`,
+`--strict-glyphs` and [`--font-config`](USAGE.md#custom-fonts). Preview
+settings leave template validation and the printer job unchanged.
+For Chinese or Japanese values in ZPL, export a named font
+(`^A@`) with `^CI28`. Resident-font template fields reject characters above
+U+00FF during fill, before the preview runs.
+
 ## HTTP
 
 Start a build with the `serve` feature using `labelize serve`, or use the URL

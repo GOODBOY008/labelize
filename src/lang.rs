@@ -60,8 +60,17 @@ impl Language {
     /// `dpmm` feeds `^MU` unit conversion in ZPL; EPL is dot-native and
     /// ignores it.
     pub fn parse(self, bytes: &[u8], dpmm: i32) -> Result<Vec<LabelInfo>, LabelizeError> {
+        self.parse_with_text_options(bytes, dpmm, Default::default())
+    }
+
+    fn parse_with_text_options(
+        self,
+        bytes: &[u8],
+        dpmm: i32,
+        text: crate::TextOptions,
+    ) -> Result<Vec<LabelInfo>, LabelizeError> {
         match self {
-            Language::Zpl => ZplParser::with_dpmm(dpmm)
+            Language::Zpl => ZplParser::with_dpmm_and_text_options(dpmm, text)
                 .parse(bytes)
                 .map_err(LabelizeError::Parse),
             Language::Epl => EplParser::new().parse(bytes).map_err(LabelizeError::Parse),
@@ -172,6 +181,17 @@ pub fn parse_labels(
     dpmm: i32,
 ) -> Result<Vec<LabelInfo>, LabelizeError> {
     language.parse(bytes, dpmm)
+}
+
+/// Parse text with the same settings passed to [`crate::render_label_with_text_options`].
+/// Decoding happens here, while glyph selection happens during rendering.
+pub fn parse_labels_with_text_options(
+    language: Language,
+    bytes: &[u8],
+    dpmm: i32,
+    text: crate::TextOptions,
+) -> Result<Vec<LabelInfo>, LabelizeError> {
+    language.parse_with_text_options(bytes, dpmm, text)
 }
 
 /// Guess the language of `bytes` from its shape.

@@ -22,6 +22,7 @@
     "api.copyFailed": "Copy unavailable. Select the example and copy it manually.", "api.sourceCopied": "Playground source and matching settings copied.",
     "api.param.width": "Width (mm)", "api.param.height": "Height (mm)", "api.param.dpmm": "Resolution (dpmm)",
     "api.param.output": "Output", "api.param.mode": "Rendering mode", "api.param.antialias": "Antialias",
+    "api.param.text_mode": "Text mode", "api.param.locale": "Locale (BCP 47)", "api.param.strict_glyphs": "Require all glyphs",
     "api.param.scale": "PNG scale", "api.param.pages": "PDF pages", "api.param.language": "Language", "api.param.threshold": "Threshold"
   });
   Object.assign(I18N.zh, {
@@ -48,6 +49,7 @@
     "api.copyFailed": "无法自动复制，请选中示例手动复制。", "api.sourceCopied": "已复制 Playground 源码与对应设置。",
     "api.param.width": "宽度（mm）", "api.param.height": "高度（mm）", "api.param.dpmm": "分辨率（dpmm）",
     "api.param.output": "输出格式", "api.param.mode": "渲染模式", "api.param.antialias": "抗锯齿",
+    "api.param.text_mode": "文本模式", "api.param.locale": "文本语言（BCP 47）", "api.param.strict_glyphs": "缺字时报错",
     "api.param.scale": "PNG 倍率", "api.param.pages": "PDF 页数", "api.param.language": "语言", "api.param.threshold": "阈值"
   });
 
@@ -87,13 +89,22 @@
       return values;
     }
     function snapshot() {
-      return apiBuildRequest(spec, { path: endpoint.value, parameters: parameterValues(), contentType: contentType.value,
+      var values = parameterValues();
+      if (values.text_mode === "printer") {
+        delete values.locale;
+        delete values.strict_glyphs;
+      }
+      return apiBuildRequest(spec, { path: endpoint.value, parameters: values, contentType: contentType.value,
         bodyMode: bodyMode.value, text: body.value, file: file.files[0] }, location.origin);
     }
     function update() {
       var mode = controls.mode && controls.mode.value, output = controls.output && controls.output.value;
       if (controls.scale) controls.scale.disabled = mode !== "vector" || output !== "png";
       if (controls.pages) controls.pages.disabled = mode !== "vector" || output !== "pdf";
+      if (controls.text_mode) {
+        var printer = controls.text_mode.value === "printer";
+        controls.locale.parentElement.hidden = controls.strict_glyphs.parentElement.hidden = printer;
+      }
       var hasBody = !!apiOperation(spec, endpoint.value).definition.requestBody;
       document.getElementById("api-body-section").hidden = !hasBody;
       bodyMode.querySelector('option[value="text"]').disabled = endpoint.value === "/encode";
@@ -156,6 +167,12 @@
             option.disabled = parameter.name === "mode" && value === "vector" && !vectorEnabled;
             control.appendChild(option);
           });
+        } else if (parameter.name === "locale") {
+          control = document.createElement("input");
+          control.type = "text";
+          control.placeholder = t("text.auto");
+          control.spellcheck = false;
+          control.setAttribute("list", "api-text-locales");
         } else {
           control = document.createElement("input");
           control.type = "number";
@@ -317,6 +334,7 @@
     });
     document.getElementById("api-use-source").addEventListener("click", function () {
       if (endpoint.value === "/encode" || endpoint.value === "/template/fill") return;
+      if (endpoint.value === "/convert" && missingLocale()) { setMessage(t("err.locale"), true); return; }
       requestEdited = true;
       body.value = input.value;
       bodyMode.value = "text";

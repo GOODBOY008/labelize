@@ -28,22 +28,60 @@ use crate::elements::stored_format::{RecalledField, RecalledFormat};
 use crate::elements::text_field::TextField;
 use crate::elements::text_flow::{TextDirection, TextFlow};
 
+use super::charsets::TextDecoding;
 pub use super::qr_payload::parse_qr_fd_payload;
 use super::{charsets, variable_fields};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+// Slots in the format's element order whose bytes will only be available
+// after field substitution. Keep this parser state out of public FieldInfo.
+pub(super) type ImplicitFields = HashSet<usize>;
+
+/// Apply the data field's declared charset only to a placeholder whose
+/// original format did not specify one. A barcode keeps the original bytes.
+pub(super) fn bind_encoding(
+    rf: &mut RecalledFormat,
+    element: &LabelElement,
+    offset: usize,
+    implicit: &mut ImplicitFields,
+    printer: &super::virtual_printer::VirtualPrinter,
+    decoding: TextDecoding,
+) {
+    let LabelElement::RecalledFieldData(data) = element else {
+        return;
+    };
+    let Some(indices) = rf.field_refs.get(&data.number) else {
+        // A data field without a matching placeholder appends a text element.
+        if decoding == TextDecoding::PreferUtf8 {
+            implicit.insert(offset + rf.elements.len());
+        }
+        return;
+    };
+    if decoding == TextDecoding::Printer {
+        for &index in indices {
+            if let LabelElement::RecalledField(target) = &mut rf.elements[index]
+                && implicit.remove(&(offset + index))
+            {
+                target.stored.field.current_charset = printer.current_charset;
+                target.stored.field.character_map = printer.character_map.clone();
+            }
+        }
+    }
+}
 
 pub fn resolve_elements(rf: &RecalledFormat) -> Result<Vec<LabelElement>, String> {
-    resolve_copy(&rf.elements, 0, &Default::default())
+    resolve_copy(&rf.elements, 0, &Default::default(), &Default::default())
 }
 
 pub(super) fn resolve_copy(
     elements: &[LabelElement],
     index: usize,
     clock: &super::field_clock::FieldClock,
+    implicit: &ImplicitFields,
 ) -> Result<Vec<LabelElement>, String> {
     let references = std::cell::OnceCell::new();
     let mut result = Vec::with_capacity(elements.len());
-    for el in elements {
+    for (slot, el) in elements.iter().enumerate() {
         if let LabelElement::RecalledField(f) = el {
             let mut field = f.clone();
             if let Some(delimiter) = field.stored.field.reference_delimiter {
@@ -72,7 +110,12 @@ pub(super) fn resolve_copy(
                     variable_fields::serialize(data, sequence, index)
                 });
             }
-            if let Some(drawable) = resolve_field(&field)? {
+            let decoding = if implicit.contains(&slot) {
+                TextDecoding::PreferUtf8
+            } else {
+                TextDecoding::Printer
+            };
+            if let Some(drawable) = resolve_field(&field, decoding)? {
                 result.push(drawable);
             }
         } else {
@@ -129,7 +172,10 @@ impl RecalledFormat {
     }
 }
 
-pub(super) fn resolve_field(f: &RecalledField) -> Result<Option<LabelElement>, String> {
+pub(super) fn resolve_field(
+    f: &RecalledField,
+    decoding: TextDecoding,
+) -> Result<Option<LabelElement>, String> {
     let field = &f.stored.field;
     let original;
     let text = if let (Some(_), Some(bytes)) = (&field.character_map, &f.data_bytes) {
@@ -273,8 +319,8 @@ pub(super) fn resolve_field(f: &RecalledField) -> Result<Option<LabelElement>, S
         Some(LabelElement::GraphicSymbolConfig(gs)) => {
             to_graphic_symbol_text_field(text, field, gs)
         }
-        Some(LabelElement::FieldBlockConfig(fb)) => to_text_field(text, field, Some(fb)),
-        _ => to_text_field(text, field, None),
+        Some(LabelElement::FieldBlockConfig(fb)) => to_text_field(text, f, Some(fb), decoding),
+        _ => to_text_field(text, f, None, decoding),
     }
 }
 
@@ -356,9 +402,21 @@ fn to_gs_text(text: &str) -> String {
 
 fn to_text_field(
     text: &str,
-    field: &FieldInfo,
+    source: &RecalledField,
     fb: Option<&FieldBlock>,
+    decoding: TextDecoding,
 ) -> Result<Option<LabelElement>, String> {
+    let field = &source.stored.field;
+    // Validate the entire field after hex escapes and substitutions, before
+    // any lossy conversion can turn malformed input into plausible UTF-8.
+    let (text, charset) = if decoding == TextDecoding::PreferUtf8 {
+        match std::str::from_utf8(source.data_bytes.as_deref().unwrap_or(text.as_bytes())) {
+            Ok(s) => (s, 28),
+            Err(_) => (text, field.current_charset),
+        }
+    } else {
+        (text, field.current_charset)
+    };
     let text = text.replace("\\&", "\n");
     let text = if let Some(map) = &field.character_map {
         text.chars()
@@ -367,7 +425,7 @@ fn to_text_field(
     } else {
         text
     };
-    let unicode_text = charsets::to_unicode_text(&text, field.current_charset)
+    let unicode_text = charsets::to_unicode_text(&text, charset)
         .map_err(|e| format!("failed to convert to unicode text: {}", e))?;
     let font = super::zebra_fonts::with_adjusted_sizes(&field.font);
     let mut block = fb.cloned();

@@ -169,7 +169,7 @@
     .studio-layout { display: flex; flex-direction: column; gap: 16px; }
     .settings-body { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 14px; overflow: visible; }
     .inspector-heading, .settings-divider { display: none; }
-    #custom-size { grid-column: span 2; }
+    #custom-size, .locale-setting { grid-column: span 2; }
     .settings-toggles { flex-direction: row; flex-wrap: wrap; grid-column: span 2; gap: 12px 16px; padding-top: 8px; }
     .workspace-panels { min-height: 640px; }
     details.about { flex-shrink: 0; }

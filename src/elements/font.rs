@@ -17,7 +17,7 @@ pub struct TextProperties {
     pub open_type: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct FontResources {
     pub primary: Option<std::sync::Arc<[u8]>>,
     pub fallbacks: Vec<std::sync::Arc<[u8]>>,

@@ -1,5 +1,7 @@
 //! Explicit output selection. Existing `render_png`/`render_pdf` keep their defaults.
-use crate::{DrawerOptions, LabelInfo, LabelizeError, RenderOptions, Rendered, Renderer};
+use crate::{
+    DrawerOptions, LabelInfo, LabelizeError, RenderOptions, Rendered, Renderer, TextOptions,
+};
 use std::io::Cursor;
 
 /// Rendering backend. `Vector` uses shared geometry for both PDF and PNG.
@@ -68,7 +70,26 @@ pub fn render_png_with_output(
     options: RenderOptions,
     output: OutputOptions,
 ) -> Result<Rendered, LabelizeError> {
-    render(bytes, options, output, false)
+    render_png_with_text_options(bytes, options, output, TextOptions::default())
+}
+
+/// Render PNG with per-job text handling.
+///
+/// ```
+/// use labelize::{render_png_with_text_options, TextOptions};
+/// let job = "^XA^CI28^FO20,20^A0N,32,32^FD商品：保温杯 A12^FS^XZ";
+/// let png = render_png_with_text_options(job.as_bytes(), Default::default(),
+///     Default::default(), TextOptions::unicode())?;
+/// assert_eq!(png.labels, 1);
+/// # Ok::<(), labelize::LabelizeError>(())
+/// ```
+pub fn render_png_with_text_options(
+    bytes: &[u8],
+    options: RenderOptions,
+    output: OutputOptions,
+    text: TextOptions,
+) -> Result<Rendered, LabelizeError> {
+    render(bytes, options, output, false, text)
 }
 
 /// Render to PDF. The default options encode the first label as a raster page.
@@ -102,7 +123,17 @@ pub fn render_pdf_with_output(
     options: RenderOptions,
     output: OutputOptions,
 ) -> Result<Rendered, LabelizeError> {
-    render(bytes, options, output, true)
+    render_pdf_with_text_options(bytes, options, output, TextOptions::default())
+}
+
+/// Like [`render_pdf_with_output`], applying text options to every selected page.
+pub fn render_pdf_with_text_options(
+    bytes: &[u8],
+    options: RenderOptions,
+    output: OutputOptions,
+    text: TextOptions,
+) -> Result<Rendered, LabelizeError> {
+    render(bytes, options, output, true, text)
 }
 
 fn render(
@@ -110,6 +141,7 @@ fn render(
     options: RenderOptions,
     output: OutputOptions,
     pdf: bool,
+    text: TextOptions,
 ) -> Result<Rendered, LabelizeError> {
     output.validate(pdf)?;
     if options.dpmm <= 0
@@ -125,7 +157,8 @@ fn render(
     let language = options
         .language
         .unwrap_or_else(|| crate::detect_language(bytes));
-    let labels = crate::parse_labels(language, bytes, options.dpmm)?;
+    let labels =
+        crate::parse_labels_with_text_options(language, bytes, options.dpmm, text.clone())?;
     let first = labels
         .first()
         .ok_or_else(|| LabelizeError::Parse("No labels found".into()))?;
@@ -147,10 +180,15 @@ fn render(
         {
             let scenes = labels
                 .iter()
-                .map(|label| {
+                .enumerate()
+                .map(|(index, label)| {
                     let drawer = drawer(label);
                     validate_canvas(&drawer, 1.0)?;
-                    crate::LabelScene::new(label, drawer)
+                    crate::LabelScene::with_text_options(
+                        label,
+                        drawer,
+                        text.clone().with_label_number(index + 1),
+                    )
                 })
                 .collect::<Result<Vec<_>, LabelizeError>>()?;
             crate::encode_scenes_pdf(&scenes)?
@@ -160,7 +198,7 @@ fn render(
             unreachable!("validated feature availability")
         }
     } else {
-        render_label_with_output(first, drawer(first), output, pdf)?
+        render_label_with_text_options(first, drawer(first), output, pdf, text)?
     };
     Ok(Rendered {
         language,
@@ -176,12 +214,23 @@ pub fn render_label_with_output(
     output: OutputOptions,
     pdf: bool,
 ) -> Result<Vec<u8>, LabelizeError> {
+    render_label_with_text_options(label, drawer, output, pdf, TextOptions::default())
+}
+
+/// Encode one label parsed with [`crate::parse_labels_with_text_options`].
+pub fn render_label_with_text_options(
+    label: &LabelInfo,
+    drawer: DrawerOptions,
+    output: OutputOptions,
+    pdf: bool,
+    text: TextOptions,
+) -> Result<Vec<u8>, LabelizeError> {
     output.validate(pdf)?;
     validate_canvas(&drawer, output.scale)?;
     if output.mode == OutputMode::Vector {
         #[cfg(feature = "vector")]
         {
-            let scene = crate::LabelScene::new(label, drawer.clone())?;
+            let scene = crate::LabelScene::with_text_options(label, drawer.clone(), text)?;
             return if pdf {
                 scene.to_pdf()
             } else {
@@ -193,9 +242,7 @@ pub fn render_label_with_output(
         }
     }
     let mut png = Cursor::new(Vec::new());
-    Renderer::new()
-        .draw_label_as_png(label, &mut png, drawer.clone())
-        .map_err(LabelizeError::Render)?;
+    Renderer::new().draw_label_as_png_with_text_options(label, &mut png, drawer.clone(), text)?;
     if !pdf {
         return Ok(png.into_inner());
     }

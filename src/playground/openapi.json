@@ -19,6 +19,9 @@
           { "name": "output", "in": "query", "description": "Output file format.", "schema": { "type": "string", "enum": ["png", "pdf"], "default": "png" } },
           { "name": "mode", "in": "query", "description": "Raster is the default. Vector PDF preserves searchable text where possible; bitmap content remains raster.", "schema": { "type": "string", "enum": ["raster", "vector"], "default": "raster" } },
           { "name": "antialias", "in": "query", "description": "Preserve grayscale edges in PNG output.", "schema": { "type": "boolean", "default": false } },
+          { "name": "text_mode", "in": "query", "description": "Printer mode preserves the printer's font behavior. Unicode mode enables multilingual text with font fallback.", "schema": { "type": "string", "enum": ["printer", "unicode"], "default": "printer" } },
+          { "name": "locale", "in": "query", "description": "Optional BCP 47 language tag in Unicode mode, such as zh-Hans, zh-Hant or ja. Omit for automatic selection. An invalid tag or a locale in printer mode returns HTTP 400.", "schema": { "type": "string", "minLength": 1 } },
+          { "name": "strict_glyphs", "in": "query", "description": "In Unicode mode, fail if a required glyph is missing. Setting this to true in printer mode returns HTTP 400.", "schema": { "type": "boolean", "default": false } },
           { "name": "scale", "in": "query", "description": "PNG output pixels per source dot. Values other than 1 require vector PNG. This does not change source dpmm.", "schema": { "type": "number", "minimum": 0, "exclusiveMinimum": true, "default": 1 } },
           { "name": "pages", "in": "query", "description": "all requires vector PDF and returns every label as a separate page.", "schema": { "type": "string", "enum": ["first", "all"], "default": "first" } }
         ],

@@ -224,13 +224,13 @@ test('worker respects threshold extremes and uppercase language', async () => {
   }
 });
 
-test('Node init subpath exposes image encoding and printer template filling', () => {
+test('Node init subpath exposes image encoding, template filling and per-instance fonts', () => {
   // init.mjs owns a separate engine instance; use a fresh process so its
   // wasm-bindgen memory caches cannot alias the worker's instance.
   execFileSync(process.execPath, ['--input-type=module', '-e', `
     import assert from 'node:assert/strict';
     import { readFileSync } from 'node:fs';
-    import { lz_encode, lz_template_fill } from ${JSON.stringify(new URL('../wasm/npm/init.mjs', import.meta.url).href)};
+    import { FontRegistry, lz_encode, lz_template_fill, lz_render_output, lz_render_output_with_text_options } from ${JSON.stringify(new URL('../wasm/npm/init.mjs', import.meta.url).href)};
     const png = readFileSync(new URL(${JSON.stringify(new URL('../testdata/labels/amazon.png', import.meta.url).href)}));
     assert.throws(() => lz_encode(png, 8, 128, 'epl'), /1:.*expected zpl or tspl/);
     assert.throws(() => lz_encode(png, 0, 128, 'zpl'), /1:.*dpmm must be positive/);
@@ -243,7 +243,101 @@ test('Node init subpath exposes image encoding and printer template filling', ()
     };
     const job = lz_template_fill(new TextEncoder().encode(JSON.stringify(request)));
     assert.deepEqual(Buffer.from(job), read('printers/second.dpl'));
+    const args = [Buffer.from('^XA^CI28^FO10,10^A0N,32,32^FDΩЖ^FS^XZ'), 20, 10, 8, false, false, 'zpl', 'raster', 1, false];
+    const render = options => lz_render_output_with_text_options(...args, options);
+    const original = lz_render_output(...args);
+    assert.deepEqual(render({}), original);
+    const unicode = {textMode:'unicode', locale:'ja', strictGlyphs:true};
+    const embedded = render(unicode);
+    const fonts = new FontRegistry();
+    const other = new FontRegistry();
+    const mono = readFileSync(new URL(${JSON.stringify(new URL('../src/assets/fonts/DejaVuSansMono.ttf', import.meta.url).href)}));
+    const bold = readFileSync(new URL(${JSON.stringify(new URL('../src/assets/fonts/DejaVuSansMonoBold.ttf', import.meta.url).href)}));
+    assert.throws(() => fonts.registerBytes('invalid', new Uint8Array([1]), []), /1:/);
+    assert.throws(() => fonts.registerBytes('invalid', mono, ['ja_JP']), /1:/);
+    const tags = ['ja', 'ko'];
+    const japanese = {...unicode, fonts};
+    const greek = {...unicode, fonts, locale:'el'};
+    fonts.registerBytes('regular', mono, tags);
+    const regular = render(japanese);
+    assert.deepEqual(render(greek), embedded);
+    assert.deepEqual(render({...unicode, fonts:other}), embedded);
+    tags[0] = 'el';
+    mono.fill(0);
+    fonts.registerBytes('bold', bold, ['ja', 'el']);
+    other.registerBytes('regular', bold, ['ja']);
+    assert.throws(() => fonts.registerBytes('regular', bold, []), /1:/);
+    const alternate = render({...unicode, fonts:other});
+    assert.deepEqual(render(japanese), regular);
+    assert.notDeepEqual(regular, embedded);
+    assert.notDeepEqual(regular, alternate);
+    assert.deepEqual(render({...unicode, fonts, locale:'ja-JP'}), regular);
+    assert.deepEqual(render(greek), alternate);
+    assert.deepEqual(render({...unicode, fonts, locale:'en'}), embedded);
+    assert.deepEqual(render(unicode), embedded);
+    assert.deepEqual(render({textMode:'printer'}), original);
+    for (const invalid of [true, {fonts}, {...unicode, fonts:{}}, {...unicode, strictGlyphs:'true'}, {locale:'ja'}]) {
+      assert.throws(() => render(invalid), /1:/);
+    }
+    fonts.free();
+    assert.throws(() => render(japanese), /1:/);
+    assert.deepEqual(render({...unicode, fonts:other}), alternate);
+    other.free();
   `]);
+});
+
+test('Worker supports Unicode and keeps subsequent printer defaults unchanged', async () => {
+  const source = '^XA^CI28^FO10,10^A0N,32,32^FD中文^FS^XZ';
+  const convert = (query, body = source) => worker.fetch(new Request(`https://example.com/convert?width=20&height=10&${query}`, {
+    method: 'POST', headers: { 'content-type': 'application/zpl' }, body,
+  }), {});
+  for (const mode of ['raster', 'vector']) {
+    const render = async parameter => {
+      const response = await convert(`mode=${mode}&${parameter}`);
+      assert.equal(response.status, 200);
+      return new Uint8Array(await response.arrayBuffer());
+    };
+    const enabled = await render('text_mode=unicode&locale=ja&strict_glyphs=true');
+    const original = await render('');
+    assert.deepEqual(await render('text_mode=printer'), original);
+    assert.deepEqual(await render('text_mode=unicode&font_path=/ignored.ttf&font_config=untrusted.json'), enabled);
+    // Read the actual rendered ink via the same public raster encoder as /encode.
+    const bitmap = png => new TextDecoder().decode(glue.lz_encode(png, 8, 128, 'zpl'))
+      .split('^GFA,')[1].split('^FS')[0].split(',')[3];
+    assert.match(bitmap(enabled), /[1-9A-F]/, mode);
+    assert.doesNotMatch(bitmap(original), /[1-9A-F]/, mode);
+  }
+  for (const query of ['text_mode=', 'text_mode=auto', 'text_mode=printer&text_mode=unicode',
+    'text_mode=unicode&locale=', 'text_mode=unicode&locale=ja_JP', 'text_mode=unicode&locale=ja&locale=ko',
+    'locale=ja', 'strict_glyphs=true', 'strict_glyphs=1', 'strict_glyphs=', 'strict_glyphs=TRUE',
+    'text_mode=unicode&strict_glyphs=false&strict_glyphs=true']) {
+    assert.equal((await convert(query)).status, 400, query);
+  }
+  // The Worker shares this WASM instance with a direct SDK caller. Passing
+  // an SDK registry must never change the Worker's built-in faces.
+  const greek = source.replace('中文', 'ΩЖ');
+  const query = 'text_mode=unicode&locale=ja&strict_glyphs=true';
+  const preview = async () => new Uint8Array(await (await convert(query, greek)).arrayBuffer());
+  const before = await preview();
+  const fonts = new glue.FontRegistry();
+  try {
+    fonts.registerBytes('mono', readFileSync(new URL('../src/assets/fonts/DejaVuSansMono.ttf', import.meta.url)), ['ja']);
+    const custom = glue.lz_render_output_with_text_options(
+      Buffer.from(greek), 20, 10, 8, false, false, 'zpl', 'raster', 1, false,
+      { textMode: 'unicode', locale: 'ja', strictGlyphs: true, fonts },
+    );
+    assert.notDeepEqual(custom, before);
+    assert.deepEqual(await preview(), before);
+  } finally {
+    fonts.free();
+  }
+  for (const output of ['output=png', 'output=pdf&mode=vector']) {
+    const missing = source.replace('中文', '𠀀');
+    const response = await convert(output + '&text_mode=unicode&strict_glyphs=true', missing);
+    assert.equal(response.status, 400);
+    assert.match(await response.text(), /20000/i);
+    assert.equal((await convert(output + '&text_mode=unicode', missing)).status, 200);
+  }
 });
 
 test('vector output uses shared geometry without changing source resolution', async () => {

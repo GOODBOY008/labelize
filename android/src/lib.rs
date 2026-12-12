@@ -11,7 +11,7 @@
 use std::io::Cursor;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use jni::objects::{JByteArray, JClass, JString, JThrowable, JValue};
+use jni::objects::{JByteArray, JClass, JObjectArray, JString, JThrowable, JValue};
 use jni::sys::{jboolean, jbyteArray, jdouble, jint, jstring};
 use jni::JNIEnv;
 
@@ -248,6 +248,112 @@ pub extern "system" fn Java_com_goodboy008_labelize_Labelize_renderLang<'local>(
 /// Shared-layout output with explicit backend, PNG scale and page selection.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_goodboy008_labelize_Labelize_renderOutput<'local>(
+    env: JNIEnv<'local>,
+    this: JClass<'local>,
+    src: JByteArray<'local>,
+    width_mm: jdouble,
+    height_mm: jdouble,
+    dpmm: jint,
+    antialias: jboolean,
+    pdf: jboolean,
+    lang: JString<'local>,
+    mode: JString<'local>,
+    scale: jdouble,
+    all_pages: jboolean,
+) -> jbyteArray {
+    Java_com_goodboy008_labelize_Labelize_renderTextNative(
+        env,
+        this,
+        src,
+        width_mm,
+        height_mm,
+        dpmm,
+        antialias,
+        pdf,
+        lang,
+        mode,
+        scale,
+        all_pages,
+        JString::default(),
+        JString::default(),
+        0,
+        JObjectArray::default(),
+        JObjectArray::default(),
+        JObjectArray::default(),
+    )
+}
+
+fn jni_error(error: jni::errors::Error) -> (jint, String) {
+    (STAGE_RENDER, format!("jni: {error}"))
+}
+
+fn text_error(error: labelize::LabelizeError) -> (jint, String) {
+    (STAGE_PARSE, error.to_string())
+}
+
+// Arrays keep JNI independent of Kotlin field names and object lifetimes.
+// The same checked builder is used at registration time and for each render.
+fn registry(
+    env: &mut JNIEnv,
+    ids: &JObjectArray,
+    bytes: &JObjectArray,
+    locales: &JObjectArray,
+) -> Result<labelize::FontRegistry, (jint, String)> {
+    let count = env.get_array_length(ids).map_err(jni_error)?;
+    if env.get_array_length(bytes).map_err(jni_error)? != count
+        || env.get_array_length(locales).map_err(jni_error)? != count
+    {
+        return Err((STAGE_PARSE, "font array length mismatch".into()));
+    }
+    let mut builder = labelize::FontRegistry::builder().with_embedded_fonts();
+    for index in 0..count {
+        let (id, data, tags) = env
+            .with_local_frame(4, |env| -> jni::errors::Result<_> {
+                let key = JString::from(env.get_object_array_element(ids, index)?);
+                let id: String = env.get_string(&key)?.into();
+                let font = JByteArray::from(env.get_object_array_element(bytes, index)?);
+                let data = env.convert_byte_array(font)?;
+                let names = JObjectArray::from(env.get_object_array_element(locales, index)?);
+                let mut tags = Vec::new();
+                for i in 0..env.get_array_length(&names)? {
+                    let element = env.get_object_array_element(&names, i)?;
+                    let tag = env.auto_local(JString::from(element));
+                    tags.push(String::from(env.get_string(&tag)?));
+                }
+                Ok((id, data, tags))
+            })
+            .map_err(jni_error)?;
+        let tags: Vec<_> = tags.iter().map(String::as_str).collect();
+        builder = builder
+            .register_bytes(&id, data, &tags)
+            .map_err(text_error)?;
+    }
+    builder.build().map_err(text_error)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_goodboy008_labelize_Labelize_validateFontsNative<'local>(
+    mut env: JNIEnv<'local>,
+    _this: JClass<'local>,
+    ids: JObjectArray<'local>,
+    bytes: JObjectArray<'local>,
+    locales: JObjectArray<'local>,
+) {
+    match catch_unwind(AssertUnwindSafe(|| {
+        registry(&mut env, &ids, &bytes, &locales)
+    })) {
+        Ok(Ok(_)) => {}
+        Ok(Err((stage, message))) => throw_labelize(&mut env, stage, &message),
+        Err(_) => throw_labelize(
+            &mut env,
+            STAGE_RENDER,
+            "internal panic while registering fonts",
+        ),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_goodboy008_labelize_Labelize_renderTextNative<'local>(
     mut env: JNIEnv<'local>,
     _this: JClass<'local>,
     src: JByteArray<'local>,
@@ -260,6 +366,12 @@ pub extern "system" fn Java_com_goodboy008_labelize_Labelize_renderOutput<'local
     mode: JString<'local>,
     scale: jdouble,
     all_pages: jboolean,
+    text_mode: JString<'local>,
+    locale: JString<'local>,
+    strict_glyphs: jboolean,
+    font_ids: JObjectArray<'local>,
+    font_data: JObjectArray<'local>,
+    font_locales: JObjectArray<'local>,
 ) -> jbyteArray {
     // A panic must never unwind across the JNI boundary; surface it as a
     // render-stage exception instead of aborting the app.
@@ -276,6 +388,26 @@ pub extern "system" fn Java_com_goodboy008_labelize_Labelize_renderOutput<'local
             Ok(b) => b,
             Err(e) => return Err((STAGE_RENDER, format!("jni: {e}"))),
         };
+        let text_mode = if text_mode.is_null() {
+            "printer".to_owned()
+        } else {
+            String::from(env.get_string(&text_mode).map_err(jni_error)?)
+        };
+        let locale = if locale.is_null() {
+            None
+        } else {
+            Some(String::from(env.get_string(&locale).map_err(jni_error)?))
+        };
+        let mut text =
+            labelize::TextOptions::from_params(&text_mode, locale.as_deref(), strict_glyphs != 0)
+                .map_err(text_error)?;
+        if !font_ids.is_null() {
+            if !text.is_unicode() {
+                return Err((STAGE_PARSE, "fonts require Unicode mode".into()));
+            }
+            text =
+                text.with_font_registry(registry(&mut env, &font_ids, &font_data, &font_locales)?);
+        }
         render_output_payload(
             &bytes,
             width_mm,
@@ -287,6 +419,7 @@ pub extern "system" fn Java_com_goodboy008_labelize_Labelize_renderOutput<'local
             &mode_str,
             scale,
             all_pages != 0,
+            text,
         )
     }));
 
@@ -334,6 +467,7 @@ fn render_output_payload(
     mode: &str,
     scale: f64,
     all_pages: bool,
+    text_options: labelize::TextOptions,
 ) -> Result<Vec<u8>, (jint, String)> {
     let language = if lang.is_empty() {
         None
@@ -356,9 +490,9 @@ fn render_output_payload(
         all_pages,
     };
     let rendered = if pdf {
-        labelize::render_pdf_with_output(bytes, options, output)
+        labelize::render_pdf_with_text_options(bytes, options, output, text_options)
     } else {
-        labelize::render_png_with_output(bytes, options, output)
+        labelize::render_png_with_text_options(bytes, options, output, text_options)
     };
     rendered.map(|out| out.bytes).map_err(|e| match e {
         labelize::LabelizeError::Parse(msg) => (STAGE_PARSE, msg),
@@ -423,6 +557,29 @@ mod tests {
         )
         .expect("render ok");
         assert!(png(&out), "expected PNG magic");
+    }
+
+    #[test]
+    fn unicode_mode_is_opt_in() {
+        let src = "^XA^CI28^FO10,10^A0N,32,32^FD中文^FS^XZ".as_bytes();
+        for mode in ["unicode", "printer"] {
+            let png = render_output_payload(
+                src,
+                20.0,
+                10.0,
+                8,
+                false,
+                false,
+                "zpl",
+                "raster",
+                1.0,
+                false,
+                labelize::TextOptions::from_params(mode, None, false).unwrap(),
+            )
+            .unwrap();
+            let image = image::load_from_memory(&png).unwrap().to_luma8();
+            assert_eq!(image.iter().any(|&p| p < 128), mode == "unicode");
+        }
     }
 
     #[test]

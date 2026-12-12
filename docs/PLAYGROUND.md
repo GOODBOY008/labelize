@@ -30,6 +30,13 @@ Navigation between docs and the editor preserves your work within the page;
 reloading the page does not save an unsaved draft. A **Share** link restores
 source and render settings.
 
+**Text mode** defaults to **Printer**. Select **Unicode** for multilingual
+previews and downloads. Leave **Text locale** set to **Auto**, choose a
+Chinese or Japanese preset, or select **Custom…** and enter a BCP 47 tag
+such as `ja-JP`. Enable **Require all glyphs** to report missing characters.
+The browser remembers these settings and **Share** includes them in the link.
+[Try Chinese and Japanese labels](LANGUAGES.md#chinese-and-japanese-examples).
+
 ## Size and resolution
 
 Width and height describe the physical canvas. Enter millimetres or inches;

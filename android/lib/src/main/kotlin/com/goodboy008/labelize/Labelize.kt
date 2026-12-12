@@ -62,6 +62,37 @@ object Labelize {
         scale: Double, allPages: Boolean,
     ): ByteArray
 
+    /** Render with per-call text settings and a snapshot of any registered fonts. */
+    fun renderOutputWithTextOptions(
+        src: ByteArray, widthMm: Double, heightMm: Double, dpmm: Int,
+        antialias: Boolean, pdf: Boolean, lang: String, mode: String,
+        scale: Double, allPages: Boolean, textOptions: TextOptions,
+    ): ByteArray {
+        val fonts = textOptions.fonts?.snapshot()
+        return renderTextNative(
+            src, widthMm, heightMm, dpmm, antialias, pdf, lang, mode, scale, allPages,
+            textOptions.textMode, textOptions.locale, textOptions.strictGlyphs,
+            fonts?.map { it.id }?.toTypedArray(), fonts?.map { it.data }?.toTypedArray(),
+            fonts?.map { it.locales }?.toTypedArray(),
+        )
+    }
+
+    internal fun validateFonts(fonts: List<FontRegistry.Font>) = validateFontsNative(
+        fonts.map { it.id }.toTypedArray(), fonts.map { it.data }.toTypedArray(),
+        fonts.map { it.locales }.toTypedArray(),
+    )
+
+    private external fun validateFontsNative(
+        ids: Array<String>, data: Array<ByteArray>, locales: Array<Array<String>>,
+    )
+
+    private external fun renderTextNative(
+        src: ByteArray, widthMm: Double, heightMm: Double, dpmm: Int,
+        antialias: Boolean, pdf: Boolean, lang: String, mode: String,
+        scale: Double, allPages: Boolean, textMode: String, locale: String?, strictGlyphs: Boolean,
+        ids: Array<String>?, data: Array<ByteArray>?, locales: Array<Array<String>>?,
+    ): ByteArray
+
     /** Searchable vector/hybrid PDF. Source bitmaps and local inversions remain images. */
     fun renderVectorPdf(
         src: ByteArray, lang: String = "zpl", widthMm: Double = 0.0,

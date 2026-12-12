@@ -307,7 +307,33 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
         <option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option>
       </select>
     </div>
+    <div class="setting">
+      <label for="text-mode" data-i18n="text.mode" class="form-label">Text mode</label>
+      <select id="text-mode" class="form-select form-select-sm">
+        <option value="printer" data-i18n="text.printer" selected>Printer</option>
+        <option value="unicode">Unicode</option>
+      </select>
+    </div>
+    <div class="setting locale-setting" hidden>
+      <label for="text-locale" data-i18n="text.locale" class="form-label">Text locale</label>
+      <select id="text-locale" class="form-select form-select-sm">
+        <option value="" data-i18n="text.auto" selected>Auto</option>
+        <option value="zh-Hans" data-i18n="text.hans">Simplified Chinese</option>
+        <option value="zh-Hant" data-i18n="text.hant">Traditional Chinese</option>
+        <option value="ja" data-i18n="text.ja">Japanese</option>
+        <option value="custom" data-i18n="text.custom">Custom…</option>
+      </select>
+    </div>
+    <div class="setting locale-setting" hidden>
+      <label for="custom-locale" data-i18n="text.tag" class="form-label">Language tag (BCP 47)</label>
+      <input id="custom-locale" type="text" class="form-control form-control-sm" placeholder="ja-JP" spellcheck="false" autocapitalize="off" aria-describedby="locale-error">
+      <small id="locale-error" hidden class="text-danger" data-i18n="err.locale">Enter a language tag or select Auto.</small>
+    </div>
     <div class="settings-toggles">
+      <label class="toggle form-check form-switch" for="strict-glyphs" hidden title="Report an error if a character has no glyph in the available fonts" data-i18n-title="tip.strictGlyphs">
+        <input type="checkbox" id="strict-glyphs" class="form-check-input">
+        <span class="form-check-label" data-i18n="text.strict">Require all glyphs</span>
+      </label>
       <label class="toggle form-check form-switch" for="all-pdf-pages" id="all-pages-wrap">
         <input type="checkbox" id="all-pdf-pages" disabled class="form-check-input">
         <span class="form-check-label" data-i18n="field.allPages">All PDF pages</span>
@@ -611,6 +637,16 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
       "btn.render": "Render",
       "btn.auto": "Live preview",
       "btn.aa": "Antialias",
+      "text.mode": "Text mode",
+      "text.printer": "Printer",
+      "text.locale": "Text locale",
+      "text.auto": "Auto",
+      "text.hans": "Simplified Chinese",
+      "text.hant": "Traditional Chinese",
+      "text.ja": "Japanese",
+      "text.custom": "Custom…",
+      "text.tag": "Language tag (BCP 47)",
+      "text.strict": "Require all glyphs",
       "btn.share": "Share",
       "empty.title": "Choose your settings, then press <strong>Render</strong> to see the result.",
       "loading.render": "Rendering…",
@@ -636,6 +672,7 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
       "tip.compareEpl": "Labelary does not support EPL, TSPL, CPCL or DPL — ZPL only",
       "tip.auto": "Re-render automatically as you type",
       "tip.aa": "Preserve grayscale antialiasing instead of thresholding to black/white",
+      "tip.strictGlyphs": "Report an error if a character has no glyph in the available fonts",
       "tip.share": "Copy a permalink to this label",
       "tip.copyImg": "Copy PNG to clipboard",
       "tip.zoomIn": "Zoom in",
@@ -652,6 +689,7 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
       "err.encode": "Image → code failed: {msg}",
       "err.imageRead": "This browser could not read the image. Try PNG or JPEG.",
       "err.size": "Enter a positive number for both label width and height.",
+      "err.locale": "Enter a language tag or select Auto.",
       "err.server": "Server error {status}: {body}",
       "err.network": "Network error: {msg}",
       "err.epl": "Labelary does not support EPL — switch to ZPL to compare.",
@@ -750,6 +788,16 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
       "btn.render": "渲染",
       "btn.auto": "实时预览",
       "btn.aa": "抗锯齿",
+      "text.mode": "文本模式",
+      "text.printer": "打印机",
+      "text.locale": "文本语言",
+      "text.auto": "自动",
+      "text.hans": "简体中文",
+      "text.hant": "繁体中文",
+      "text.ja": "日语",
+      "text.custom": "自定义…",
+      "text.tag": "语言标签（BCP 47）",
+      "text.strict": "缺字时报错",
       "btn.share": "分享",
       "empty.title": "设置好标签参数，点击<strong>渲染</strong>查看结果。",
       "loading.render": "渲染中…",
@@ -775,6 +823,7 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
       "tip.compareEpl": "Labelary 不支持 EPL/TSPL/CPCL/DPL — 仅限 ZPL",
       "tip.auto": "输入时自动重新渲染",
       "tip.aa": "保留灰度抗锯齿，不转换为纯黑白",
+      "tip.strictGlyphs": "如果所有可用字体都缺少某个字形，则返回错误",
       "tip.share": "复制此标签的分享链接",
       "tip.copyImg": "复制 PNG 到剪贴板",
       "tip.zoomIn": "放大",
@@ -791,6 +840,7 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
       "err.encode": "图片转代码失败：{msg}",
       "err.imageRead": "浏览器无法读取此图片，请尝试 PNG 或 JPEG。",
       "err.size": "标签宽度和高度都必须是正数。",
+      "err.locale": "请输入语言标签或选择自动。",
       "err.server": "服务器错误 {status}：{body}",
       "err.network": "网络错误：{msg}",
       "err.epl": "Labelary 不支持 EPL — 请切换到 ZPL 后再对比。",
@@ -1016,6 +1066,11 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
   var samplesSel   = document.getElementById("samples");
   var autoChk      = document.getElementById("auto-render");
   var aaChk        = document.getElementById("antialias");
+  var textMode     = document.getElementById("text-mode");
+  var textLocale   = document.getElementById("text-locale");
+  var customLocale = document.getElementById("custom-locale");
+  var localeError  = document.getElementById("locale-error");
+  var strictGlyphs = document.getElementById("strict-glyphs");
   var outputMode   = document.getElementById("output-mode");
   var outputScale  = document.getElementById("output-scale");
   var allPdfPages  = document.getElementById("all-pdf-pages");
@@ -1179,20 +1234,58 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
     scheduleAutoRender();
   });
 
+  function selectedLocale() {
+    return textLocale.value === "custom" ? customLocale.value.trim() : textLocale.value;
+  }
+
+  function missingLocale() {
+    return textMode.value === "unicode" && textLocale.value === "custom" && !selectedLocale();
+  }
+
+  function updateTextControls() {
+    var unicode = textMode.value === "unicode";
+    textLocale.parentElement.hidden = strictGlyphs.parentElement.hidden = !unicode;
+    customLocale.parentElement.hidden = !unicode || textLocale.value !== "custom";
+    localeError.hidden = !missingLocale();
+    customLocale.setAttribute("aria-invalid", String(!localeError.hidden));
+  }
+
+  function restoreTextSettings(mode, locale, strict) {
+    textMode.value = mode === "unicode" ? "unicode" : "printer";
+    var tag = textMode.value === "unicode" && locale ? locale : "";
+    textLocale.value = ["", "zh-Hans", "zh-Hant", "ja"].includes(tag) ? tag : "custom";
+    customLocale.value = textLocale.value === "custom" ? tag : "";
+    strictGlyphs.checked = textMode.value === "unicode" && !!strict;
+    updateTextControls();
+  }
+
+  function paramsError() {
+    return t(missingLocale() ? "err.locale" : "err.size");
+  }
+
   function getParams() {
-    if (!validSize()) return null;
+    if (!validSize() || missingLocale()) return null;
     var fmtVal = fmtSel.value;
     var dpmm  = parseInt(dpmmSel.value, 10) || 8;
     var w_mm  = sizeMm.width;
     var h_mm  = sizeMm.height;
     return { fmt: fmtVal, dpmm: dpmm, w_mm: w_mm, h_mm: h_mm, aa: aaChk.checked,
+      textMode: textMode.value, locale: textMode.value === "unicode" ? selectedLocale() : "",
+      strictGlyphs: textMode.value === "unicode" && strictGlyphs.checked,
       mode: outputMode.value, scale: outputMode.value === "vector" ? Number(outputScale.value) : 1,
       allPages: outputMode.value === "vector" && allPdfPages.checked };
+  }
+
+  function textQuery(p) {
+    if (p.textMode !== "unicode") return "";
+    return "&text_mode=unicode" + (p.locale ? "&locale=" + encodeURIComponent(p.locale) : "") +
+      (p.strictGlyphs ? "&strict_glyphs=true" : "");
   }
 
   function buildUrl(p, output) {
     var u = "/convert?width=" + p.w_mm + "&height=" + p.h_mm + "&dpmm=" + p.dpmm;
     if (p.aa) u += "&antialias=true";
+    u += textQuery(p);
     if (output) u += "&output=" + output;
     if (p.mode === "vector") u += "&mode=vector";
     if (output !== "pdf" && p.scale !== 1) u += "&scale=" + p.scale;
@@ -1276,19 +1369,21 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
   });
 
   /* ── Render (PNG) ──
-     opts.auto: silent background re-render triggered by typing — keeps the
-     last good preview, reports errors only in the status line. */
+     opts.auto: keep the last good preview during typing, except when strict
+     glyph checks reject the label and the old download would be misleading. */
   function render(opts) {
     opts = opts || {};
-    var auto = !!opts.auto;
+    // A toggle may supersede a manual render. The newest request then owns
+    // its loading indicator and must re-enable the Render button.
+    var auto = !!opts.auto && !btn.disabled;
 
     var zpl = input.value.trim();
     if (!zpl) { if (!auto) showError(t("err.empty")); return; }
 
     var params = getParams();
     if (!params) {
-      if (auto) setStatus(t("err.size"), "status-err");
-      else showError(t("err.size"));
+      if (auto) setStatus(paramsError(), "status-err");
+      else showError(paramsError());
       return;
     }
     if (!auto) {
@@ -1318,12 +1413,14 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
       }
       if (!res.ok) {
         return res.text().then(function (txt) {
+          if (mySeq !== renderSeq) return;
           var msg = fmt(t("err.server"), { status: res.status, body: txt });
-          if (auto) setStatus("\u26a0 " + firstLine(msg), "status-err");
+          if (auto && !(params.strictGlyphs && res.status === 400)) setStatus("\u26a0 " + firstLine(msg), "status-err");
           else showError(msg);
         });
       }
       return res.blob().then(function (blob) {
+        if (mySeq !== renderSeq) return;
         lastPngBlob = blob;
         if (pngBlobUrl) URL.revokeObjectURL(pngBlobUrl);
         pngBlobUrl     = URL.createObjectURL(blob);
@@ -1374,6 +1471,20 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
     store.set("labelize-aa", this.checked ? "1" : "0");
     if (input.value.trim()) render({ auto: true });
   });
+
+  restoreTextSettings(store.get("labelize-text-mode"), store.get("labelize-locale"), store.get("labelize-strict-glyphs") === "1");
+  function textSettingsChanged() {
+    updateTextControls();
+    if (missingLocale()) return;
+    store.set("labelize-text-mode", textMode.value);
+    store.set("labelize-locale", selectedLocale());
+    store.set("labelize-strict-glyphs", strictGlyphs.checked ? "1" : "0");
+    if (input.value.trim()) render({ auto: true });
+  }
+  [textMode, textLocale, customLocale, strictGlyphs].forEach(function (control) {
+    control.addEventListener("change", textSettingsChanged);
+  });
+  customLocale.addEventListener("input", updateTextControls);
 
   outputMode.addEventListener("change", function () {
     outputScale.disabled = outputMode.value !== "vector";
@@ -1475,7 +1586,7 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
     if (!zpl) { showError(t("err.empty")); return; }
 
     var params = getParams();
-    if (!params) { showError(t("err.size")); return; }
+    if (!params) { showError(paramsError()); return; }
     if (params.scale !== 1) { showError(t("err.compareScale")); return; }
     var pxW = Math.ceil(params.w_mm * params.dpmm);
     var pxH = Math.ceil(params.h_mm * params.dpmm);
@@ -1560,7 +1671,7 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
     var zpl = input.value.trim();
     if (!zpl) return;
     var params = getParams();
-    if (!params) { showError(t("err.size")); return; }
+    if (!params) { showError(paramsError()); return; }
     dlPdf.classList.add("loading");
     dlPdf.disabled = true;
 
@@ -1654,10 +1765,9 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
     autoLoaded = null; // shared-link content belongs to the user
     if (["zpl", "epl", "tspl", "cpcl", "dpl"].indexOf(q.f) >= 0) fmtSel.value = q.f;
     if (q.d && [6, 8, 12, 24].indexOf(parseInt(q.d, 10)) >= 0) dpmmSel.value = String(parseInt(q.d, 10));
-    // Permalinks without `a` predate the antialias option (default off), so
-    // fall back to false rather than the viewer's localStorage: shared links
-    // must fully define render settings.
+    // Older links use the original defaults even if the viewer has opted in locally.
     aaChk.checked = q.a === "1";
+    restoreTextSettings(q.text_mode, q.locale, q.strict_glyphs === "true");
     outputMode.value = vectorEnabled && q.m === "vector" ? "vector" : "raster";
     outputScale.value = ["1", "2", "3", "4"].indexOf(q.s) >= 0 ? q.s : "1";
     allPdfPages.checked = q.p === "all";
@@ -1684,14 +1794,15 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
     var code = input.value;
     if (!code.trim()) { showError(t("err.empty")); return; }
     var params = getParams();
-    if (!params) { showError(t("err.size")); return; }
+    if (!params) { showError(paramsError()); return; }
     var enc;
     try { enc = "b" + b64encode(code); }
     catch (e) { enc = "u" + encodeURIComponent(code); }
     var hash = "f=" + fmtSel.value + "&w=" + (sizeMm.width / 25.4) + "&h=" + (sizeMm.height / 25.4) +
                "&u=" + currentSizeUnit +
                "&m=" + outputMode.value + "&s=" + outputScale.value + "&p=" + (allPdfPages.checked ? "all" : "first") +
-               "&d=" + dpmmSel.value + "&a=" + (aaChk.checked ? 1 : 0) + "&c=" + encodeURIComponent(enc);
+               "&d=" + dpmmSel.value + "&a=" + (aaChk.checked ? 1 : 0) +
+               textQuery(params) + "&c=" + encodeURIComponent(enc);
     history.replaceState(null, "", "#" + hash);
     copyText(location.href)
       .then(function () { showToast(t("toast.urlCopied")); })

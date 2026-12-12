@@ -24,6 +24,8 @@ use crate::Renderer;
 pub const DEFAULT_LABEL_WIDTH_MM: f64 = 102.0;
 pub const DEFAULT_LABEL_HEIGHT_MM: f64 = 152.0;
 
+pub use crate::text::TextOptions;
+
 /// High-level render settings; every field has a sensible default.
 ///
 /// ```no_run

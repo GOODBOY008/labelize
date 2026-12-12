@@ -53,6 +53,17 @@ labelize convert data.txt --format tspl   # TSPL/TSC input
 A file containing several labels (`^XA…^XZ` repeated, or several `P` commands
 in EPL) produces one output per label: `label_1.png`, `label_2.png`, …
 
+For [multilingual text](../LANGUAGES.md#unicode-text), select Unicode mode.
+Try a Japanese label with strict checking using a UTF-8 shell.
+
+```sh
+printf '%s\n' '^XA^CI28^FO20,20^A0N,32,32^FD商品：マグカップ A123^FS^XZ' > product.zpl
+labelize convert product.zpl --text-mode unicode --locale ja --strict-glyphs
+```
+
+The text settings apply to every label in the file. To supply additional
+fonts, add [`--font-config fonts.json`](../USAGE.md#custom-fonts).
+
 ### Fill a printer template
 
 Use `labelize template fill` to apply a JSON record to a Studio printer

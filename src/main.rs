@@ -6,9 +6,13 @@ use std::path::{Path, PathBuf};
 #[cfg(feature = "cli")]
 use clap::{Parser, Subcommand, ValueEnum};
 #[cfg(feature = "cli")]
+mod cli_text;
+#[cfg(feature = "cli")]
 mod template_cli;
+#[cfg(feature = "serve")]
+use labelize::TextOptions;
 #[cfg(any(feature = "cli", feature = "serve"))]
-use labelize::{parse_labels, DrawerOptions, Language, ReverseLanguage};
+use labelize::{parse_labels_with_text_options, DrawerOptions, Language, ReverseLanguage};
 
 /// Historical default label dimensions, used when neither an explicit
 /// override nor the label's own declared size (TSPL SIZE) is available.
@@ -89,6 +93,9 @@ enum Commands {
         #[arg(long)]
         antialias: bool,
 
+        #[command(flatten)]
+        text: cli_text::TextArgs,
+
         /// Output backend: raster (default) or vector (requires the vector feature)
         #[arg(long, default_value = "raster")]
         mode: labelize::OutputMode,
@@ -134,6 +141,9 @@ enum Commands {
         /// Port to listen on
         #[arg(short, long, default_value_t = 8080)]
         port: u16,
+
+        #[command(flatten)]
+        fonts: cli_text::FontArgs,
     },
 }
 
@@ -157,6 +167,7 @@ fn main() {
             height,
             dpmm,
             antialias,
+            text,
             mode,
             scale,
             all_pages,
@@ -175,6 +186,7 @@ fn main() {
                     scale,
                     all_pages,
                 },
+                text,
             ) {
                 eprintln!("Error: {}", e);
                 std::process::exit(1);
@@ -193,9 +205,13 @@ fn main() {
             }
         }
         #[cfg(feature = "serve")]
-        Commands::Serve { host, port } => {
+        Commands::Serve { host, port, fonts } => {
+            let registry = fonts.load().unwrap_or_else(|e| {
+                eprintln!("Error: {e}");
+                std::process::exit(1);
+            });
             let rt = tokio::runtime::Runtime::new().expect("Failed to create runtime");
-            rt.block_on(serve(host, port));
+            rt.block_on(serve(host, port, registry));
         }
     }
 }
@@ -311,7 +327,9 @@ fn convert_file(
     dpmm: i32,
     antialias: bool,
     output_options: labelize::OutputOptions,
+    text: cli_text::TextArgs,
 ) -> Result<(), String> {
+    let text_options = text.options()?;
     output_options
         .validate(matches!(output_type, OutputType::Pdf))
         .map_err(|e| e.to_string())?;
@@ -319,7 +337,7 @@ fn convert_file(
 
     let fmt = detect_format(input, format, &content);
     if output_options.all_pages {
-        let rendered = labelize::render_pdf_with_output(
+        let rendered = labelize::render_pdf_with_text_options(
             &content,
             labelize::RenderOptions {
                 language: Some(fmt.language()),
@@ -329,6 +347,7 @@ fn convert_file(
                 antialias,
             },
             output_options,
+            text_options,
         )
         .map_err(|e| e.to_string())?;
         let path = output
@@ -339,13 +358,18 @@ fn convert_file(
         println!("Converted {} labels -> {}", rendered.labels, path.display());
         return Ok(());
     }
-    let labels = parse_labels(fmt.language(), &content, dpmm).map_err(|e| e.to_string())?;
+    let labels =
+        parse_labels_with_text_options(fmt.language(), &content, dpmm, text_options.clone())
+            .map_err(|e| e.to_string())?;
 
     if labels.is_empty() {
         return Err("No labels found in input".to_string());
     }
 
     let multi = labels.len() > 1;
+    // Strict jobs must finish checking every label before replacing any
+    // destination. Keep the encoded files on disk and close each handle.
+    let mut pending = Vec::new();
     for (i, label) in labels.iter().enumerate() {
         let options = DrawerOptions {
             label_width_mm: width
@@ -377,14 +401,27 @@ fn convert_file(
             ),
         };
 
-        let data = labelize::render_label_with_output(
+        let data = labelize::render_label_with_text_options(
             label,
             options,
             output_options,
             matches!(output_type, OutputType::Pdf),
+            text_options.clone().with_label_number(i + 1),
         )
         .map_err(|e| e.to_string())?;
+        if multi && text_options.is_strict() {
+            let staged = template_cli::stage_output(&out_path, &data)
+                .map_err(|e| format!("Failed to stage {}: {e}", out_path.display()))?;
+            pending.push((staged, out_path));
+            continue;
+        }
         fs::write(&out_path, data).map_err(|e| format!("Failed to write output file: {}", e))?;
+        println!("Converted {} -> {}", input.display(), out_path.display());
+    }
+    for (staged, out_path) in pending {
+        staged
+            .persist(&out_path)
+            .map_err(|e| format!("Failed to write {}: {e}", out_path.display()))?;
         println!("Converted {} -> {}", input.display(), out_path.display());
     }
 
@@ -392,10 +429,10 @@ fn convert_file(
 }
 
 #[cfg(feature = "serve")]
-async fn serve(host: String, port: u16) {
+async fn serve(host: String, port: u16, registry: Option<labelize::FontRegistry>) {
     use axum::{
         body::Bytes,
-        extract::{rejection::BytesRejection, DefaultBodyLimit, Query},
+        extract::{rejection::BytesRejection, DefaultBodyLimit, Query, State},
         http::{header, HeaderMap, StatusCode},
         response::IntoResponse,
         routing::{get, post},
@@ -490,6 +527,12 @@ async fn serve(host: String, port: u16) {
         #[serde(default)]
         antialias: bool,
         #[serde(default)]
+        text_mode: Option<String>,
+        #[serde(default)]
+        locale: Option<String>,
+        #[serde(default)]
+        strict_glyphs: bool,
+        #[serde(default)]
         mode: Option<String>,
         #[serde(default = "default_scale")]
         scale: f64,
@@ -506,6 +549,7 @@ async fn serve(host: String, port: u16) {
     }
 
     async fn convert_handler(
+        State(registry): State<Option<labelize::FontRegistry>>,
         headers: HeaderMap,
         Query(params): Query<ConvertParams>,
         body: Bytes,
@@ -555,13 +599,24 @@ async fn serve(host: String, port: u16) {
             scale: params.scale,
             all_pages,
         };
+        let text_options = match TextOptions::from_params(
+            params.text_mode.as_deref().unwrap_or("printer"),
+            params.locale.as_deref(),
+            params.strict_glyphs,
+        ) {
+            Ok(text) => match registry {
+                Some(fonts) if text.is_unicode() => text.with_font_registry(fonts),
+                _ => text,
+            },
+            Err(e) => return (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+        };
 
         // Parse failures are user input (400); render/encode failures are
         // engine-side (500) — LabelizeError's variants carry that split.
         let rendered = if params.output.as_deref() == Some("pdf") {
-            labelize::render_pdf_with_output(&body, options, output)
+            labelize::render_pdf_with_text_options(&body, options, output, text_options)
         } else {
-            labelize::render_png_with_output(&body, options, output)
+            labelize::render_png_with_text_options(&body, options, output, text_options)
         };
 
         match rendered {
@@ -741,7 +796,7 @@ async fn serve(host: String, port: u16) {
         )
         .route("/robots.txt", get(robots))
         .route("/sitemap.xml", get(sitemap))
-        .route("/convert", post(convert_handler))
+        .route("/convert", post(convert_handler).with_state(registry))
         .route("/validate", post(validate_handler))
         .route("/format", post(format_handler))
         .route(
