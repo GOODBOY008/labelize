@@ -114,9 +114,10 @@ informational.
 | pdf417_basic | zpl | 0.00 | 0.5 | Byte-identical to Labelary after compaction match |
 | posteit | zpl | 2.62 | 7.5 | ^GFA Z64 logo + DataMatrix + font metrics |
 | postnl_qr | zpl | 0.00 | 5.0 | Perfect |
-| qr_ft_600 | zpl | 0.47 | 1.0 | QR render with ^FT positioning |
-| qr_ft_by100 | zpl | 0.47 | 1.0 | QR render with ^FT positioning |
-| qr_ft_test | zpl | 0.47 | 1.0 | QR render with ^FT positioning |
+| inpost_qr | zpl | 0.00 | 0.0 | Isolated InPost pickup code, version 3-Q |
+| qr_ft_600 | zpl | 0.00 | 0.0 | Exact QR matrix and typeset position |
+| qr_ft_by100 | zpl | 0.00 | 0.0 | Typeset position independent of ^BY height |
+| qr_ft_test | zpl | 0.00 | 0.0 | Exact QR matrix and typeset position |
 | ups_maxicode | zpl | 0.31 | 0.4 | MaxiCode + font metrics |
 | ean8_upca | zpl | 0.41 | 2.0 | EAN-8/UPC-A ^B8/^BU (bars pixel-perfect, module-centered interpretation font) |
 | ge_ellipse | zpl | 0.22 | 2.0 | ^GE ellipse (exact ring; Labelary rasterizer cap differs slightly) |
@@ -206,13 +207,13 @@ informational.
 | labelary | zpl | 1.85 | 4.5 | Font metrics + Code128 |
 | pnldpd | zpl | 7.06 | 11.5 | Aztec + font metrics |
 | pocztex | zpl | 1.91 | 4.5 | Font metrics |
-| porterbuddy | zpl | 5.65 | 7.0 | QR code + font metrics |
+| porterbuddy | zpl | 1.93 | 2.0 | Font metrics. Both [QR symbols](RENDERING_NOTES.md#qr-segmentation) match Labelary pixel for pixel. |
 | posten | zpl | 0.80 | 3.0 | Font metrics |
-| qr_code_ft_manual | zpl | 0.29 | 1.0 | Perfect |
+| qr_code_ft_manual | zpl | 0.29 | 1.0 | Stored reference is one dot left of the current Labelary render, including the graphic boxes |
 | qr_code_offset | zpl | 0.00 | 1.0 | Perfect |
-| return_qrcode | zpl | 2.00 | 4.0 | QR + font |
+| return_qrcode | zpl | 2.00 | 4.0 | Text rendering. QR symbol matches exactly. |
 | reverse | zpl | 0.25 | 1.5 | Sub-pixel |
-| reverse_qr | zpl | 0.12 | 1.5 | QR barcode |
+| reverse_qr | zpl | 0.12 | 1.5 | Text rendering. Reversed QR symbol matches exactly. |
 | rotated_char_display | zpl | 1.57 | 3.0 | Rotated single/multi-char fields across font classes + f1 CJK blank parity + f0 superset line (ĀŜƀ℀⁄ blank on both sides — renderer routes the Labelary-blanked glyphs through the missing-glyph advance) + rotated ^FB blocks; ink-extent buffer fix removed the f1 CJK .notdef box, R-block anchor now reserves the ^FB max_lines box like Labelary |
 | swisspost | zpl | 0.71 | 1.5 | Font metrics |
 | templating | zpl | 1.17 | 2.5 | Font metrics |
@@ -255,7 +256,7 @@ informational.
 | ontrac | zpl | 1.97 | 4.5 | QR code + font metrics |
 | seur | zpl | 1.93 | 3.5 | Font metrics (PDF417 now matches reference) |
 | purolator | zpl | 2.08 | 4.0 | DataMatrix + font metrics |
-| inpost | zpl | 3.10 | 5.5 | QR code + font metrics |
+| inpost | zpl | 2.20 | 2.3 | Font metrics, including text overlapping the [pickup QR](RENDERING_NOTES.md#qr-error-correction-and-typeset-position). The full-label target is 2.3%, the existing golden ceiling is 5.5%, and the isolated QR requires 0%. |
 | yodel | zpl | 1.86 | 4.5 | QR code + font metrics |
 | dhl_express | zpl | 2.21 | 3.5 | Real DHL Express capture (Centiro): mid-format ^LH honored; ^GFA logo + font metrics |
 | dhl_home_delivery | zpl | 1.84 | — | ^GFA logo + font metrics |

@@ -250,14 +250,16 @@ pub(super) fn resolve_field(f: &RecalledField) -> Result<Option<LabelElement>, S
         )),
         Some(LabelElement::BarcodeQrConfig(bc)) => {
             let (data, error_correction, _) = parse_qr_fd_payload(text)?;
-            Ok(Some(LabelElement::BarcodeQr(BarcodeQrWithData {
+            let mut qr = BarcodeQrWithData {
                 reverse_print: field.reverse_print.clone(),
                 barcode: bc.clone(),
                 height: field.height,
                 position: field.position.clone(),
                 data,
                 error_correction,
-            })))
+            };
+            super::qr_payload::resolve_qr_layout(&mut qr);
+            Ok(Some(LabelElement::BarcodeQr(qr)))
         }
         Some(LabelElement::BarcodeUcpeConfig(bc)) => {
             Ok(Some(LabelElement::BarcodeUcpe(BarcodeUcpeWithData {

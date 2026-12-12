@@ -10,6 +10,8 @@ renderer or device; they are not universal printer conformance claims.
 - [Print mirror](#print-mirror): persistent state, transforms and geometry.
 - [Field parameters](#field-parameters): text direction, character spacing and
   measured Labelary compatibility.
+- [QR segmentation](#qr-segmentation) covers mixed digit and alphanumeric runs.
+- [QR error correction and typeset position](#qr-error-correction-and-typeset-position) covers InPost and the `^FT` fixtures.
 - [QR mask selection](#qr-mask-selection): scoring, independent matrices and
   observed firmware differences.
 - [MaxiCode](#maxicode) covers field compaction, module geometry and the
@@ -204,6 +206,56 @@ antialiasing, and the inversion option. No physical printer was used.
 `StoredFormat::mirrored` and `RecalledFormat::mirrored` are `Option<bool>`:
 `None` inherits the current setting, while `Some(false)` explicitly disables it.
 EPL labels initialize the flag to false.
+
+## QR segmentation
+
+Both `porterbuddy` fields use [automatic input](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-bq.html)
+with `^FDLA,`. Before and after the fix, both symbols decoded to the same
+100 ASCII bytes as the Labelary reference. Within the parcel ID, the greedy
+encoder put `4769-94` in Alphanumeric mode. Matching Labelary's `865-4769`
+segment changed the data codewords and the winning mask (6 → 4) at version 5-L.
+
+For versions 1–9 the encoder now examines mixed Numeric and Alphanumeric runs
+between Byte runs from both ends before merging. The short-run thresholds
+follow the [Okapi QR run-length heuristic](https://github.com/woo-j/OkapiBarcode/blob/master/src/main/java/uk/org/okapibarcode/backend/QrCode.java).
+The original encoding is retained if the alternative needs a larger symbol.
+Non-ASCII data and larger version groups keep the original segmentation.
+
+On 2026-12-12 we compared isolated fields at 8 dpmm against Labelary.
+Mismatches fell from 552 modules to zero in each symbol (5 and 8 dots per module).
+The full-label difference fell from 5.65% to 1.93%. All 16 additional
+`^FDHA,` probes matched, including `abc123/4567/89xyz` and `a12-3456-78b`.
+`tests/unit_qr_segmentation.rs` compares both complete symbols to the stored
+reference and checks decoded payloads and segment boundaries.
+
+## QR error correction and typeset position
+
+On 2026-12-12 we isolated all 12 QR fields in the 11 carrier ZPL fixtures
+and compared them with Labelary at 8 dpmm. After the segmentation fix, only
+InPost differed. Both InPost symbols encoded 26 digits, 19 alphanumeric characters and
+11 digits. Those segments need 270 bits, leaving two bits for the terminator
+in version 3-Q. Choosing Q instead of M changes the winning mask from 5 to 7.
+The isolated field now matches all 29 × 29 modules. Text printed over the
+symbol in the full label accounts for the remaining differences in that area.
+
+The [Zebra QR guide](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-bq.html)
+defines the requested correction level. For numeric and alphanumeric payloads
+the ZPL parser follows Labelary's observed preference for the strongest level
+that fits the same version. Byte and Kanji payloads retain the requested level,
+as do direct encoder calls. This is a preview compatibility rule.
+
+The [typeset origin](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-ft.html)
+anchors the barcode at its base. In Labelary probes across versions 1–11,
+the vertical span from the first module to the baseline was the side length
+rounded up to a multiple of eight modules, then scaled. A 21-module symbol
+at five dots per module starts 120 dots above the baseline. A 25-module
+symbol starts 160 dots above it. Changing `^BY` height had no effect.
+
+`tests/unit_zpl_qr.rs` checks the complete `qr_ft_*` images and the new
+`inpost_qr` fixture. Its PNG came from the [Labelary 8 dpmm endpoint](https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/)
+using the isolated ZPL with the original position and barcode defaults.
+The separate `qr_code_ft_manual` image matches a fresh render. Its stored
+reference shifts the entire label one dot left, including both graphic boxes.
 
 ## QR mask selection
 

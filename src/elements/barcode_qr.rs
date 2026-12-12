@@ -30,14 +30,15 @@ pub struct BarcodeQr {
 pub struct BarcodeQrWithData {
     pub reverse_print: ReversePrint,
     pub barcode: BarcodeQr,
+    /// Gap in dots between the field anchor and the nearest symbol edge,
+    /// excluding the transparent quiet zone.
     pub height: i32,
     pub position: LabelPosition,
     /// Raw QR payload — format prefixes, field-separator conventions, and
     /// binary length prefixes are the producing language's concern and are
     /// resolved by the parser before the element is built.
     pub data: String,
-    /// Error-correction level resolved by the parser (ZPL takes it from the
-    /// ^FD format char, other languages from their own parameters).
+    /// Effective error-correction level resolved by the parser.
     pub error_correction: QrErrorCorrectionLevel,
 }
 

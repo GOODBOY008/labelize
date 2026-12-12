@@ -5,7 +5,51 @@
 //! module owns that syntax; the QR element carries only the raw payload plus
 //! the resolved level.
 
-use crate::elements::barcode_qr::{QrCharacterMode, QrErrorCorrectionLevel};
+use crate::barcodes::qrcode::symbol_modules;
+use crate::elements::barcode_qr::{BarcodeQrWithData, QrCharacterMode, QrErrorCorrectionLevel};
+use qrcode::{optimize::Parser, types::Mode};
+
+/// Resolve printer-specific choices after the field data (including any
+/// stored-format substitution) has been decoded.
+pub(super) fn resolve_qr_layout(qr: &mut BarcodeQrWithData) {
+    use QrErrorCorrectionLevel::{H, M, Q};
+
+    // Even version 40-L cannot hold more than 7089 digits. Leave oversized
+    // payloads to the renderer's normal error path without sizing them here.
+    if qr.data.is_empty() || qr.data.len() > 7089 {
+        return;
+    }
+    let typeset = qr.position.calculate_from_bottom;
+    let boost = qr.error_correction != H
+        && Parser::new(qr.data.as_bytes())
+            .all(|run| matches!(run.mode, Mode::Numeric | Mode::Alphanumeric));
+    if !typeset && !boost {
+        return;
+    }
+    let Some(side) = symbol_modules(&qr.data, qr.error_correction) else {
+        return;
+    };
+
+    // Labelary treats the requested level as a minimum. For numeric and
+    // alphanumeric fields, choose the strongest level that keeps this version.
+    // Comparing actual versions also handles a truncated terminator at capacity.
+    if boost {
+        for level in [H, Q, M] {
+            if level == qr.error_correction {
+                break;
+            }
+            if symbol_modules(&qr.data, level) == Some(side) {
+                qr.error_correction = level;
+                break;
+            }
+        }
+    }
+    if typeset {
+        // ^FT uses the module count rounded up to a whole byte before scaling.
+        // ^FO keeps the gap supplied by ^BY.
+        qr.height = (8 - side % 8) % 8 * qr.barcode.magnification;
+    }
+}
 
 /// Split a `^BQ` field's data into the raw QR payload and error-correction
 /// level (plus the character mode, which only governs how the payload is
