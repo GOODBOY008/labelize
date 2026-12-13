@@ -32,10 +32,9 @@ static G_PATTERNS: [[u8; 7]; 10] = [
     [0, 0, 1, 0, 1, 1, 1],
 ];
 
-/// Digit parity as a function of number system digit and check digit: bit set = G
-/// (even) parity, clear = L (odd). Table from the UPC-E standard (ZXing
-/// NUMSYS_AND_CHECK_DIGIT_PATTERNS), verified against Labelary renders for all
-/// 20 (number system, check digit) combinations.
+/// Number system 0, indexed by check digit. A set bit selects G (even)
+/// parity. Number system 1 swaps L and G at every position (ZXing
+/// UPCEReader::NUMSYS_AND_CHECK_DIGIT_PATTERNS).
 static PARITY_PATTERNS: [[u8; 6]; 10] = [
     [1, 1, 1, 0, 0, 0], // C0
     [1, 1, 0, 1, 0, 0], // C1
@@ -181,7 +180,7 @@ pub fn encode(content: &str, height: i32, bar_width: i32) -> Result<UpceSymbol, 
 
     for i in 0..6 {
         let digit = code[i] as usize;
-        let pattern = if parity[i] == 1 {
+        let pattern = if (parity[i] == 1) ^ (ns == 1) {
             &G_PATTERNS[digit]
         } else {
             &L_PATTERNS[digit]
@@ -206,8 +205,8 @@ pub fn encode(content: &str, height: i32, bar_width: i32) -> Result<UpceSymbol, 
 
     let bw = bar_width.max(1) as usize;
     let h = height.max(1) as usize;
-    // Fixed ~12-dot guard extension (Labelary-measured, height-independent).
-    let guard_extension = 12usize;
+    // Guard bars extend 13 dots past the data, even without a caption.
+    let guard_extension = 13usize;
     let total_height = h + guard_extension;
     let iw = module_count * bw;
     let black = Rgba([0, 0, 0, 255]);

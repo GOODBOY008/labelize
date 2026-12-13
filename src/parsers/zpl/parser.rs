@@ -2193,6 +2193,7 @@ fn apply_label_offsets(elements: &mut [LabelElement], shift_x: i32, top_y: i32) 
             LabelElement::RasterLabel(g) => &mut g.position,
             LabelElement::Barcode128(b) => &mut b.position,
             LabelElement::BarcodeEan13(b) => &mut b.position,
+            LabelElement::BarcodeUcpe(b) => &mut b.position,
             LabelElement::Barcode2of5(b) => &mut b.position,
             LabelElement::Barcode39(b) => &mut b.position,
             LabelElement::BarcodeSymbol(b) => &mut b.position,

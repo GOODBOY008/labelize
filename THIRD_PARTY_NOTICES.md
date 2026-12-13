@@ -16,6 +16,12 @@ See [font sources and modifications](THIRD_PARTY_LICENSES.md#roboto-flex-font-0-
 [Roboto Flex OFL](licenses/Roboto-Flex-OFL.txt) and
 [Roboto Condensed Apache License](licenses/Roboto-Condensed-Apache2.txt).
 
+## UPC-E digits
+
+The embedded [OCR-B digit subset](THIRD_PARTY_LICENSES.md#ocr-b-digits-for-upc-e)
+comes from Matthew Skala’s OCR 0.3.1 package and Norbert Schwarz’s Metafont
+definitions. It supplies the large digits printed below UPC-E symbols.
+
 ## Legacy Data Matrix ECC 000-140
 
 `src/barcodes/datamatrix_legacy.rs` is adapted from David Block's QR Atelier

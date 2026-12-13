@@ -143,8 +143,8 @@ informational.
 | ups_maxicode | zpl | 0.31 | 0.4 | MaxiCode + font metrics |
 | ean8_upca | zpl | 0.41 | 2.0 | EAN-8/UPC-A ^B8/^BU (bars pixel-perfect, module-centered interpretation font) |
 | ge_ellipse | zpl | 0.01 | 2.0 | ^GE ellipse (exact ring; Labelary rasterizer cap differs slightly) |
-| lt_ls | zpl | 0.71 | 2.0 | ^LT/^LS content shift (position-perfect, font substitution on text) |
-| upce | zpl | 0.73 | 2.0 | UPC-E ^B9 (bars pixel-perfect, module-centered interpretation font) |
+| lt_ls | zpl | 0.11 | 0.15 | `^LT` and `^LS` also shift UPC-E. Residual differences are in text and caption edges. |
+| upce | zpl | 0.20 | 0.22 | UPC-E `^B9` uses 13-dot guards, both number systems and binary mono or OCR-B digits. Labelary smooths digit edges. |
 | amazon | zpl | 1.31 | 3.5 | Font metrics |
 | aztec_ec | zpl | 6.82 | 7.5 | Aztec barcode encoding (correct symbol size, different internal patterns from rxing) |
 | barcode128_default_width | zpl | 0.25 | 2.0 | Sub-pixel barcode bars |

@@ -33,6 +33,24 @@ POSSIBILITY OF SUCH DAMAGE.
 
 SPDX-License-Identifier: BSD-3-Clause
 
+## OCR-B digits for UPC-E
+
+The large UPC-E captions use the ten digits from Matthew Skala’s
+[OCR-B 0.3.1](https://tsukurimashou.org/ocr.php.en), based on Norbert
+Schwarz’s Metafont definitions. The [original README](https://ctan.org/tex-archive/fonts/ocr-b)
+allows use, modification and distribution. Skala describes the conversion and
+his contributions in the [OCR-B section of the documentation](https://tsukurimashou.org/ocr.pdf#page=4).
+
+Labelize removes hinting and layout features, keeps the original attribution
+and renames the subset for PDF embedding. The following commands reproduce
+`src/assets/fonts/OcrBDigits.ttf` using fontTools 4.60.2. The script verifies
+the SHA-256 digest of the source TrueType file.
+
+```sh
+curl -fL https://tsukurimashou.org/files/ocr-0.3.1.zip -o ocr-0.3.1.zip
+python3 tools/fonts/subset_ocrb.py ocr-0.3.1.zip
+```
+
 ## Roboto Flex (font 0 letters and digits)
 
 Copyright 2017 The Roboto Flex Project Authors (https://github.com/TypeNetwork/Roboto-Flex).

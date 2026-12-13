@@ -76,7 +76,7 @@
 ║ gs                             │ zpl  │    1.22% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ inpost_qr                      │ zpl  │    0.00% │      813x1626 │      813x1626 │ PERFECT      ║
 ║ lowercase_orientation          │ zpl  │    0.31% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
-║ lt_ls                          │ zpl  │    0.71% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
+║ lt_ls                          │ zpl  │    0.11% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
 ║ maxicode_default_mode2         │ zpl  │    0.28% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
 ║ maxicode_mode3_bytes           │ zpl  │    0.31% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
 ║ maxicode_mode4                 │ zpl  │    0.27% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
@@ -124,7 +124,7 @@
 ║ tspl_spec_direction_1          │ tspl │    0.00% │         41x27 │         41x27 │ PERFECT      ║
 ║ tspl_spec_regions              │ tspl │    0.00% │         36x24 │         36x24 │ PERFECT      ║
 ║ tspl_text_styles               │ tspl │    0.00% │       813x407 │       813x407 │ PERFECT      ║
-║ upce                           │ zpl  │    0.73% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
+║ upce                           │ zpl  │    0.20% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
 ║ ups_maxicode                   │ zpl  │    0.31% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
 ║ usps_priority_mail             │ zpl  │    0.44% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
 ║ usps_test_merchant             │ zpl  │    0.08% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
