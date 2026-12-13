@@ -38,8 +38,8 @@
 ║ dhlparceluk_dhl_text           │ zpl  │    0.10% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
 ║ dhlparceluk_ver                │ zpl  │    0.05% │      813x1626 │      813x1626 │ GOOD(<1%)    ║
 ║ dpl_2d_graphics                │ dpl  │    0.00% │      812x1624 │      812x1624 │ PERFECT      ║
-║ dpl_real_manual_component      │ dpl  │   14.49% │      1181x590 │      1181x590 │ MODERATE(<15%) ║
-║ dpl_real_manual_order          │ dpl  │    9.75% │      944x1358 │      944x1358 │ MODERATE(<15%) ║
+║ dpl_real_manual_component      │ dpl  │   12.66% │      1181x590 │      1181x590 │ MODERATE(<15%) ║
+║ dpl_real_manual_order          │ dpl  │    6.68% │      944x1358 │      944x1358 │ MODERATE(<15%) ║
 ║ dpl_shipping                   │ dpl  │    0.00% │      812x1624 │      812x1624 │ PERFECT      ║
 ║ dpl_spec_offsets               │ dpl  │    0.00% │      812x1624 │      812x1624 │ PERFECT      ║
 ║ dpl_spec_recall                │ dpl  │    0.00% │      812x1624 │      812x1624 │ PERFECT      ║

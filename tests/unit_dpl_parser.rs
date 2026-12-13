@@ -774,3 +774,35 @@ fn malformed_downloads_report_errors_without_parsing_payload_as_a_label() {
         assert_eq!(labelize::format_source(job, Some(Language::Dpl)).1, job);
     }
 }
+
+#[test]
+fn physical_records_distinguish_300_dpi_from_12_dots_per_mm() {
+    let component = include_bytes!("../testdata/unit/dpl_real_manual_component.dpl");
+    for (parser, x, height) in [
+        (DplParser::new(), 102, 203),
+        (DplParser::with_dpmm(12), 152, 305),
+        (DplParser::with_dpi(300), 150, 300),
+    ] {
+        let label = parser.parse(component).unwrap().remove(0);
+        let LabelElement::Barcode39(code) = &label.elements[1] else {
+            panic!("expected Code 39");
+        };
+        assert_eq!((code.position.x, code.position.y), (x, 0));
+        assert_eq!(code.barcode.height, height);
+        // Physical dimensions scale. The two bar widths are already dots.
+        assert_eq!((code.width, code.width_ratio), (2, 3.0));
+        assert!(!code.barcode.line);
+    }
+
+    let order = include_bytes!("../testdata/unit/dpl_real_manual_order.dpl");
+    let label = DplParser::with_dpi(300).parse(order).unwrap().remove(0);
+    let LabelElement::Barcode39(code) = &label.elements[1] else {
+        panic!("expected order barcode");
+    };
+    assert_eq!((code.position.x, code.position.y), (360, 1260));
+    assert_eq!(code.barcode.height, 150);
+    assert_eq!(
+        (text_at(&label, 2).position.x, text_at(&label, 2).position.y),
+        (30, 1080)
+    );
+}

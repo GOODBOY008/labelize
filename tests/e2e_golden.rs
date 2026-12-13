@@ -1253,45 +1253,8 @@ fn golden_cpcl_2d_graphics() {
     golden_unit(Language::Cpcl, "cpcl_2d_graphics");
 }
 
-/// Auto-generate a missing golden reference PNG for a real-provenance
-/// DPL test. layoutview.evolabel.com renders DPL server-side (~11.8
-/// px/mm); its PNG is stored raw and the comparison canvas is derived
-/// from it at test time (dpmm 12, mm = px/12), so bottom-left-anchored
-/// content aligns. Falls back to the renderer baseline.
-fn auto_bootstrap_dpl_real(
-    content: &[u8],
-    path: &std::path::Path,
-    name: &str,
-    w_mm: u32,
-    h_mm: u32,
-) {
-    let png = match common::evolabel_client::evolabel_render(content, w_mm, h_mm) {
-        Some(fetched) => {
-            eprintln!("[bootstrap] '{}': fetched from evolabel layout view", name);
-            fetched
-        }
-        None => {
-            eprintln!("[bootstrap] '{}': using renderer baseline for DPL", name);
-            let opts = DrawerOptions {
-                label_width_mm: w_mm as f64,
-                label_height_mm: h_mm as f64,
-                dpmm: 12,
-                ..render_helpers::unit_options()
-            };
-            render_helpers::render_dpl_to_png(content, opts)
-        }
-    };
-    std::fs::create_dir_all(path.parent().unwrap()).ok();
-    std::fs::write(path, &png).expect("write auto-generated golden PNG");
-}
-
-/// Real-provenance DPL golden test. The comparison canvas is derived from
-/// the stored reference (dpmm 12, mm = ref_px/12 − ε) so both renders
-/// share it exactly; DPL's bottom-left home keeps content anchored the
-/// same way in both. The tolerance records the honest distance to the
-/// evolabel layout preview (font substitute shapes + barcode geometry)
-/// and the renderer baseline keeps it at 0.00% offline.
-fn golden_dpl_real_with_tolerance(name: &str, tolerance: f64, w_mm: u32, h_mm: u32) {
+/// Keep the physical scale and bottom-left anchor of the captured DPL preview.
+fn golden_dpl_real_with_tolerance(name: &str, tolerance: f64) {
     let dir = testdata_dir();
     let input = dir.join("unit").join(format!("{}.dpl", name));
     let expected_path = input.with_extension("png");
@@ -1303,18 +1266,14 @@ fn golden_dpl_real_with_tolerance(name: &str, tolerance: f64, w_mm: u32, h_mm: u
     let content = std::fs::read(&input).expect("read input");
 
     if !expected_path.exists() {
-        auto_bootstrap_dpl_real(&content, &expected_path, name, w_mm, h_mm);
+        let png = language_goldens::bootstrap_evolabel_dpl(name, &content);
+        std::fs::write(&expected_path, png).expect("write DPL preview");
     }
 
     let expected_png = std::fs::read(&expected_path).expect("read golden");
     let ref_img = image::load_from_memory(&expected_png).expect("decode golden");
-    let opts = DrawerOptions {
-        label_width_mm: ref_img.width() as f64 / 12.0 - 1e-6,
-        label_height_mm: ref_img.height() as f64 / 12.0 - 1e-6,
-        dpmm: 12,
-        ..render_helpers::unit_options()
-    };
-    let actual_png = render_helpers::render_dpl_to_png(&content, opts);
+    let actual_png =
+        language_goldens::render_evolabel_dpl(&content, ref_img.width(), ref_img.height());
     let result = image_compare::compare_images(&actual_png, &expected_png, tolerance);
 
     if result.diff_percent > tolerance {
@@ -1362,14 +1321,14 @@ fn golden_cpcl_real_receipt() {
 /// font 9 + Code 39), official Datamax-O'Neil sample program.
 #[test]
 fn golden_dpl_real_manual_component() {
-    golden_dpl_real_with_tolerance("dpl_real_manual_component", 16.0, 100, 50);
+    golden_dpl_real_with_tolerance("dpl_real_manual_component", 13.0);
 }
 
 /// DPL manual Appendix B VB order-picking label (adapted: field values
 /// filled in, the stored-image record dropped — see docs/TEST_CORPUS.md#cpcl-and-dpl).
 #[test]
 fn golden_dpl_real_manual_order() {
-    golden_dpl_real_with_tolerance("dpl_real_manual_order", 13.0, 80, 115);
+    golden_dpl_real_with_tolerance("dpl_real_manual_order", 7.0);
 }
 
 /// Manual-session coverage exercising the manual's own examples

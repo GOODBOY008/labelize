@@ -45,12 +45,12 @@ use crate::elements::reverse_print::ReversePrint;
 use crate::elements::text_field::TextField;
 
 pub struct DplParser {
-    dpmm: i32,
+    dpmm: f64,
 }
 
 impl Default for DplParser {
     fn default() -> Self {
-        Self { dpmm: 8 }
+        Self::with_dpmm(8)
     }
 }
 
@@ -60,7 +60,18 @@ impl DplParser {
     }
 
     pub fn with_dpmm(dpmm: i32) -> Self {
-        Self { dpmm: dpmm.max(1) }
+        Self {
+            dpmm: f64::from(dpmm.max(1)),
+        }
+    }
+
+    /// Resolve physical coordinates at a printer's exact dots per inch.
+    /// A 300 dpi printhead has 300 dots per inch, while a 12 dot/mm
+    /// printhead has 304.8. Widths specified directly in dots stay unchanged.
+    pub fn with_dpi(dpi: i32) -> Self {
+        Self {
+            dpmm: f64::from(dpi.max(1)) / 25.4,
+        }
     }
 
     /// Parse DPL data into one [`LabelInfo`] per `<STX>L` format that
@@ -155,10 +166,10 @@ struct DplState {
 }
 
 impl DplState {
-    fn new(dpmm: i32) -> Self {
+    fn new(dpmm: f64) -> Self {
         DplState {
             images: ImageBank::default(),
-            dpmm: dpmm as f64,
+            dpmm,
             metric: false,
             column_offset: 0.0,
             row_offset: 0.0,
