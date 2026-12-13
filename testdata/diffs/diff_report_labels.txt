@@ -19,7 +19,7 @@
 ║ dbschenker                     │ zpl  │    2.03% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ dhl_express                    │ zpl  │    2.10% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ dhl_home_delivery              │ zpl  │    1.85% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
-║ dhlecommercetr                 │ zpl  │    2.12% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
+║ dhlecommercetr                 │ zpl  │    1.66% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ dhlpaket                       │ zpl  │    1.10% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ dhlparcelit                    │ zpl  │    1.78% │      813x1626 │      813x1626 │ MINOR(<5%)   ║
 ║ dhlparceluk                    │ zpl  │    3.53% │      813x1626 │      813x1626 │ MINOR(<5%)   ║

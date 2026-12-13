@@ -201,7 +201,7 @@ fn custom_escape_and_modern_default_are_field_local() {
     let labels = ZplParser::new()
         .parse(b"^XA^FO20,20^BXN,4,200,0,0,6,#^FD#1AB12^FS^XZ^XA^FO20,20^BXN,4,200^FD_1AB12^FS^XZ")
         .unwrap();
-    for (label, escape) in labels.iter().zip([b'#', b'_']) {
+    for (label, escape) in labels.iter().zip(*b"#_") {
         match &label.elements[0] {
             labelize::elements::label_element::LabelElement::BarcodeDatamatrix(bc) => {
                 assert_eq!(bc.barcode.escape, escape)
@@ -291,4 +291,46 @@ fn terminal_explicit_pad_starts_randomized_padding_immediately() {
         decode_image(&implicit, 1).getRawBytes(),
         &[232, 66, 129, 220, 115]
     );
+}
+
+#[test]
+fn uppercase_identifiers_prefer_c40_without_changing_symbol_size() {
+    // Labelary ^BXN,4,200 captures. Two final C40 values use a zero shift
+    // before unlatching. The first case also has an internal punctuation shift.
+    let data = b"A@ABCDEF123ABCDEFZZ";
+    let scanned = encode(data, b'_');
+    assert_eq!(
+        scanned.getRawBytes(),
+        &[230, 87, 190, 89, 233, 109, 36, 32, 56, 89, 233, 109, 36, 249, 217, 254, 129, 28]
+    );
+    for payload in [
+        "A@ABCDEF123ABCDEFZZ",
+        "ABCDEF",
+        "ABCDEFGHIJK",
+        "ABCDEF!ABCDEF?F12",
+        "TEST CODE 39 STOCK",
+    ] {
+        let raw = datamatrix::encode(payload, 1, 0, 0).unwrap();
+        let field = datamatrix::encode_zpl(payload.as_bytes(), 1, 0, 0, b'_').unwrap();
+        assert_eq!(raw.dimensions(), field.dimensions());
+        let decoded = decode_image(&field, 1);
+        assert_eq!(decoded.getText(), payload);
+        assert_eq!(decoded.getRawBytes()[0], 230, "{payload}");
+        assert_eq!(
+            datamatrix::encode_zpl(payload.as_bytes(), 1, 0, 0, 0).unwrap(),
+            raw
+        );
+    }
+}
+
+#[test]
+fn compact_edifact_survives_when_c40_does_not_fit() {
+    // EDIFACT packs four characters in three bytes. C40 needs two values
+    // per punctuation character, which cannot fit this fixed square.
+    let payload = b"@@@@@@@@@@@@@@@@@@@@";
+    let field = datamatrix::encode_zpl(payload, 1, 18, 18, b'_').unwrap();
+    assert_eq!(field.dimensions(), (18, 18));
+    let decoded = decode_image(&field, 1);
+    assert_eq!(decoded.getText().as_bytes(), payload);
+    assert_eq!(decoded.getRawBytes()[0], 240);
 }

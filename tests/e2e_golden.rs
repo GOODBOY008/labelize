@@ -352,7 +352,7 @@ fn golden_dbs() {
 }
 #[test]
 fn golden_dhlecommercetr() {
-    golden_zpl_with_tolerance("dhlecommercetr", 2.5);
+    golden_zpl_with_tolerance("dhlecommercetr", 1.75);
 }
 #[test]
 fn golden_dhlpaket() {
