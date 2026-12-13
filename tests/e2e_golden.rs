@@ -1351,3 +1351,26 @@ fn golden_dpl_real_manual_order() {
 fn golden_cpcl_manual_examples() {
     golden_unit(Language::Cpcl, "cpcl_manual_examples");
 }
+
+#[path = "common/labelary_i18n.rs"]
+mod labelary_i18n;
+
+mod golden_labelary_i18n {
+    use super::labelary_i18n;
+
+    macro_rules! samples {
+        ($($name:ident),+ $(,)?) => {$(
+            #[test]
+            fn $name() {
+                let name = stringify!($name);
+                let (metrics, _) = labelary_i18n::compare(name);
+                metrics.check(name);
+            }
+        )+};
+    }
+
+    samples!(
+        german, french, italian, spanish, portuguese, swedish, danish, polish, hebrew, turkish,
+        cyrillic, greek, vietnamese, chinese, japanese, korean, arabic,
+    );
+}

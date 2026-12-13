@@ -12,6 +12,7 @@ reference-update rules live in [Testing](TESTING.md).
 - [CPCL and DPL](#cpcl-and-dpl): vendor examples, manual samples and payload tests.
 
 Specialized fixtures keep their provenance beside the data:
+[Labelary international text](../testdata/labelary_i18n/README.md),
 [reverse encoding](../testdata/reverse/README.md),
 [vector output](../testdata/vector/README.md), and
 [Legacy DataMatrix](DATAMATRIX.md#legacy-ecc-000-140).

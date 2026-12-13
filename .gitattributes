@@ -27,3 +27,7 @@
 /licenses/Unifont-OFL.txt text eol=lf
 /licenses/Roboto-Condensed-Apache2.txt text eol=lf
 /licenses/Roboto-Flex-OFL.txt text eol=lf
+
+# Keep the URL-decoded FAQ samples and their capture hashes portable.
+/testdata/labelary_i18n/*.zpl text eol=lf
+/testdata/labelary_i18n/fonts/*-OFL.txt text eol=lf

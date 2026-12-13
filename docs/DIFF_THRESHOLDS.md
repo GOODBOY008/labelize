@@ -41,6 +41,21 @@ snippet (Table 1 bar code types, `b` 2-D bar codes, `GW`/`X`/`LS`/`LW`)
 uses the renderer baseline as its reference (0.00 % at rest), so its
 tolerance only guards against regressions in the covered EPL paths.
 
+### Labelary FAQ international text
+
+The [17 FAQ fixtures](../testdata/labelary_i18n/README.md) retain the viewer
+canvas for each job. Both dimensions must match. Each entry in
+[cases.json](../testdata/labelary_i18n/cases.json) sets a maximum whole-page
+difference and a minimum ink intersection over union (IoU). Compute IoU at
+the original coordinates using pixels below 128 as ink. No alignment or
+rescaling is applied. Both gates must pass. The [FAQ report](../testdata/diffs/diff_report_labelary_i18n.txt)
+lists both measurements and their limits.
+
+The Hebrew case needs a registered fallback for font 0. Its different
+ascender places the text lower than Labelary's reference. A blank page
+would differ by only 2.27% on this sample, so the ink check is essential.
+The limits track the current substitutes and do not establish printer fidelity.
+
 ## Diff Categories
 
 ### Reverse encoding (`testdata/reverse/`)
