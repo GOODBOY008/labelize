@@ -162,6 +162,7 @@ impl Faces<'_> {
                                 start,
                                 line.clusters.len() - 1,
                                 PlacedGlyph {
+                                    alternate: false,
                                     character: ch,
                                     extracted: Some(actual.to_owned()),
                                     glyph,
@@ -510,7 +511,7 @@ pub(super) fn layout(
             }
             if !glyphs.is_empty() {
                 let mut layout = TextLayout {
-                    face: assets[run.face].clone(),
+                    fonts: super::text_layout::PaintFonts::new(assets[run.face].clone()),
                     glyphs,
                     buffer: buffer.clone(),
                 };

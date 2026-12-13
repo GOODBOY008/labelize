@@ -535,6 +535,18 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
     include_str!("../licenses/Unifont-OFL.txt"),
     r##"</pre>
     </details>
+    <details lang="en">
+      <summary>Roboto Condensed Bold · Apache License 2.0</summary>
+      <pre id="roboto-condensed-license">"##,
+    include_str!("../licenses/Roboto-Condensed-Apache2.txt"),
+    r##"</pre>
+    </details>
+    <details lang="en">
+      <summary>Roboto Flex · SIL Open Font License 1.1</summary>
+      <pre id="roboto-flex-license">"##,
+    include_str!("../licenses/Roboto-Flex-OFL.txt"),
+    r##"</pre>
+    </details>
     <p class="about-links">
       <a href="https://github.com/GOODBOY008/labelize" data-i18n="about.gh">GitHub source</a> ·
       <a href="https://www.npmjs.com/package/@goodboy008/labelize-wasm" data-i18n="about.npm">npm package</a> ·

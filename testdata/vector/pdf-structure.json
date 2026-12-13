@@ -26,8 +26,13 @@
             "nonpainting_runs": 0
           },
           {
+            "name": "LabelizeFlex-675-60-34",
+            "painted_runs": 119,
+            "nonpainting_runs": 0
+          },
+          {
             "name": "RobotoCondensed-Bold",
-            "painted_runs": 143,
+            "painted_runs": 24,
             "nonpainting_runs": 0
           }
         ],
@@ -51,9 +56,9 @@
         "image_draws": 0,
         "inline_image_draws": 0,
         "path_segments": {
-          "h": 453,
-          "l": 1359,
-          "m": 453
+          "h": 472,
+          "l": 1416,
+          "m": 472
         },
         "fonts": [
           {
@@ -62,8 +67,13 @@
             "nonpainting_runs": 0
           },
           {
+            "name": "LabelizeFlex-675-60-34",
+            "painted_runs": 381,
+            "nonpainting_runs": 0
+          },
+          {
             "name": "RobotoCondensed-Bold",
-            "painted_runs": 448,
+            "painted_runs": 67,
             "nonpainting_runs": 0
           }
         ],
@@ -87,9 +97,9 @@
         "image_draws": 0,
         "inline_image_draws": 0,
         "path_segments": {
-          "h": 787,
-          "l": 2361,
-          "m": 787
+          "h": 788,
+          "l": 2364,
+          "m": 788
         },
         "fonts": [
           {
@@ -98,8 +108,13 @@
             "nonpainting_runs": 0
           },
           {
+            "name": "LabelizeFlex-675-60-34",
+            "painted_runs": 380,
+            "nonpainting_runs": 0
+          },
+          {
             "name": "RobotoCondensed-Bold",
-            "painted_runs": 461,
+            "painted_runs": 81,
             "nonpainting_runs": 0
           }
         ],
@@ -317,8 +332,13 @@
             "nonpainting_runs": 6
           },
           {
+            "name": "LabelizeFlex-675-60-34",
+            "painted_runs": 62,
+            "nonpainting_runs": 0
+          },
+          {
             "name": "RobotoCondensed-Bold",
-            "painted_runs": 74,
+            "painted_runs": 12,
             "nonpainting_runs": 0
           }
         ],
@@ -349,8 +369,13 @@
         },
         "fonts": [
           {
+            "name": "LabelizeFlex-675-60-34",
+            "painted_runs": 9,
+            "nonpainting_runs": 0
+          },
+          {
             "name": "RobotoCondensed-Bold",
-            "painted_runs": 10,
+            "painted_runs": 1,
             "nonpainting_runs": 0
           }
         ],

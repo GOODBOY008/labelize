@@ -172,6 +172,97 @@ fn local_font_paths_resolve_relative_to_the_manifest() {
     assert!(fs::read(dir.join("job.png")).unwrap() == expected);
 }
 
+// Exercise the override without requiring or shipping any commercial font.
+// Only the PostScript name on a temporary open-source test face is synthetic.
+fn condensed_test_face(source: &[u8]) -> Vec<u8> {
+    use rustybuzz::ttf_parser::RawFace;
+    use write_fonts::{
+        tables::name::{Name, NameRecord},
+        types::{NameId, Tag},
+        FontBuilder,
+    };
+    let name = Name::new(vec![NameRecord::new(
+        3,
+        1,
+        0x409,
+        NameId::POSTSCRIPT_NAME,
+        "HelveticaNeue-CondensedBold".to_owned().into(),
+    )]);
+    let original = RawFace::parse(source, 0).unwrap();
+    let mut font = FontBuilder::new();
+    for record in original.table_records {
+        font.add_raw(
+            Tag::new(&record.tag.to_bytes()),
+            original.table(record.tag).unwrap(),
+        );
+    }
+    font.add_table(&name).unwrap().build()
+}
+
+#[test]
+fn condensed_override_is_local_to_unicode_jobs_and_matches_the_manifest() {
+    let font = condensed_test_face(include_bytes!("../src/assets/fonts/DejaVuSansMono.ttf"));
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::create_dir(dir.join("registry")).unwrap();
+    fs::write(dir.join("registry/face.ttf"), &font).unwrap();
+    fs::write(
+        dir.join("registry/fonts.json"),
+        r#"{"fonts":[],"helvetica_neue_condensed_bold":"face.ttf"}"#,
+    )
+    .unwrap();
+    let builder = labelize::FontRegistry::builder()
+        .with_embedded_fonts()
+        .with_helvetica_neue_condensed_bold(font.as_slice())
+        .unwrap();
+    assert!(builder
+        .clone()
+        .with_helvetica_neue_condensed_bold(font)
+        .is_err());
+    let registry = builder.build().unwrap();
+    assert!(registry.entries().is_empty());
+    assert!(format!("{registry:?}").len() < 512);
+    let job = "^XA^CI28^FO8,8^A0N,32,32^FDAbZ 205^FS^XZ";
+    fs::write(dir.join("job.zpl"), job).unwrap();
+    cli(
+        dir,
+        &[
+            "convert",
+            "job.zpl",
+            "--text-mode",
+            "unicode",
+            "--font-config",
+            "registry/fonts.json",
+        ],
+    );
+    let render = |mode: TextOptions, input: &str| {
+        render_png_with_text_options(
+            input.as_bytes(),
+            size(),
+            Default::default(),
+            mode.with_font_registry(registry.clone()),
+        )
+        .unwrap()
+        .bytes
+    };
+    let pixel_bytes = render(TextOptions::unicode(), job);
+    assert!(fs::read(dir.join("job.png")).unwrap() == pixel_bytes);
+    assert!(pixel_bytes != expected_png(job));
+    assert!(
+        render(TextOptions::default(), job) == render_png(job.as_bytes(), size()).unwrap().bytes
+    );
+    assert!(render(TextOptions::unicode(), MIXED_SCRIPT) == expected_png(MIXED_SCRIPT));
+}
+
+#[test]
+fn condensed_override_rejects_an_incomplete_face() {
+    let symbols = condensed_test_face(include_bytes!("../src/assets/fonts/ZplGSCustom.ttf"));
+    let error = labelize::FontRegistry::builder()
+        .with_helvetica_neue_condensed_bold(symbols)
+        .unwrap_err();
+    assert!(error.to_string().contains("lacks an outline"), "{error}");
+}
+
 #[test]
 fn invalid_text_options_and_font_manifests_fail_before_replacing_output() {
     let tmp = tempfile::tempdir().unwrap();
@@ -229,6 +320,21 @@ fn invalid_text_options_and_font_manifests_fail_before_replacing_output() {
         let error = String::from_utf8_lossy(&result.stderr);
         assert!(!result.status.success(), "{entries}");
         assert!(error.contains(message), "{entries}: {error}");
+    }
+    for (path, message) in [
+        ("mono.ttf", "HelveticaNeue-CondensedBold"),
+        ("large.ttf", "16 MiB"),
+        ("missing.ttf", "missing.ttf"),
+    ] {
+        fs::write(
+            dir.join("fonts.json"),
+            format!(r#"{{"fonts":[],"helvetica_neue_condensed_bold":"{path}"}}"#),
+        )
+        .unwrap();
+        let result = run(dir, &args);
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success(), "{path}");
+        assert!(error.contains(message), "{path}: {error}");
     }
     assert_eq!(fs::read(dir.join("job.png")).unwrap(), b"previous");
 }

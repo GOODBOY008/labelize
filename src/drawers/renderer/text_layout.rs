@@ -6,9 +6,8 @@ use super::*;
 
 #[derive(Clone, Debug)]
 pub(crate) struct PlacedGlyph {
-    #[cfg_attr(not(feature = "vector"), allow(dead_code))]
+    pub alternate: bool,
     pub character: char,
-    #[cfg_attr(not(feature = "vector"), allow(dead_code))]
     pub extracted: Option<String>,
     pub glyph: ab_glyph::Glyph,
     pub x: i32,
@@ -34,17 +33,104 @@ pub(crate) use crate::text::resolver::FontSource as LayoutFont;
 
 #[derive(Clone, Debug)]
 pub(crate) struct TextLayout {
-    pub face: LayoutFont,
+    pub fonts: PaintFonts,
     pub glyphs: Vec<PlacedGlyph>,
     pub buffer: Option<TextBuffer>,
 }
 
+/// Keep one logical line and one rotation buffer even when two outline
+/// fonts paint it. The original face remains the sole source of advances.
+#[derive(Clone, Debug)]
+pub(crate) struct PaintFonts {
+    base: LayoutFont,
+    alternate: Option<LayoutFont>,
+}
+
+impl PaintFonts {
+    pub(super) fn new(base: LayoutFont) -> Self {
+        Self {
+            base,
+            alternate: None,
+        }
+    }
+
+    pub(super) fn runs<'a>(
+        &'a self,
+        glyphs: &'a [PlacedGlyph],
+    ) -> impl Iterator<Item = (&'a LayoutFont, &'a [PlacedGlyph])> {
+        glyphs
+            .chunk_by(|a, b| a.alternate == b.alternate)
+            .map(|run| {
+                let face = if run[0].alternate {
+                    self.alternate
+                        .as_ref()
+                        .expect("calibrated glyph requires its outline face")
+                } else {
+                    &self.base
+                };
+                (face, run)
+            })
+    }
+}
+
 impl TextLayout {
+    /// Apply after wrapping and shaping, before clipping or painting. The
+    /// base glyph ID check excludes ligatures and alternate shaped glyphs.
+    fn calibrate_latin(&mut self, options: &crate::TextOptions) -> Result<(), String> {
+        use crate::tuning::{condensed, FONT0_CAP_SCALE, FONT0_RATIO};
+        use std::sync::{Arc, LazyLock};
+        if self.fonts.base != LayoutFont::Resident(FontFace::CondensedBold)
+            || !self
+                .glyphs
+                .iter()
+                .any(|g| g.character.is_ascii_alphanumeric())
+        {
+            return Ok(());
+        }
+        static FLEX: LazyLock<Arc<[u8]>> =
+            LazyLock::new(|| Arc::from(crate::assets::FONT_ZERO_LATIN));
+        let (bytes, calibration, snap_small) = match options.fonts.helvetica_neue_condensed_bold() {
+            Some(face) if options.is_unicode() => (face, &condensed::HELVETICA_NEUE, false),
+            _ => (&*FLEX, &condensed::ROBOTO_FLEX, true),
+        };
+        let font = FontRef::try_from_slice(bytes).map_err(|e| e.to_string())?;
+        let base =
+            FontRef::try_from_slice(self.fonts.base.ttf_data()).map_err(|e| e.to_string())?;
+        self.fonts.alternate = Some(LayoutFont::Supplied(bytes.clone()));
+        for placed in &mut self.glyphs {
+            let Some(i) = condensed::index(placed.character) else {
+                continue;
+            };
+            let g = &mut placed.glyph;
+            if g.id != base.glyph_id(placed.character)
+                || placed.extracted.as_ref().is_some_and(|s| s.len() != 1)
+            {
+                continue;
+            }
+            let [sx, sy, dx, dy] = calibration[i];
+            g.id = font.glyph_id(placed.character);
+            g.position.x += g.scale.x / (FONT0_RATIO as f32 * 120.) * dx;
+            g.position.y += g.scale.y / (FONT0_CAP_SCALE as f32 * 120.) * dy;
+            // At small sizes align the cap-height ink (digits and capitals)
+            // to whole dot rows. Keep the measured x-height and descender
+            // placement for lowercase letters. See the font 0 probe notes.
+            let h = (g.scale.y / FONT0_CAP_SCALE as f32).round();
+            if snap_small && h < 20.0 && !placed.character.is_ascii_lowercase() {
+                g.position.y -= (0.75 * h).fract() + crate::tuning::TEXT_Y_OFFSET as f32;
+            }
+            g.scale.x *= sx;
+            g.scale.y *= sy;
+            placed.alternate = true;
+        }
+        // The new ink may overhang the base face's measured extents.
+        // Grow only the temporary rotation buffer, before explicit block clips.
+        expand_buffer_for_face(self, &font, true)
+    }
+
     pub(crate) fn draw(&self, canvas: &mut RgbaImage) -> Result<(), String> {
-        let font = FontRef::try_from_slice(self.face.ttf_data()).map_err(|e| e.to_string())?;
         if let Some(buffer) = &self.buffer {
             let mut image = RgbaImage::from_pixel(buffer.width, buffer.height, Rgba([0, 0, 0, 0]));
-            self.draw_glyphs(&mut image, &font);
+            self.draw_glyphs(&mut image)?;
             let image = match buffer.orientation {
                 FieldOrientation::Rotated90 => rotate_90(&image),
                 FieldOrientation::Rotated180 => rotate_180(&image),
@@ -53,24 +139,28 @@ impl TextLayout {
             };
             overlay_at(canvas, &image, buffer.x, buffer.y);
         } else {
-            self.draw_glyphs(canvas, &font);
+            self.draw_glyphs(canvas)?;
         }
         Ok(())
     }
 
-    fn draw_glyphs(&self, canvas: &mut RgbaImage, font: &FontRef) {
-        for placed in &self.glyphs {
-            if let Some(outline) = font.outline_glyph(placed.glyph.clone()) {
-                blit_glyph(
-                    canvas,
-                    placed.color,
-                    &outline,
-                    placed.x,
-                    placed.y,
-                    placed.dedot,
-                );
+    fn draw_glyphs(&self, canvas: &mut RgbaImage) -> Result<(), String> {
+        for (face, glyphs) in self.fonts.runs(&self.glyphs) {
+            let font = FontRef::try_from_slice(face.ttf_data()).map_err(|e| e.to_string())?;
+            for placed in glyphs {
+                if let Some(outline) = font.outline_glyph(placed.glyph.clone()) {
+                    blit_glyph(
+                        canvas,
+                        placed.color,
+                        &outline,
+                        placed.x,
+                        placed.y,
+                        placed.dedot,
+                    );
+                }
             }
         }
+        Ok(())
     }
 }
 
@@ -148,6 +238,26 @@ pub(crate) fn layouts(
         state.update_automatic_text_position(text, f64::from(width));
         return Ok(field);
     }
+    let mut field = layout_unclipped(text, state, options)?;
+    if text
+        .font
+        .resources
+        .as_ref()
+        .is_some_and(|r| r.calibrated_latin)
+    {
+        for run in &mut field.runs {
+            run.calibrate_latin(options)
+                .map_err(LabelizeError::Render)?;
+        }
+    }
+    Ok(field)
+}
+
+fn layout_unclipped(
+    text: &TextField,
+    state: &mut DrawerState,
+    options: &crate::TextOptions,
+) -> Result<FieldLayout, LabelizeError> {
     use unicode_normalization::{is_nfc_quick, IsNormalized, UnicodeNormalization};
     // Normalize only display text. Never rewrite printer data or barcode bytes.
     let mut normalized;
@@ -649,7 +759,7 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
 
         if buf_w == 0 || buf_h == 0 {
             return Ok(TextLayout {
-                face: LayoutFont::Resident(face),
+                fonts: PaintFonts::new(LayoutFont::Resident(face)),
                 glyphs,
                 buffer: None,
             });
@@ -797,7 +907,7 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
         }
 
         return Ok(TextLayout {
-            face: LayoutFont::Resident(face),
+            fonts: PaintFonts::new(LayoutFont::Resident(face)),
             glyphs,
             buffer: Some(TextBuffer {
                 width: buf_w,
@@ -810,7 +920,7 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
     }
 
     Ok(TextLayout {
-        face: LayoutFont::Resident(face),
+        fonts: PaintFonts::new(LayoutFont::Resident(face)),
         glyphs,
         buffer: None,
     })
@@ -1093,6 +1203,14 @@ pub(super) fn update_directed_position(
 /// the page. Reverse pens can reach left of the origin; vertical pens can
 /// extend far below it. Ink bounds include overhanging accents and descenders.
 pub(super) fn expand_buffer_to_ink(layout: &mut TextLayout, font: &FontRef) -> Result<(), String> {
+    expand_buffer_for_face(layout, font, false)
+}
+
+fn expand_buffer_for_face(
+    layout: &mut TextLayout,
+    font: &FontRef,
+    alternate: bool,
+) -> Result<(), String> {
     let Some(buffer) = &mut layout.buffer else {
         return Ok(());
     };
@@ -1100,7 +1218,7 @@ pub(super) fn expand_buffer_to_ink(layout: &mut TextLayout, font: &FontRef) -> R
     let mut min_y = 0i64;
     let mut max_x = buffer.width as i64;
     let mut max_y = buffer.height as i64;
-    for placed in &layout.glyphs {
+    for placed in layout.glyphs.iter().filter(|g| g.alternate == alternate) {
         if let Some(outline) = font.outline_glyph(placed.glyph.clone()) {
             let bounds = outline.px_bounds();
             min_x = min_x.min(placed.x as i64 + bounds.min.x.floor() as i64);
@@ -1115,6 +1233,9 @@ pub(super) fn expand_buffer_to_ink(layout: &mut TextLayout, font: &FontRef) -> R
     let bottom = max_y - buffer.height as i64;
     let width = max_x - min_x;
     let height = max_y - min_y;
+    if alternate && (width > 32000 || height > 32000 || width * height > 16 * 1024 * 1024) {
+        return Err("Text field is too large".into());
+    }
     if width > i32::MAX as i64 || height > i32::MAX as i64 {
         return Err("directed text exceeds layout coordinate limits".to_owned());
     }
@@ -1192,6 +1313,7 @@ fn draw_text_snapped(
             w += crate::tuning::font0_advance_delta(c) as f32 * scale.y * width_ratio;
         }
         glyphs.push(PlacedGlyph {
+            alternate: false,
             character: c,
             extracted: None,
             glyph: glyph.clone(),

@@ -28,6 +28,8 @@ def verify_archive(archive: Path, suite: str) -> None:
                     ./labelize convert /sample.zpl -o /out/sample.png
                     ./labelize convert /sample.zpl --type pdf --mode vector -o /out/sample.pdf
                     test -s Unifont-OFL.txt
+                    test -s Roboto-Condensed-Apache2.txt
+                    test -s Roboto-Flex-OFL.txt
                 """,
             ],
             check=True,

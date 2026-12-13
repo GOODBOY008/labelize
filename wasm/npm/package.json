@@ -29,7 +29,9 @@
     "init.mjs",
     "init.d.ts",
     "README.md",
-    "Unifont-OFL.txt"
+    "Unifont-OFL.txt",
+    "Roboto-Condensed-Apache2.txt",
+    "Roboto-Flex-OFL.txt"
   ],
   "sideEffects": true,
   "engines": {

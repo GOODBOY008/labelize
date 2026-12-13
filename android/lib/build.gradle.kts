@@ -10,7 +10,10 @@ version = "1.6.0"
 
 val fontLicenseDir = layout.buildDirectory.dir("generated/fontLicenseAssets")
 val fontLicenseAssets = tasks.register<Sync>("prepareFontLicenseAssets") {
-    from(rootProject.file("../licenses/Unifont-OFL.txt")) { into("labelize/licenses") }
+    from(rootProject.file("../licenses")) {
+        include("Unifont-OFL.txt", "Roboto-Condensed-Apache2.txt", "Roboto-Flex-OFL.txt")
+        into("labelize/licenses")
+    }
     into(fontLicenseDir)
 }
 

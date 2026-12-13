@@ -49,10 +49,12 @@ jobs:
         if: matrix.package == 'tar'
         run: |
           tar czf ${{ matrix.artifact }} -C target/${{ matrix.target }}/release ${{ matrix.binary }} \
-            -C "$GITHUB_WORKSPACE/licenses" Unifont-OFL.txt
+            -C "$GITHUB_WORKSPACE/licenses" Unifont-OFL.txt Roboto-Condensed-Apache2.txt Roboto-Flex-OFL.txt
       - name: Package (zip)
         if: matrix.package == 'zip'
-        run: python -m zipfile -c ${{ matrix.artifact }} target/${{ matrix.target }}/release/${{ matrix.binary }} licenses/Unifont-OFL.txt
+        run: >-
+          python -m zipfile -c ${{ matrix.artifact }} target/${{ matrix.target }}/release/${{ matrix.binary }}
+          licenses/Unifont-OFL.txt licenses/Roboto-Condensed-Apache2.txt licenses/Roboto-Flex-OFL.txt
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
@@ -82,7 +84,7 @@ jobs:
           mkdir -p /tmp/wasm-bundle
           cp npm/labelize_wasm.js npm/labelize_wasm_bg.js npm/labelize_wasm_bg.wasm \
              npm/labelize_wasm.d.ts npm/labelize_wasm_bg.wasm.d.ts \
-             npm/init.mjs npm/init.d.ts npm/README.md npm/Unifont-OFL.txt \
+             npm/init.mjs npm/init.d.ts npm/README.md npm/Unifont-OFL.txt npm/Roboto-Condensed-Apache2.txt npm/Roboto-Flex-OFL.txt \
              /tmp/wasm-bundle/
           cd /tmp/wasm-bundle
           zip -r labelize-wasm-wasm32.zip .
@@ -117,7 +119,7 @@ jobs:
         run: |
           mkdir -p /tmp/aar-bundle
           cp android/lib/build/outputs/aar/lib-release.aar /tmp/aar-bundle/labelize-android-release.aar
-          cp android/README.md licenses/Unifont-OFL.txt /tmp/aar-bundle/
+          cp android/README.md licenses/Unifont-OFL.txt licenses/Roboto-Condensed-Apache2.txt licenses/Roboto-Flex-OFL.txt /tmp/aar-bundle/
           cd /tmp/aar-bundle
           zip -r labelize-android-aar.zip .
           mv labelize-android-aar.zip "$GITHUB_WORKSPACE/"

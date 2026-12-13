@@ -1,8 +1,10 @@
 use std::io::Read;
 use std::sync::LazyLock;
 
-/// Font 0 substitute: Roboto Condensed Bold, subset to the font-0 character
-/// set plus the Latin Extended-A glyphs Labelary renders (see issue #65).
+/// Static Roboto Flex 3.200 subset (SIL OFL 1.1) for calibrated Latin ink.
+pub static FONT_ZERO_LATIN: &[u8] = include_bytes!("fonts/RobotoFlexFont0.ttf");
+/// Font 0 spacing and remaining glyphs: Roboto Condensed Bold 3.008 with the calibrated
+/// character map and vertical metrics from tools/fonts/subset_roboto.py.
 /// Apache-2.0; see licenses/Roboto-Condensed-Apache2.txt.
 pub static FONT_ZERO_SUBSTITUTE: &[u8] = include_bytes!("fonts/RobotoCondensedBoldFont0.ttf");
 pub static FONT_DEJAVU_SANS_MONO: &[u8] = include_bytes!("fonts/DejaVuSansMono.ttf");

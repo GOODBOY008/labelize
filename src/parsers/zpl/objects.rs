@@ -116,7 +116,18 @@ impl Fonts {
         }
     }
     pub fn bind(&self, mut font: FontInfo) -> FontInfo {
+        let calibrated_latin = font.face == crate::elements::font_face::FontFace::CondensedBold;
         if self.files.is_empty() && self.links.is_empty() && self.properties.is_none() {
+            if calibrated_latin {
+                static LATIN: std::sync::LazyLock<Arc<FontResources>> =
+                    std::sync::LazyLock::new(|| {
+                        Arc::new(FontResources {
+                            calibrated_latin: true,
+                            ..Default::default()
+                        })
+                    });
+                font.resources = Some(LATIN.clone());
+            }
             return font;
         }
         let name = if font.name.len() == 1 {
@@ -132,8 +143,13 @@ impl Fonts {
             .filter_map(|(_, ext)| self.files.get(ext).map(|f| f.bytes.clone()))
             .take(5)
             .collect();
-        if primary.is_some() || !fallbacks.is_empty() || self.properties.is_some() {
+        if calibrated_latin
+            || primary.is_some()
+            || !fallbacks.is_empty()
+            || self.properties.is_some()
+        {
             font.resources = Some(Arc::new(FontResources {
+                calibrated_latin: calibrated_latin && primary.is_none(),
                 primary: primary.map(|f| f.bytes.clone()),
                 native_cell: primary.and_then(|f| f.cell),
                 fallbacks,

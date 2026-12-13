@@ -8,6 +8,9 @@ on:
       - '.github/workflows/linux-gnu-archive.yml'
       - '.github/workflows/release.yml'
       - 'Dockerfile'
+      - 'licenses/Unifont-OFL.txt'
+      - 'licenses/Roboto-Condensed-Apache2.txt'
+      - 'licenses/Roboto-Flex-OFL.txt'
       - '.dockerignore'
       - 'e2e/cli/test_linux_archive.py'
       - 'e2e/testdata/sample.zpl'
@@ -36,8 +39,8 @@ jobs:
           target: linux-dist
           outputs: type=local,dest=${{ runner.temp }}/linux-dist
           cache-from: type=gha,scope=linux-amd64
-      - name: Package the CLI and font license
-        run: tar -czf "$ARCHIVE" -C "$RUNNER_TEMP/linux-dist" labelize Unifont-OFL.txt
+      - name: Package the CLI and font licenses
+        run: tar -czf "$ARCHIVE" -C "$RUNNER_TEMP/linux-dist" labelize Unifont-OFL.txt Roboto-Condensed-Apache2.txt Roboto-Flex-OFL.txt
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.ARCHIVE }}

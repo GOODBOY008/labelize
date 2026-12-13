@@ -8,6 +8,14 @@ distributed under the [MIT license](LICENSE). The shared fixtures include
 Studio exports and the independently captured native printer jobs.
 [Studio source](https://github.com/GOODBOY008/labelize-studio) · [Fixture provenance](testdata/templates/README.md)
 
+## Font 0
+
+Labelize uses Roboto Flex 3.200 for ASCII letters and digits and Roboto
+Condensed Bold 3.008 for spacing and the other supported characters.
+See [font sources and modifications](THIRD_PARTY_LICENSES.md#roboto-flex-font-0-letters-and-digits),
+[Roboto Flex OFL](licenses/Roboto-Flex-OFL.txt) and
+[Roboto Condensed Apache License](licenses/Roboto-Condensed-Apache2.txt).
+
 ## Legacy Data Matrix ECC 000-140
 
 `src/barcodes/datamatrix_legacy.rs` is adapted from David Block's QR Atelier

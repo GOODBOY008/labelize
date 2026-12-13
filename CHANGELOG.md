@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- ZPL font 0 now draws Latin letters and digits with calibrated Roboto
+  Flex 3.200. Roboto Condensed Bold 3.008 preserves spacing and other
+  glyphs. Release packages include both font licenses. Users with a suitable
+  commercial license can [supply Helvetica Neue Condensed Bold](docs/LANGUAGES.md#zpl-font-0)
+  for the closest match in our Labelary comparison.
+
 ## [1.13.1] - 2026-12-11
 
 ### Fixed

@@ -19,7 +19,7 @@ use crate::tuning;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum FontFace {
     /// Scalable condensed-bold substitute (ZPL font 0): per-glyph advance
-    /// calibration, 0.75-cap em, Roboto Condensed Bold.
+    /// calibration, 0.75-cap em, Roboto Condensed Bold metrics.
     CondensedBold,
     /// Scalable monospace substitute with its own vertical model (ZPL font 1).
     ScalableMono,
@@ -164,6 +164,57 @@ mod tests {
         assert_eq!(FontFace::ScalableMono.ttf_data(), FONT_DEJAVU_SANS_MONO);
         assert_eq!(FontFace::BitmapMono.ttf_data(), FONT_DEJAVU_SANS_MONO);
         assert_eq!(FontFace::Mono.ttf_data(), FONT_DEJAVU_SANS_MONO);
+    }
+
+    #[test]
+    fn condensed_bold_keeps_the_calibrated_cell_and_extended_glyphs() {
+        use rustybuzz::ttf_parser::Face;
+
+        let font = Face::parse(FontFace::CondensedBold.ttf_data(), 0).unwrap();
+        assert_eq!(font.weight().to_number(), 700);
+        assert_eq!(font.units_per_em(), 2048);
+        assert_eq!((font.ascender(), font.descender()), (2146, -555));
+        assert_eq!(font.capital_height(), Some(1456));
+        // These fractions and the stress mark are missing in the web build.
+        // The character sweeps derive coverage from the actual cmap, so also
+        // check these and the expected Latin Extended-A coverage explicitly.
+        for ch in "ˈ⅓⅔ĂăĐđŢţ".chars() {
+            assert!(font.glyph_index(ch).is_some(), "missing {ch}");
+        }
+        for ch in "ȘșȚțĦħ中".chars() {
+            assert!(font.glyph_index(ch).is_none(), "unexpected {ch}");
+        }
+    }
+
+    #[test]
+    fn flex_outlines_keep_pdf_word_spacing_and_license() {
+        use ab_glyph::{Font, FontRef};
+        use rustybuzz::ttf_parser::{name_id::LICENSE, Face};
+        use tuning::{condensed, font0_advance_delta, FONT0_CAP_SCALE, FONT0_RATIO};
+
+        let bytes = crate::assets::FONT_ZERO_LATIN;
+        let flex = FontRef::try_from_slice(bytes).unwrap();
+        let base = FontRef::try_from_slice(FONT_ZERO_SUBSTITUTE).unwrap();
+        let face = Face::parse(bytes, 0).unwrap();
+        let license = include_str!("../../licenses/Roboto-Flex-OFL.txt");
+        assert!(face
+            .names()
+            .into_iter()
+            .any(|n| { n.name_id == LICENSE && n.to_string().as_deref() == Some(license) }));
+        for (i, c) in ('0'..='9').chain('A'..='Z').chain('a'..='z').enumerate() {
+            assert_eq!(condensed::index(c), Some(i));
+            let id = flex.glyph_id(c);
+            assert!(id.0 != 0 && flex.outline(id).is_some(), "missing {c}");
+            let width = base.h_advance_unscaled(base.glyph_id(c)) / base.height_unscaled()
+                + (font0_advance_delta(c) * FONT0_CAP_SCALE / FONT0_RATIO) as f32;
+            let scale = condensed::ROBOTO_FLEX[i][0];
+            let expected = (width * flex.height_unscaled() / scale).round();
+            assert_eq!(flex.h_advance_unscaled(id), expected, "width for {c}");
+        }
+        for c in " ˈ⅓⅔ĂăĐđŢţ中".chars() {
+            assert_eq!(condensed::index(c), None);
+            assert_eq!(flex.glyph_id(c).0, 0);
+        }
     }
 
     #[test]
