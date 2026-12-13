@@ -305,8 +305,27 @@ P/N 88-2302-01), Appendix B "Sample Programs".
 
 | Fixture | Source | Content | Adaptation |
 |---|---|---|---|
-| `dpl_real_manual_component` | Figure B-1 sample (Basic/C/ASCII programs) | Electronic component label: smooth font 9 (`008` = A18), Code 39 `a` with 6:2 modules, `H07`/`D11` | none — verbatim sample |
-| `dpl_real_manual_order` | "VB Application Generating DPL" sample | Order-picking label: font 9 headings/values, five Code 39 fields, box record | field values filled in with plausible data (`SO-44715`, `NORTHWIND SUPPLY`, …); the `1Y…SLANT1` stored-image record is dropped (the sample omits the SLANT1 image download); the `~`-alternative STX is written as the standard 0x02 byte |
+| `dpl_real_manual_component` | Figure B-1 sample (Basic/C/ASCII programs) | Electronic component label: smooth font 9 (`008` = A30), Code 39 `a` with 6:2 modules, `H07`/`D11` | none — verbatim sample |
+| `dpl_real_manual_order` | "VB Application Generating DPL" sample | Order-picking label: font 9 headings/values, two Code 39 fields, box record | field values filled in with plausible data (`SO-44715`, `NORTHWIND SUPPLY`, …); the `1Y…SLANT1` stored-image record is dropped (the sample omits the SLANT1 image download); the `~`-alternative STX is written as the standard 0x02 byte |
+
+These two previews use three dots per hundredth of an inch. Both tests
+parse the original bytes with `DplParser::with_dpi(300)`. The captured
+pixel dimensions define the canvas. Its integer 12 dots/mm setting only
+converts those dimensions to the renderer's page size. For ordinary jobs
+`with_dpmm(12)` still means 304.8 dpi.
+
+- On the 1181 × 590 component label, `1a6210000000050590PCS` starts at
+  column 50 (150 dots) and row 0. Height `100` spans 300 dots, from y=290
+  through y=589.
+- On the 944 × 1358 order label, the first barcode's row 420 puts its
+  bottom edge 1260 dots above the page bottom. Clipping its 150-dot height
+  leaves 98 rows visible. The second barcode spans y=377 through y=496.
+
+The [DPL manual, section 8.4](http://scaleservice.net/manuals/datamax/MDPL.pdf#page=83)
+defines Code 39 widths in dots. Both inputs request wide and narrow
+elements of 6 and 2 dots. The Evolabel captures show 6 and 3 dots.
+Labelize keeps the requested widths. The previews are useful for checking
+position and height, but their widths are not a printer measurement.
 
 Current per-fixture tolerances are in [Diff thresholds](DIFF_THRESHOLDS.md);
 regenerated measurements are in `testdata/diffs/diff_report_unit.txt`. External

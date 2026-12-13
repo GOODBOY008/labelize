@@ -1273,13 +1273,19 @@ fn element_from_bottom(element: &LabelElement) -> bool {
     }
 }
 
+/// Preserve negative origins so the canvas clips overhanging ink instead
+/// of shifting the entire object down and changing its bottom edge.
+fn top_from_bottom(canvas_h: u32, row: i32, height: i32) -> i32 {
+    (canvas_h as i32).saturating_sub(row).saturating_sub(height)
+}
+
 /// Re-anchor a bottom-of-label-origin element in top-down coordinates.
 /// Returns `None` when the element is not bottom-anchored (or is drawn
 /// from an encoded image, whose true extents only the image typesetter
 /// knows).
 fn flip_from_bottom(element: &LabelElement, canvas_h: u32) -> Option<LabelElement> {
     fn shift(pos: &mut LabelPosition, height: i32, canvas_h: u32) {
-        pos.y = (canvas_h as i32 - pos.y - height).max(0);
+        pos.y = top_from_bottom(canvas_h, pos.y, height);
         pos.from_bottom = false;
     }
     if !element_from_bottom(element) {
@@ -1343,7 +1349,7 @@ fn adjust_typeset_position(
         // offsets below in top-down coordinates.
         let flipped = LabelPosition {
             x: pos.x,
-            y: (canvas_h as i32 - pos.y - height).max(0),
+            y: top_from_bottom(canvas_h, pos.y, height),
             calculate_from_bottom: pos.calculate_from_bottom,
             automatic_position: pos.automatic_position,
             from_bottom: false,

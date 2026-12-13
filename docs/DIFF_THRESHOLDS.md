@@ -175,8 +175,8 @@ informational.
 | cpcl_real_asset_tag | cpcl | 17.76 | 18.5 | labelixa reference (Labelixa/thermal-printer-examples corpus, MIT) |
 | cpcl_real_route_label | cpcl | 12.45 | 13.0 | labelixa reference; TEXT270 + BOX + Code 128 |
 | cpcl_real_receipt | cpcl | 9.68 | 10.5 | labelixa reference; text block + Code 128 |
-| dpl_real_manual_component | dpl | 14.49 | 16.0 | evolabel layout-view reference (manual Appendix B Fig B-1); font-substitute width delta |
-| dpl_real_manual_order | dpl | 9.75 | 13.0 | evolabel layout-view reference (manual Appendix B VB sample, adapted) |
+| dpl_real_manual_component | dpl | 12.66 | 13.0 | Appendix B component at 300 dpi. Code 39 is 300 dots high in both renders. The preview uses 3-dot narrow bars for a 2-dot request. |
+| dpl_real_manual_order | dpl | 6.68 | 7.0 | Appendix B order at 300 dpi. The top barcode has 98 visible rows. Residual differences include bar widths, smooth font metrics and overlapping fields. |
 | ean13 | zpl | 0.71 | 2.0 | Module-centered interpretation line (bars pixel-perfect) |
 | edi_triangle | zpl | 0.02 | 2.0 | Sub-pixel |
 | encodings_013 | zpl | 1.34 | 2.5 | Character encoding |

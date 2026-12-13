@@ -70,6 +70,37 @@ pub fn render_unit(language: Language, source: &[u8]) -> Vec<u8> {
     render_helpers::render_label_to_png(labels.first().expect("empty unit fixture"), options)
 }
 
+/// Both report and golden tests must bootstrap missing previews at the
+/// same physical size. Never use the generic 8 dot/mm unit page here.
+pub fn bootstrap_evolabel_dpl(name: &str, source: &[u8]) -> Vec<u8> {
+    let (width, height) = match name {
+        "dpl_real_manual_component" => (100, 50),
+        "dpl_real_manual_order" => (80, 115),
+        _ => panic!("missing DPL preview dimensions for {name}"),
+    };
+    crate::common::evolabel_client::evolabel_render(source, width, height).unwrap_or_else(|| {
+        eprintln!("[bootstrap] '{name}': using renderer baseline for DPL");
+        let dots = |mm| (f64::from(mm) * 300.0 / 25.4).floor() as u32;
+        render_evolabel_dpl(source, dots(width), dots(height))
+    })
+}
+
+/// The stored layout previews have three pixels per hundredth of an inch.
+/// Parse at their exact 300 dpi. The integer dpmm below only allocates the
+/// reference-sized canvas for the already positioned elements.
+pub fn render_evolabel_dpl(source: &[u8], width: u32, height: u32) -> Vec<u8> {
+    let labels = labelize::DplParser::with_dpi(300)
+        .parse(source)
+        .expect("parse DPL preview fixture");
+    let options = DrawerOptions {
+        label_width_mm: f64::from(width) / 12.0 - 1e-6,
+        label_height_mm: f64::from(height) / 12.0 - 1e-6,
+        dpmm: 12,
+        ..render_helpers::unit_options()
+    };
+    render_helpers::render_label_to_png(labels.first().expect("empty DPL fixture"), options)
+}
+
 /// Fetch a preview for a new snapshot and pad it to the declared canvas.
 /// Callers require existing artwork for all fixed references.
 pub fn bootstrap_preview(

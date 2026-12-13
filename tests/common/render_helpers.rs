@@ -67,7 +67,7 @@ pub fn render_epl_to_png(epl: &[u8], options: DrawerOptions) -> Vec<u8> {
     render_label_to_png(&labels[0], options)
 }
 
-/// Render with the TSPL SIZE or CPCL header dimensions when declared.
+/// Parse at the requested density and honor in-band dimensions when declared.
 pub fn render_sized_to_png(
     language: labelize::Language,
     source: &[u8],
@@ -87,10 +87,7 @@ pub fn render_sized_to_png(
 /// in-band label size (printer config does), so the canvas always comes
 /// from the given `options`.
 pub fn render_dpl_to_png(dpl: &[u8], options: DrawerOptions) -> Vec<u8> {
-    let parser = DplParser::new();
-    let labels = parser.parse(dpl).expect("DPL parse failed");
-    assert!(!labels.is_empty(), "no labels produced from DPL");
-    render_label_to_png(&labels[0], options)
+    render_sized_to_png(labelize::Language::Dpl, dpl, options)
 }
 
 /// Render a `LabelInfo` to PNG bytes using the given options.

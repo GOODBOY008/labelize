@@ -55,10 +55,12 @@ fn ensure_ref_png(path: &std::path::Path, content: &[u8], ext: &str) {
         render_helpers::render_sized_to_png(labelize::Language::Tspl, content, opts)
     } else if ext == "cpcl" {
         language_goldens::bootstrap_preview(labelize::Language::Cpcl, content, opts, (812, 1624))
+    } else if ext == "dpl" && name.starts_with("dpl_real_") {
+        language_goldens::bootstrap_evolabel_dpl(&name, content)
     } else if ext == "dpl" {
-        // DPL: renderer baseline (no public reference renderer exists).
+        // Synthetic DPL uses the unit canvas.
         eprintln!("[bootstrap] {}: DPL — renderer baseline", name);
-        render_helpers::render_dpl_to_png(content, opts)
+        render_helpers::render_dpl_to_png(content, render_helpers::unit_options())
     } else if ext != "epl" {
         // Labelary renders this size natively at 813×1626 — the exact default_options
         // canvas (see LABELARY_LABEL_SIZE_IN for why the mm-derived inch values must
@@ -165,24 +167,11 @@ fn scan_dirs(dirs: &[std::path::PathBuf]) -> Vec<ReportEntry> {
                     opts.clone(),
                 )
             }),
-            // DPL declares no label size: the synthetic fixtures' goldens
-            // use the unit canvas, while the real-provenance corpus
-            // (dpl_real_*) derives its canvas from the evolabel reference
-            // (dpmm 12) exactly like e2e_golden does.
             "dpl" => std::panic::catch_unwind(|| {
                 if name.starts_with("dpl_real_") {
-                    let ref_img =
-                        image::load_from_memory(&std::fs::read(&ref_png).unwrap_or_default()).ok();
-                    let opts = ref_img.map(|img| labelize::DrawerOptions {
-                        label_width_mm: img.width() as f64 / 12.0 - 1e-6,
-                        label_height_mm: img.height() as f64 / 12.0 - 1e-6,
-                        dpmm: 12,
-                        ..render_helpers::unit_options()
-                    });
-                    render_helpers::render_dpl_to_png(
-                        &content,
-                        opts.unwrap_or_else(render_helpers::unit_options),
-                    )
+                    let (width, height) =
+                        image::image_dimensions(&ref_png).expect("DPL reference size");
+                    language_goldens::render_evolabel_dpl(&content, width, height)
                 } else {
                     render_helpers::render_dpl_to_png(&content, render_helpers::unit_options())
                 }

@@ -1095,3 +1095,66 @@ fn canvas_dimensions_tolerate_float_roundoff_and_keep_fractional_dots() {
         assert_eq!(decode_png(&png).dimensions(), (expected, expected));
     }
 }
+
+#[test]
+fn dpl_preview_uses_the_requested_density_for_bar_height() {
+    let source = b"\x02L\rD11\r1a6210000000050590PCS\rE\r";
+    for (dpmm, x, height) in [(8, 102, 203), (12, 152, 305)] {
+        let png = render_helpers::render_dpl_to_png(
+            source,
+            DrawerOptions {
+                dpmm,
+                label_width_mm: 50.0,
+                label_height_mm: 50.0,
+                ..Default::default()
+            },
+        );
+        let image = image::load_from_memory(&png).unwrap().to_luma8();
+        let first_row = image.height() - height;
+        assert_eq!(image.get_pixel(x, first_row - 1)[0], 255);
+        assert_eq!(image.get_pixel(x - 1, first_row)[0], 255);
+        assert!((first_row..image.height()).all(|y| image.get_pixel(x, y)[0] == 0));
+    }
+}
+
+#[test]
+fn bottom_anchored_ink_is_clipped_at_the_top_without_moving_the_field() {
+    // The order's first Code 39 starts 52 dots above the short canvas.
+    // A shorter page must show the same bottom rows for text, bars and boxes.
+    let source = include_bytes!("../testdata/unit/dpl_real_manual_order.dpl");
+    let label = labelize::DplParser::with_dpi(300)
+        .parse(source)
+        .unwrap()
+        .remove(0);
+    let options = |height| DrawerOptions {
+        dpmm: 12,
+        label_width_mm: 944.0 / 12.0 - 1e-6,
+        label_height_mm: f64::from(height) / 12.0 - 1e-6,
+        ..Default::default()
+    };
+    let check = |render: &dyn Fn(i32) -> Vec<u8>| {
+        let tall = image::load_from_memory(&render(1500)).unwrap().to_luma8();
+        for height in [1358, 1000] {
+            let actual = image::load_from_memory(&render(height)).unwrap().to_luma8();
+            let expected =
+                image::imageops::crop_imm(&tall, 0, 1500 - height as u32, 944, height as u32);
+            assert!(
+                actual == expected.to_image(),
+                "clipped page height {height}"
+            );
+            if height == 1358 {
+                assert_eq!(actual.get_pixel(360, 0)[0], 0);
+                assert_eq!(actual.get_pixel(360, 97)[0], 0);
+                assert_eq!(actual.get_pixel(360, 98)[0], 255);
+            }
+        }
+    };
+    check(&|height| render_helpers::render_label_to_png(&label, options(height)));
+    #[cfg(feature = "vector")]
+    check(&|height| {
+        labelize::LabelScene::new(&label, options(height))
+            .unwrap()
+            .to_png(Default::default())
+            .unwrap()
+    });
+}
