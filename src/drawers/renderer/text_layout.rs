@@ -144,7 +144,7 @@ impl TextLayout {
         Ok(())
     }
 
-    fn draw_glyphs(&self, canvas: &mut RgbaImage) -> Result<(), String> {
+    pub(super) fn draw_glyphs(&self, canvas: &mut RgbaImage) -> Result<(), String> {
         for (face, glyphs) in self.fonts.runs(&self.glyphs) {
             let font = FontRef::try_from_slice(face.ttf_data()).map_err(|e| e.to_string())?;
             for placed in glyphs {

@@ -1,5 +1,5 @@
 //! Shared symbol placement and human-readable barcode text layout.
-use super::text_layout::{PlacedGlyph, TextBuffer, TextLayout};
+use super::text_layout::{LayoutFont, PlacedGlyph, TextBuffer, TextLayout};
 use super::*;
 
 #[derive(Clone, Debug)]
@@ -170,7 +170,7 @@ struct TextImage {
     layout: TextLayout,
 }
 impl TextImage {
-    fn new(raster: RgbaImage, face: FontFace, glyphs: Vec<PlacedGlyph>) -> Self {
+    fn new(raster: RgbaImage, face: LayoutFont, glyphs: Vec<PlacedGlyph>) -> Self {
         let buffer = TextBuffer {
             width: raster.width(),
             height: raster.height(),
@@ -181,7 +181,7 @@ impl TextImage {
         Self {
             raster,
             layout: TextLayout {
-                fonts: text_layout::PaintFonts::new(text_layout::LayoutFont::Resident(face)),
+                fonts: text_layout::PaintFonts::new(face),
                 glyphs,
                 buffer: Some(buffer),
             },
@@ -457,9 +457,9 @@ fn draw_barcode_upce(
     bc: &crate::elements::barcode_upce::BarcodeUcpeWithData,
 ) -> Result<(), String> {
     let sym = barcodes::upce::encode(&bc.data, bc.barcode.height, bc.width)?;
-    let img = sym.image.clone();
+    let img = &sym.image;
     let pos =
-        adjust_image_typeset_position(&img, &bc.position, bc.barcode.orientation, canvas.height());
+        adjust_image_typeset_position(img, &bc.position, bc.barcode.orientation, canvas.height());
     // 90°/180°: guard hangs on the far side; data origin stays at the field
     // origin (Labelary behavior).
     let guard = (img.height() - sym.data_height) as i32;
@@ -469,30 +469,140 @@ fn draw_barcode_upce(
         FieldOrientation::Rotated180 => bar_pos.y -= guard,
         _ => {}
     }
-    overlay_with_rotation(canvas, &img, &bar_pos, bc.barcode.orientation);
+    overlay_with_rotation(canvas, img, &bar_pos, bc.barcode.orientation);
 
     if bc.barcode.line {
-        let mw = bc.width.max(1) as f32;
-        let mut chars = vec![char::from(b'0' + sym.number_system)];
-        chars.extend(sym.digits.iter().map(|d| char::from(b'0' + d)));
-        let mut centers = vec![pos.x as f32 - 9.0 * mw];
-        centers.extend((0..6).map(|i| pos.x as f32 + mw * (6.5 + 7.0 * i as f32)));
-        if bc.barcode.check_digit {
-            chars.push(char::from(b'0' + sym.check_digit));
-            centers.push(pos.x as f32 + 55.0 * mw);
-        }
-        draw_module_centered_interpretation_line(
-            canvas,
-            &chars,
-            &centers,
-            &pos,
-            &img,
-            bc.barcode.orientation,
-            bc.barcode.line_above,
-            bc.width,
-            sym.data_height as i32,
-        );
+        draw_upce_caption(canvas, bc, &sym, &pos)?;
     }
+    Ok(())
+}
+
+/// Digit centers in local dots relative to the top-left of the data bars.
+struct UpceCaption {
+    face: LayoutFont,
+    scale: PxScale,
+    baseline: i32,
+    number_system: f32,
+    first: f32,
+    pitch: f32,
+    check: f32,
+}
+
+fn upce_caption(module_width: i32, above: bool, data_height: i32) -> UpceCaption {
+    let mw = module_width.max(1) as f32;
+    // Small captions use a dotted mono zero and seven ink rows per module.
+    let size = mw.min(10.0);
+    let mono = PxScale {
+        x: 11.3 * size,
+        y: 11.1 * size,
+    };
+    if above {
+        // All eight cells sit above the symbol in one evenly spaced row.
+        UpceCaption {
+            face: LayoutFont::Resident(FontFace::Mono),
+            scale: mono,
+            baseline: -8 - 2 * size as i32,
+            number_system: 3.5 * mw,
+            first: 9.5 * mw,
+            pitch: 6.0 * mw,
+            check: 45.5 * mw,
+        }
+    } else if mw <= 2.0 {
+        UpceCaption {
+            face: LayoutFont::Resident(FontFace::Mono),
+            scale: mono,
+            baseline: data_height + 4 + 7 * mw as i32,
+            number_system: -8.5 * mw,
+            first: 7.5 * mw,
+            pitch: 6.6 * mw,
+            check: 55.5 * mw,
+        }
+    } else {
+        // Below the bars Labelary uses two fixed OCR-B sizes. Distribute
+        // the six inner cells between the guards, independently of the
+        // number system and the optional check digit outside them.
+        let (factor, baseline) = if mw < 8.0 { (1.0, 27) } else { (2.0, 50) };
+        let cell = 20.0 * factor;
+        UpceCaption {
+            face: LayoutFont::Supplied(crate::assets::FONT_OCR_B_DIGITS.clone()),
+            scale: PxScale::from(35.4 * factor),
+            baseline: data_height + baseline,
+            number_system: -5.0 * mw - 12.5 * factor,
+            first: 5.0 * mw + 7.5 * factor,
+            pitch: (39.0 * mw - cell) / 5.0,
+            check: 53.0 * mw + 7.5 * factor,
+        }
+    }
+}
+
+/// Rotate about the data bars so hiding the check digit does not move
+/// the other digits or change the gap to the data bars.
+fn draw_upce_caption(
+    canvas: &mut BarcodeLayout,
+    bc: &crate::elements::barcode_upce::BarcodeUcpeWithData,
+    sym: &barcodes::upce::UpceSymbol,
+    pos: &LabelPosition,
+) -> Result<(), String> {
+    let caption = upce_caption(bc.width, bc.barcode.line_above, sym.data_height as i32);
+    let font = FontRef::try_from_slice(caption.face.ttf_data()).map_err(|e| e.to_string())?;
+    let scaled = font.as_scaled(caption.scale);
+    let half_cell = scaled.h_advance(font.glyph_id('0')) / 2.0;
+    let left = (caption.number_system - half_cell).floor() as i32;
+    let width = (caption.check + half_cell).ceil() as i32 - left;
+    let ascent = scaled.ascent().ceil();
+    let top = caption.baseline - ascent as i32;
+    let height = (ascent - scaled.descent()).ceil() as i32;
+    let digits = std::iter::once((sym.number_system, caption.number_system))
+        .chain(
+            sym.digits
+                .iter()
+                .enumerate()
+                .map(|(i, &d)| (d, caption.first + (i as f32 * caption.pitch).round())),
+        )
+        .chain(
+            bc.barcode
+                .check_digit
+                .then_some((sym.check_digit, caption.check)),
+        );
+    let glyphs = digits
+        .map(|(digit, center)| {
+            let character = char::from(b'0' + digit);
+            let id = font.glyph_id(character);
+            let x = center - left as f32 - half_cell;
+            PlacedGlyph {
+                alternate: false,
+                extracted: None,
+                character,
+                glyph: id.with_scale_and_position(caption.scale, ab_glyph::point(x, ascent)),
+                x: 0,
+                y: 0,
+                color: Rgba([0, 0, 0, 255]),
+                dedot: false,
+                line_start: false,
+                logical_line: 0,
+            }
+        })
+        .collect();
+    let mut text = TextImage::new(
+        RgbaImage::new(width as u32, height as u32),
+        caption.face,
+        glyphs,
+    );
+    text.layout.draw_glyphs(&mut text.raster)?;
+    for pixel in text.raster.pixels_mut() {
+        pixel[3] = if pixel[3] > 127 { 255 } else { 0 };
+    }
+
+    let right = sym.image.width() as i32 - left - width;
+    let bottom = sym.data_height as i32 - top - height;
+    let (dx, dy) = match bc.barcode.orientation {
+        FieldOrientation::Normal => (left, top),
+        FieldOrientation::Rotated90 => (bottom, left),
+        FieldOrientation::Rotated180 => (right, bottom),
+        FieldOrientation::Rotated270 => (top, right),
+    };
+    let text = rotated(&text, bc.barcode.orientation);
+    overlay_at(canvas, &text, pos.x + dx, pos.y + dy);
     Ok(())
 }
 
@@ -845,11 +955,11 @@ fn draw_barcode_interpretation_line(
         }
         TextImage::new(
             out,
-            if ucc_ean_font {
+            LayoutFont::Resident(if ucc_ean_font {
                 FontFace::CondensedBold
             } else {
                 FontFace::Mono
-            },
+            }),
             plain_glyphs(&font, scale, &display, 0, text_y_off),
         )
     };
@@ -932,11 +1042,7 @@ fn draw_barcode_interpretation_line(
     }
 }
 
-/// Interpretation line for the EAN/UPC family (^B8/^B9/^BU): each digit glyph is
-/// centered on its own 7-module group; the UPC-E/UPC-A number-system digit sits
-/// left of the start guard and the UPC-E check digit right of the end guard --
-/// all calibrated against Labelary renders. The check digit selects digit parity, so it
-/// is always encoded even when not printed.
+/// EAN and UPC-A digits are centered on their individual module groups.
 #[allow(clippy::too_many_arguments)]
 fn draw_module_centered_interpretation_line(
     canvas: &mut BarcodeLayout,
@@ -950,7 +1056,7 @@ fn draw_module_centered_interpretation_line(
     data_height: i32,
 ) {
     let mw = module_width.max(1) as f32;
-    // Labelary's UPC-E interpretation font scales 9.5px per module width, capped at
+    // The interpretation font scales 9.5px per module width, capped at
     // ~28.5px (ink height measured 14px at mw=2, 21px at mw>=3).
     let font_size = (9.5 * mw).min(28.5);
     let font = match FontRef::try_from_slice(FONT_DEJAVU_MONO) {
@@ -1041,7 +1147,7 @@ fn draw_module_centered_interpretation_line(
         let ox = (left - min_x).round() as i32;
         positioned.extend(plain_glyphs(&font, scale, &ch.to_string(), ox, 0));
     }
-    let strip = TextImage::new(strip, FontFace::Mono, positioned);
+    let strip = TextImage::new(strip, LayoutFont::Resident(FontFace::Mono), positioned);
 
     let bh = barcode_img.height() as i32;
     let top_off: i32 = if font_size > 19.0 { 2 } else { 0 };

@@ -512,11 +512,11 @@ fn golden_qr_code_ft_manual() {
 }
 #[test]
 fn golden_upce() {
-    golden_zpl_with_tolerance("upce", 2.0);
+    golden_zpl_with_tolerance("upce", 0.22);
 }
 #[test]
 fn golden_lt_ls() {
-    golden_zpl_with_tolerance("lt_ls", 2.0);
+    golden_zpl_with_tolerance("lt_ls", 0.15);
 }
 #[test]
 fn golden_ge_ellipse() {

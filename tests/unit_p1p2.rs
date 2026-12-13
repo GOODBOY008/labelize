@@ -122,6 +122,15 @@ fn lt_and_ls_combine_additively() {
 // ── ^B9 (UPC-E) ───────────────────────────────────────────────────────────────
 
 #[test]
+fn upce_follows_label_top_and_shift() {
+    let labels = parse("^XA^LT30^LS20^FO400,100^B9N,100,Y,N^FD0425261^FS^XZ");
+    let LabelElement::BarcodeUcpe(bc) = &labels[0].elements[0] else {
+        panic!("expected UPC-E");
+    };
+    assert_eq!((bc.position.x, bc.position.y), (380, 130));
+}
+
+#[test]
 fn upce_check_digits_match_labelary() {
     // (number system, six digits, expected check digit) — every extracted parity
     // pattern was verified against a Labelary ^B9 render for all 20 (NS, C) pairs.
@@ -147,12 +156,51 @@ fn upce_check_digits_match_labelary() {
 }
 
 #[test]
-fn upce_symbol_is_51_modules_wide() {
-    let sym = upce::encode("0425261", 100, 2).expect("encode");
-    assert_eq!(sym.image.width(), 51 * 2);
-    // Guard extension is 12% of the bar height (measured on Labelary).
-    assert_eq!(sym.image.height(), 100 + 12);
-    assert_eq!(sym.data_height, 100);
+fn upce_symbol_is_51_modules_wide_with_fixed_guards() {
+    for (height, width) in [(50, 1), (100, 2), (110, 3), (200, 4)] {
+        let sym = upce::encode("0425261", height, width).unwrap();
+        assert_eq!(sym.data_height, height as u32);
+        assert_eq!(
+            sym.image.dimensions(),
+            (51 * width as u32, height as u32 + 13)
+        );
+        for y in sym.data_height..sym.image.height() {
+            for x in 0..sym.image.width() {
+                let guard = matches!(x / width as u32, 0 | 2 | 46 | 48 | 50);
+                assert_eq!(sym.image.get_pixel(x, y)[3] != 0, guard);
+            }
+        }
+    }
+}
+
+#[test]
+fn upce_scans_both_number_systems_for_every_check_digit() {
+    // Vary a single manufacturer digit to cycle through all ten checksums.
+    for ns in 0..=1 {
+        for digit in 0..=9 {
+            let payload = format!("{ns}{digit}42526");
+            let sym = upce::encode(&payload, 60, 2).unwrap();
+            // Supply white quiet zones around the transparent symbol.
+            let mut page = image::GrayImage::from_pixel(
+                sym.image.width() + 40,
+                sym.data_height,
+                image::Luma([255]),
+            );
+            for (x, y, pixel) in sym.image.enumerate_pixels() {
+                if y < sym.data_height {
+                    page.put_pixel(20 + x, y, image::Luma([255 - pixel[3]]));
+                }
+            }
+            let decoded = rxing::helpers::detect_in_luma_slice(
+                page.as_raw(),
+                page.width(),
+                page.height(),
+                Some(rxing::BarcodeFormat::UPC_E),
+            )
+            .unwrap_or_else(|err| panic!("failed to scan {payload}: {err:?}"));
+            assert_eq!(decoded.getText(), format!("{payload}{}", sym.check_digit));
+        }
+    }
 }
 
 #[test]
@@ -213,16 +261,6 @@ fn b9_parser_defaults_and_check_digit_flag() {
         LabelElement::BarcodeUcpe(bc) => assert!(!bc.barcode.check_digit),
         other => panic!("expected barcode, got {:?}", other),
     }
-}
-
-#[test]
-fn b9_check_digit_flag_hides_text_only() {
-    // The check digit is always encoded (it picks the parity) — the flag only
-    // controls the interpretation line.
-    let with = upce::encode("0425261", 100, 2).expect("encode");
-    let without = upce::encode("0425261", 100, 2).expect("encode");
-    assert_eq!(with.check_digit, without.check_digit);
-    assert_eq!(with.image, without.image);
 }
 
 // ── ^A@ (named font) / ^CW (font identifier) ──────────────────────────────────
