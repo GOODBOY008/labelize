@@ -1,13 +1,13 @@
 [package]
 name = "labelize-sdk-e2e"
-version = "1.13.1"
+version = "1.14.0"
 edition = "2024"
 publish = false
 
 [dependencies]
-labelize = "1.13.1"
+labelize = "1.14.0"
 image = "0.25"
 
 [dev-dependencies]
-labelize = "1.13.1"
+labelize = "1.14.0"
 image = "0.25"

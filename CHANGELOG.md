@@ -7,14 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-13
+
 ### Added
 
+- Opt in to Unicode text rendering across ZPL, EPL, TSPL, CPCL and DPL.
+  Select a locale, register fonts per job and report missing glyphs with
+  strict validation. Printer mode remains the default.
 - Support Labelary's ZPL font aliases `N`, `J` and `L`. The
   [optional Noto pack](docs/LANGUAGES.md#labelary-international-fonts)
   supplies sans, CJK and Arabic outlines. ZPL selects the family directly
   in the default Printer mode. Unicode mode selects regional
   glyphs for Simplified Chinese, Traditional Chinese, Hong Kong, Japanese
   and Korean text without changing ordinary font 0 fields.
+- Render and validate labels in the hosted Playground with a browser
+  Web Worker. During startup or if the worker is unavailable, the editor
+  uses the existing HTTP endpoints. Live preview waits for IME composition
+  to finish and skips superseded edits.
 
 ### Changed
 
@@ -27,6 +36,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   glyphs. Release packages include both font licenses. Users with a suitable
   commercial license can [supply Helvetica Neue Condensed Bold](docs/LANGUAGES.md#zpl-font-0)
   for the closest match in our Labelary comparison.
+- Rust callers using a `FontResources` struct literal can add
+  `..Default::default()` to initialize the new `family` and
+  `calibrated_latin` fields.
+
+### Fixed
+
+- Improve ZPL QR segmentation, error correction and placement at `^FT`
+  anchors. Match Labelary's C40 encoding for eligible uppercase Data
+  Matrix identifiers without increasing the selected symbol size.
+- Correct UPC-E parity for number system 1, guard height and rotated
+  digit placement. Apply ZPL `^LT` and `^LS` to UPC-E fields.
+- Clip DPL fields that extend above the page while keeping their bottom
+  edges at the specified coordinates.
 
 ## [1.13.1] - 2026-12-11
 
