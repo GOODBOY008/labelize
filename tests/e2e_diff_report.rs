@@ -1,10 +1,11 @@
-/// Auto-discovers all ZPL/EPL test files under testdata/, renders them, compares
-/// against reference PNGs, and produces two detailed diff-percentage reports:
+/// Render the fixture suites and write comparisons and reports.
 /// - `testdata/diffs/diff_report_labels.txt` — carrier/real-world labels (813×1626)
-/// - `testdata/diffs/diff_report_unit.txt` — unit/synthetic tests (813×1626)
+/// - `testdata/diffs/diff_report_unit.txt` — unit/synthetic tests
+/// - `testdata/diffs/diff_report_reverse.txt` — exact round trips
+/// - `testdata/diffs/diff_report_labelary_i18n.txt` — original FAQ canvases
 ///
-/// Missing reference PNGs are auto-generated: ZPL files are fetched from Labelary
-/// (813×1626 via default_options dimensions), EPL files fall back to our renderer.
+/// Only ordinary fixtures can bootstrap missing references. Fixed captures,
+/// including the FAQ samples, must already exist.
 ///
 /// Run with:
 ///   cargo test --test e2e_diff_report diff_report -- --nocapture
@@ -429,4 +430,45 @@ fn diff_report_reverse() {
         entries.iter().all(|e| e.diff_percent == 0.0),
         "reverse goldens must match exactly"
     );
+}
+
+#[path = "common/labelary_i18n.rs"]
+mod labelary_i18n;
+
+#[test]
+fn diff_report_labelary_i18n() {
+    let mut report = String::from(
+        "Labelary FAQ international text (8 dpmm)\n\n\
+         Sample       Font      Canvas    Page diff   Max diff    Ink IoU    Min IoU\n",
+    );
+    let cases = labelary_i18n::CASES["fixtures"].as_object().unwrap();
+    let mut comparisons = Vec::new();
+    for (name, case) in cases {
+        let (result, image) = labelary_i18n::compare(name);
+        let stem = format!("labelary_i18n_{name}");
+        image_compare::save_diff_image(&stem, image.diff_image.as_ref().unwrap());
+        image_compare::save_comparison_image(
+            &stem,
+            image.expected_image.as_ref().unwrap(),
+            image.actual_image.as_ref().unwrap(),
+        );
+        let (w, h) = image.actual_dims;
+        writeln!(
+            report,
+            "{name:<13}{:>4}  {:>10}  {:>10.4}%  {:>8.2}%  {:>8.2}%  {:>8.2}%",
+            case["font"].as_str().unwrap(),
+            format!("{w}x{h}"),
+            image.diff_percent,
+            result.max_diff,
+            result.ink_iou,
+            result.min_ink_iou
+        )
+        .unwrap();
+        comparisons.push((name, result));
+    }
+    println!("{report}");
+    save_report("diff_report_labelary_i18n.txt", &report);
+    for (name, result) in comparisons {
+        result.check(name);
+    }
 }

@@ -28,6 +28,7 @@ are explicit operations, not part of the ordinary passing-test count.
 | --- | --- | --- |
 | `testdata/labels/` | 813 × 1626 px (101.625 × 203.25 mm) | Carrier captures, templates and synthetic carrier demos |
 | `testdata/unit/` | 812 × 1624 px (101.5 × 203 mm) | Focused fixtures; language-declared dimensions can override the canvas |
+| [`testdata/labelary_i18n/`](../testdata/labelary_i18n/README.md) | Original Labelary viewer sizes | International text examples with pinned inputs, PNGs and offline font subsets |
 | `testdata/reverse/` | Fixture-specific | Frozen generated ZPL/TSPL bytes and exact decoded pixels |
 
 [Test corpus](TEST_CORPUS.md) records input and reference provenance.
@@ -43,8 +44,9 @@ cargo test --test e2e_diff_report -- --nocapture
 cargo test --test e2e_golden
 ```
 
-Review all three reports in `testdata/diffs/`: `diff_report_labels.txt`,
-`diff_report_unit.txt` and `diff_report_reverse.txt`. Commit changed comparison
+Review the four reports in `testdata/diffs/` including `diff_report_labels.txt`,
+`diff_report_unit.txt`, `diff_report_labelary_i18n.txt` and
+`diff_report_reverse.txt`. Commit changed comparison
 PNGs and reports with the rendering change. CI regenerates these artifacts and
 rejects uncommitted differences under `testdata/`.
 
@@ -60,6 +62,11 @@ Add the golden case and documented tolerance, record provenance, and run the
 diff/golden commands above. Do not regenerate a reference or relax a tolerance
 only to make a failing test pass. Reverse snapshots have their own
 [explicit update procedure](../testdata/reverse/README.md).
+
+Run `cargo test --test e2e_golden golden_labelary_i18n` to check the
+[Labelary FAQ samples](../testdata/labelary_i18n/README.md) offline. Run
+`cargo test --test e2e_diff_report diff_report_labelary_i18n` to regenerate
+just their comparisons. The fixed samples bypass all reference bootstrapping.
 
 ## Vector PDF and PNG
 

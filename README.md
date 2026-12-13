@@ -334,11 +334,12 @@ baseline otherwise.
 | ups | 2.98% | <img src="testdata/diffs/ups.png" height="140"> |
 | fedex | 4.85% | <img src="testdata/diffs/fedex.png" height="140"> |
 
-**151 labels tested** — 18 perfect · 63 good (<1%) · 62 minor (<5%) · 8 moderate (<15%) · 0 high
-
-All side-by-side images: [`testdata/diffs/`](testdata/diffs/) ·
-full reports: [labels](testdata/diffs/diff_report_labels.txt) · [unit](testdata/diffs/diff_report_unit.txt) ·
-thresholds: [`docs/DIFF_THRESHOLDS.md`](docs/DIFF_THRESHOLDS.md)
+Browse the [side-by-side comparisons](testdata/diffs/) and
+[per-fixture thresholds](docs/DIFF_THRESHOLDS.md). Reports cover
+[carrier labels](testdata/diffs/diff_report_labels.txt),
+[unit fixtures](testdata/diffs/diff_report_unit.txt),
+[Labelary's international text examples](testdata/diffs/diff_report_labelary_i18n.txt)
+and [reverse encoding](testdata/diffs/diff_report_reverse.txt).
 
 ## 📚 Documentation
 

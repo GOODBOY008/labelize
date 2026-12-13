@@ -169,7 +169,7 @@ cargo test --test e2e_golden
 git status --short -- testdata/
 ```
 
-Review **all three reports** in `testdata/diffs/` and the changed comparisons.
+Review **all four reports** in `testdata/diffs/` and the changed comparisons.
 The reference is on the left and Labelize output on the right. Inspect
 `*_diff.png` masks for the locations of differences.
 
@@ -177,6 +177,7 @@ The reference is on the left and Labelize output on the right. Inspect
 | --- | --- |
 | `diff_report_labels.txt` | Carrier and real-world fixtures from `testdata/labels/`. Compare ZPL previews against Labelary. |
 | `diff_report_unit.txt` | Focused fixtures from `testdata/unit/`. Check the canvas and reference selected by the test for each language. |
+| `diff_report_labelary_i18n.txt` | [Labelary FAQ](testdata/labelary_i18n/README.md) captures with original canvas sizes, page differences and foreground overlap. |
 | `diff_report_reverse.txt` | Fixed output bytes and exact round-trip pixels from `testdata/reverse/`. |
 
 - For ordinary ZPL comparisons in **both** directories, use

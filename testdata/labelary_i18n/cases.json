@@ -1,0 +1,162 @@
+{
+  "source": "https://labelary.com/faq.html#i18n",
+  "capture_date": "2026-12-13",
+  "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/{width_in}x{height_in}/0/",
+  "dpmm": 8,
+  "index": 0,
+  "fixtures": {
+    "german": {
+      "font": "0",
+      "width_in": 4,
+      "height_in": 2,
+      "source_sha256": "f3a4e6e4a7bba678d839293fe0526ae2262b78036901856228c58b079d015906",
+      "reference_sha256": "81988bfdf6770597490c4a2db72f16ce9a2040e25f8d1376eef40c088beb190a",
+      "max_diff_pct": 1.7,
+      "min_ink_iou_pct": 82
+    },
+    "french": {
+      "font": "0",
+      "width_in": 5,
+      "height_in": 2,
+      "source_sha256": "cb07b161989915e59dda18fe9eb5da7e7fbafe733012ba45fb844112b429ea85",
+      "reference_sha256": "e5427f132b4af5332ddca577763b765eda833baeedf2895f38db617016b88733",
+      "max_diff_pct": 1.65,
+      "min_ink_iou_pct": 73
+    },
+    "italian": {
+      "font": "0",
+      "width_in": 6,
+      "height_in": 2,
+      "source_sha256": "0d95624d0c9de557966a5c923ecc3bee5df90d5a4652aa2c9435ac80bb992103",
+      "reference_sha256": "9a3674bcea408f336a5752e3247eec62e20616d54f2d244a02a0b3c13b8727a7",
+      "max_diff_pct": 1.45,
+      "min_ink_iou_pct": 73
+    },
+    "spanish": {
+      "font": "0",
+      "width_in": 4,
+      "height_in": 2,
+      "source_sha256": "3e75f156a76c84ae8e6bac78823f88959eebe92e4691d2eead8eea3e3a771545",
+      "reference_sha256": "2754e4db5c2efecb0bdc947429a4cd5349fc325ea9779cb49a6694498cd252c7",
+      "max_diff_pct": 2.35,
+      "min_ink_iou_pct": 50
+    },
+    "portuguese": {
+      "font": "0",
+      "width_in": 5,
+      "height_in": 2,
+      "source_sha256": "66bea1671b562ff3f7f2fc84b742b876ae5a73d34739ac167624ac6c930fb711",
+      "reference_sha256": "ebb4f763b4d37e26d1994f5127b2b884bc3ec3b7ef5b2ed12e5090f6549fbb6c",
+      "max_diff_pct": 2.15,
+      "min_ink_iou_pct": 50
+    },
+    "swedish": {
+      "font": "0",
+      "width_in": 5,
+      "height_in": 2,
+      "source_sha256": "e0cef417362aa37e0e02a9082384095f7dd5d4eb71ef95bb78a18cbd76d8c858",
+      "reference_sha256": "912681a78c67e85d41204f8e167d20363b2d5d02154f01cc24777f447bf1a224",
+      "max_diff_pct": 4.4,
+      "min_ink_iou_pct": 56
+    },
+    "danish": {
+      "font": "0",
+      "width_in": 5,
+      "height_in": 2,
+      "source_sha256": "9343a12b74d798c2086eb1fb692418bed8f0116d46e8743b042344f166ba8491",
+      "reference_sha256": "79e5f7a368292acb8ab1d053904a156743651d6c2e45476e4c4673b809258034",
+      "max_diff_pct": 3.4,
+      "min_ink_iou_pct": 35
+    },
+    "polish": {
+      "font": "0",
+      "width_in": 6,
+      "height_in": 2,
+      "source_sha256": "0809ae7a9d495a10484c4d98b476c9491ff3193024ee6c511b514f851bda9ea2",
+      "reference_sha256": "8958ce664803b224937dd30a624af84e6698eab710ad3ca69aa827ae9026fee0",
+      "max_diff_pct": 2.65,
+      "min_ink_iou_pct": 45
+    },
+    "hebrew": {
+      "font": "0",
+      "width_in": 3,
+      "height_in": 2,
+      "source_sha256": "f075c06d0066bac7f195f62577616356c297fff410952d720e1588e5f6fdb59d",
+      "reference_sha256": "3d0096ac96fef2a073144d5b275611b494adddb2f0d5a5c0b5b02bdb18f306f1",
+      "max_diff_pct": 4.05,
+      "min_ink_iou_pct": 12
+    },
+    "turkish": {
+      "font": "0",
+      "width_in": 3,
+      "height_in": 1,
+      "source_sha256": "ff504d8f8db47b06a3147effc0337dcdf8c2b6299a2caaf85b49a231bc1ad4bb",
+      "reference_sha256": "e124f2d3cb88d3d16c603adb73d668815922fa59a2a0a2ecd2a25288d540420e",
+      "max_diff_pct": 6.8,
+      "min_ink_iou_pct": 33
+    },
+    "cyrillic": {
+      "font": "N",
+      "width_in": 4,
+      "height_in": 2,
+      "source_sha256": "ba07e22ffd8a5d85bfe0f9c2a6b312056d4e7d3d12b7d0eb81a6ddcd1bd295a2",
+      "reference_sha256": "9137a7964421db5dfff070db865066289c9fd3589c87691ff162fb62a5b81536",
+      "max_diff_pct": 1.0,
+      "min_ink_iou_pct": 70
+    },
+    "greek": {
+      "font": "N",
+      "width_in": 7,
+      "height_in": 2,
+      "source_sha256": "73b3fa912d272341176e239e297c4deaa72866b00f35736d385ebb250e443869",
+      "reference_sha256": "14a319d49ebcf1fa6c488d8b9992c8591a26ff1f741354337e5f151b36e4787d",
+      "max_diff_pct": 3.1,
+      "min_ink_iou_pct": 26
+    },
+    "vietnamese": {
+      "font": "N",
+      "width_in": 6,
+      "height_in": 2,
+      "source_sha256": "44c3d43380e017a638ee522f58fee3e9de8a2468436bd3b994fce505cbad51dd",
+      "reference_sha256": "9a76c805519aeb0b1859b7dabf8bc51602288481c8dccfec07d84cbf4ac850f7",
+      "max_diff_pct": 1.15,
+      "min_ink_iou_pct": 71
+    },
+    "chinese": {
+      "font": "J",
+      "width_in": 4,
+      "height_in": 2,
+      "source_sha256": "ac0b59cc5b1c5349731de235ce3af6dd57f2aa4ef1ad75a08afc06caaa123281",
+      "reference_sha256": "d2af0790dff40ab9d215f275d57ab4b4b08cbb4c1e77aa02c3176ff4f0ddd6c9",
+      "max_diff_pct": 1.25,
+      "min_ink_iou_pct": 68
+    },
+    "japanese": {
+      "font": "J",
+      "width_in": 4,
+      "height_in": 2,
+      "source_sha256": "883ce015861e6dd85e522b38fa04b575cf4b28b57adcc1d64140b2816167f0f1",
+      "reference_sha256": "35c7b6e7717afbd241b8ed9aeaeee794807f53488466e3fe1eb4cc00df80383d",
+      "max_diff_pct": 1.4,
+      "min_ink_iou_pct": 69
+    },
+    "korean": {
+      "font": "J",
+      "width_in": 3,
+      "height_in": 2,
+      "source_sha256": "f2edb9079cdc6de54c5904241a6a978dbd86139c87a998f7cc1217e3f762d523",
+      "reference_sha256": "ff2f5350cdc73147cb07fd8275c4ef2df2f6d106bc442f407c05ea872b427ccc",
+      "max_diff_pct": 1.2,
+      "min_ink_iou_pct": 66
+    },
+    "arabic": {
+      "font": "L",
+      "width_in": 4,
+      "height_in": 2,
+      "source_sha256": "9acbc883bc5786283ca6214430e6e9e75291416a0a9aa6f3d6beb5c7753530fa",
+      "reference_sha256": "affa2b59fb07aed644e9f91708c882c49755b9a61edba70cba0daa843162b61a",
+      "max_diff_pct": 0.8,
+      "min_ink_iou_pct": 71
+    }
+  }
+}
