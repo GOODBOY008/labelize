@@ -55,8 +55,11 @@ src/drawers/ ── language-blind layout and rendering
 Text and barcode layout are shared by the raster renderer and the scene.
 `src/output.rs` validates output options and selects the backend. A `LabelScene`
 can be reused for PDF and scaled PNG; local pixel regions preserve operations
-such as inversion and XOR. PNG encoders store 8-bit grayscale samples, with
-black/white thresholding by default. See [Vector output](VECTOR_OUTPUT.md) for
+such as inversion and XOR. PNG previews retain grayscale edge coverage for
+text and shapes by default. The raster renderer uses clipped coverage masks
+for curves and diagonals. Both backends keep barcode modules binary, including
+at fractional scene scales. Monochrome PNG uses the printer dot rendering path.
+Both modes store 8-bit grayscale samples. See [Vector output](VECTOR_OUTPUT.md) for
 searchable text, multipage output and fidelity limits.
 
 ## The two invariants

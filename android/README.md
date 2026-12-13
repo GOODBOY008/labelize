@@ -30,7 +30,14 @@ dependencies {
 
 ```kotlin
 val png = Labelize.renderZplToPng(zpl.toByteArray(), widthMm = 102.0, heightMm = 152.0)
+val blackAndWhite = Labelize.renderZplToPng(zpl.toByteArray(), antialias = false)
 ```
+
+All five language-specific PNG helpers and `renderScaledPng` smooth text,
+curves and diagonal edges by default. Barcode bars and QR modules remain
+black and white. Use `antialias = false` for black and white throughout.
+The raw JNI entry points and `renderOutputWithTextOptions` take the flag
+explicitly. PDF defaults are unchanged.
 
 See the root README's *Use from Android* section for the full API.
 
@@ -53,7 +60,7 @@ val fonts = FontRegistry().registerBytes(
 val png = Labelize.renderOutputWithTextOptions(
     src = "^XA^CI28^FO20,20^A0N,32,32^FD東京 A123^FS^XZ".toByteArray(),
     widthMm = 40.0, heightMm = 20.0, dpmm = 8,
-    antialias = false, pdf = false, lang = "zpl", mode = "raster",
+    antialias = true, pdf = false, lang = "zpl", mode = "raster",
     scale = 1.0, allPages = false,
     textOptions = TextOptions(textMode = "unicode", locale = "ja", strictGlyphs = true, fonts = fonts),
 )

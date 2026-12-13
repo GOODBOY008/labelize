@@ -39,9 +39,10 @@ To reproduce the 12 dots/mm reference, POST the synthetic
 `testdata/unit/maxicode_mode3_bytes.zpl` to
 `https://api.labelary.com/v1/printers/12dpmm/labels/2x2/0/` and crop the
 300 × 289 pixels starting at (24, 24). The committed crop preserves the
-original grayscale values. Raster and scene PNGs differ from it at 66
-pixels after both sides are thresholded at 128. With antialiasing enabled,
-135 and 136 pixels respectively differ by more than 32 grayscale levels.
+original grayscale values. The PNG symbol stays binary in both output modes.
+Against the reference thresholded at 128, the raster preview differs at
+66 dots and the vector preview at 235 dots. Monochrome output differs
+at 66 dots in both backends, within the 260-dot ceiling.
 The renderer test compares the symbol area and independently scans the
 carrier fields and secondary bytes. [Reference crop](../testdata/maxicode/mode3-12dpmm.png)
 

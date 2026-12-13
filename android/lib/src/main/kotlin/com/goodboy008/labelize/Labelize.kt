@@ -3,6 +3,10 @@ package com.goodboy008.labelize
 /**
  * Kotlin API over the labelize rendering engine (ZPL/EPL/TSPL/CPCL/DPL → PNG/PDF).
  *
+ * PNG convenience methods use grayscale antialiasing by default. Set
+ * `antialias = false` for pure black and white. Barcode bars and QR modules
+ * stay black and white in either mode.
+ *
  * The native library is loaded once per process; all entry points are safe to
  * call from any thread. Failures surface as [LabelizeException] with a [stage]
  * distinguishing bad input (parse) from engine errors (render).
@@ -25,7 +29,7 @@ object Labelize {
      * @param widthMm  label width in mm (defines the output pixel width together with [dpmm])
      * @param heightMm label height in mm
      * @param dpmm  dot density in dots per mm (typically 6, 8, 12, or 24)
-     * @param antialias enable grayscale anti-aliasing (off = 1-bit threshold, like the printers)
+     * @param antialias enable grayscale antialiasing, or pass false for black and white
      * @param pdf   return a one-page PDF instead of a PNG
      * @param epl   interpret [src] as EPL instead of ZPL
      */
@@ -102,7 +106,7 @@ object Labelize {
     /** Shared-layout PNG at [scale] output pixels per source dot. */
     fun renderScaledPng(
         src: ByteArray, scale: Double, lang: String = "zpl", widthMm: Double = 0.0,
-        heightMm: Double = 0.0, dpmm: Int = 8, antialias: Boolean = false,
+        heightMm: Double = 0.0, dpmm: Int = 8, antialias: Boolean = true,
     ): ByteArray = renderOutput(src, widthMm, heightMm, dpmm, antialias, false, lang, "vector", scale, false)
 
     /** Engine version string, e.g. `labelize-android 0.1.0`. */
@@ -114,7 +118,7 @@ object Labelize {
         widthMm: Double = 102.0,
         heightMm: Double = 152.0,
         dpmm: Int = 8,
-        antialias: Boolean = false,
+        antialias: Boolean = true,
     ): ByteArray = render(zpl, widthMm, heightMm, dpmm, antialias, pdf = false, epl = false)
 
     /** Render EPL label data to a PNG image. */
@@ -123,7 +127,7 @@ object Labelize {
         widthMm: Double = 102.0,
         heightMm: Double = 152.0,
         dpmm: Int = 8,
-        antialias: Boolean = false,
+        antialias: Boolean = true,
     ): ByteArray = render(epl, widthMm, heightMm, dpmm, antialias, pdf = false, epl = true)
 
     /** Render ZPL label data to a one-page PDF. */
@@ -142,7 +146,7 @@ object Labelize {
         widthMm: Double = 102.0,
         heightMm: Double = 152.0,
         dpmm: Int = 8,
-        antialias: Boolean = false,
+        antialias: Boolean = true,
     ): ByteArray = renderLang(tspl, widthMm, heightMm, dpmm, antialias, pdf = false, lang = "tspl")
 
     /** Render CPCL (Zebra mobile) label data to a PNG. */
@@ -151,7 +155,7 @@ object Labelize {
         widthMm: Double = 102.0,
         heightMm: Double = 152.0,
         dpmm: Int = 8,
-        antialias: Boolean = false,
+        antialias: Boolean = true,
     ): ByteArray = renderLang(cpcl, widthMm, heightMm, dpmm, antialias, pdf = false, lang = "cpcl")
 
     /** Render CPCL (Zebra mobile) label data to a one-page PDF. */
@@ -169,7 +173,7 @@ object Labelize {
         widthMm: Double = 102.0,
         heightMm: Double = 152.0,
         dpmm: Int = 8,
-        antialias: Boolean = false,
+        antialias: Boolean = true,
     ): ByteArray = renderLang(dpl, widthMm, heightMm, dpmm, antialias, pdf = false, lang = "dpl")
 
     /** Render DPL (Datamax-O'Neil) label data to a one-page PDF. */

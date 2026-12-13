@@ -99,6 +99,7 @@
     }
     function update() {
       var mode = controls.mode && controls.mode.value, output = controls.output && controls.output.value;
+      if (controls.antialias) controls.antialias.disabled = output !== "png";
       if (controls.scale) controls.scale.disabled = mode !== "vector" || output !== "png";
       if (controls.pages) controls.pages.disabled = mode !== "vector" || output !== "pdf";
       if (controls.text_mode) {
@@ -144,7 +145,7 @@
           file.value = "";
         }
       }
-      var defaults = requestEdited ? {} : apiPlaygroundParameters(getParams(), fmtSel.value);
+      var defaults = requestEdited ? { antialias: String(aaChk.checked) } : apiPlaygroundParameters(getParams(), fmtSel.value);
       controls = {};
       parameters.replaceChildren();
       (operation.parameters || []).forEach(function (item) {

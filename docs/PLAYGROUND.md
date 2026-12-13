@@ -37,6 +37,10 @@ such as `ja-JP`. Enable **Require all glyphs** to report missing characters.
 The browser remembers these settings and **Share** includes them in the link.
 [Try Chinese and Japanese labels](LANGUAGES.md#chinese-and-japanese-examples).
 
+**Antialias** is on by default for PNG previews and downloads. It smooths
+text and graphic edges while keeping barcode and QR modules black and white.
+Turn it off for a monochrome PNG. PDF output is independent of this switch.
+
 ## Size and resolution
 
 Width and height describe the physical canvas. Enter millimetres or inches;

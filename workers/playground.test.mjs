@@ -162,6 +162,50 @@ test('output controls keep source dpmm and omit PNG scaling from PDF requests', 
   assert.equal(h.context.getParams().allPages, false);
 });
 
+test('PNG smoothing defaults on, persists when disabled and follows explicit share settings', () => {
+  const { context } = harness();
+  Object.assign(context, {
+    TextEncoder, TextDecoder, btoa, atob, vectorEnabled: true,
+    shareBtn: element(), location: {},
+    history: { replaceState(_, __, hash) { context.location.hash = hash; } },
+    navigator: { clipboard: { writeText: async () => {} } },
+  });
+  const quality = source.slice(source.indexOf('  aaChk.checked = store.get('), source.indexOf('  restoreTextSettings(store.get('));
+  const share = source.slice(source.indexOf('  /* ── Share permalink'), source.indexOf('  /* ── Samples'));
+  runInNewContext(quality + build + share, context);
+  const query = output => new URL(context.buildUrl(context.getParams(), output), 'https://example.com').searchParams;
+  assert.equal(context.aaChk.checked, true);
+  assert.equal(query().get('antialias'), 'true');
+  assert.equal(query('pdf').has('antialias'), false);
+  context.shareBtn.listeners.click();
+  const grayscale = context.location.hash;
+  assert.match(grayscale, /&a=1&/);
+  context.aaChk.checked = false;
+  context.aaChk.listeners.change.call(context.aaChk);
+  assert.equal(context.store.get('labelize-aa'), '0');
+  assert.equal(context.rendered, true);
+  context.shareBtn.listeners.click();
+  const binary = context.location.hash;
+  assert.match(binary, /&a=0&/);
+  for (const mode of ['raster', 'vector']) {
+    context.outputMode.value = mode;
+    assert.equal(query().get('antialias'), 'false');
+    assert.equal(query('pdf').has('antialias'), false);
+  }
+  context.location.hash = grayscale;
+  assert.ok(context.loadFromHash());
+  assert.equal(query().get('antialias'), 'true');
+  runInNewContext(quality, context);
+  assert.equal(context.aaChk.checked, false);
+  context.location.hash = grayscale.replace('&a=1', '');
+  assert.ok(context.loadFromHash());
+  assert.equal(context.aaChk.checked, false);
+  context.aaChk.checked = true;
+  context.location.hash = binary;
+  assert.ok(context.loadFromHash());
+  assert.equal(context.aaChk.checked, false);
+});
+
 test('Unicode settings follow PNG/PDF requests and shared links, independently of UI language', () => {
   const { context } = harness();
   Object.assign(context, {

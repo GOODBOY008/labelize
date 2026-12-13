@@ -45,8 +45,9 @@ curl --data-binary @batch.tspl -H 'Content-Type: application/tspl' \
 | `scale` | `1` | Finite positive PNG pixels per source dot; only vector PNG accepts another value |
 | `pages` | `first` | `first` or `all`; `all` requires vector PDF |
 | `dpmm` | `8` | Source printer resolution; unaffected by `scale` |
-| `antialias` | `false` | Keep grayscale PNG coverage instead of black/white thresholding |
+| `antialias` | `true` for PNG | Smooth text and graphic edges. Set `false` for black and white |
 
+Barcode and QR modules stay black and white even at fractional PNG scales.
 Invalid settings return HTTP 400. Parse, render and encoding failures keep the
 existing stage distinction. PNG stores eight-bit grayscale samples in both
 visual modes; it writes `pHYs` resolution as `dpmm × scale × 1000` pixels/metre.

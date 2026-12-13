@@ -342,8 +342,8 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
         <input type="checkbox" id="auto-render" checked class="form-check-input">
         <span class="form-check-label" data-i18n="btn.auto">Live preview</span>
       </label>
-      <label class="toggle form-check form-switch" for="antialias" id="aa-wrap" title="Preserve grayscale antialiasing instead of thresholding to black/white" data-i18n-title="tip.aa">
-        <input type="checkbox" id="antialias" class="form-check-input">
+      <label class="toggle form-check form-switch" for="antialias" id="aa-wrap" title="Smooth text and shapes in PNG previews. Turn off for black and white." data-i18n-title="tip.aa">
+        <input type="checkbox" id="antialias" class="form-check-input" checked>
         <span class="form-check-label" data-i18n="btn.aa">Antialias</span>
       </label>
     </div>
@@ -683,7 +683,7 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
       "tip.compare": "Fetch the Labelary reference image and estimate the visual diff",
       "tip.compareEpl": "Labelary does not support EPL, TSPL, CPCL or DPL — ZPL only",
       "tip.auto": "Re-render automatically as you type",
-      "tip.aa": "Preserve grayscale antialiasing instead of thresholding to black/white",
+      "tip.aa": "Smooth text and shapes in PNG previews. Turn off for black and white.",
       "tip.strictGlyphs": "Report an error if a character has no glyph in the available fonts",
       "tip.share": "Copy a permalink to this label",
       "tip.copyImg": "Copy PNG to clipboard",
@@ -834,7 +834,7 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
       "tip.compare": "获取 Labelary 参考渲染图并估算视觉差异",
       "tip.compareEpl": "Labelary 不支持 EPL/TSPL/CPCL/DPL — 仅限 ZPL",
       "tip.auto": "输入时自动重新渲染",
-      "tip.aa": "保留灰度抗锯齿，不转换为纯黑白",
+      "tip.aa": "平滑 PNG 预览中的文字和图形边缘。关闭后输出纯黑白。",
       "tip.strictGlyphs": "如果所有可用字体都缺少某个字形，则返回错误",
       "tip.share": "复制此标签的分享链接",
       "tip.copyImg": "复制 PNG 到剪贴板",
@@ -1296,7 +1296,7 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
 
   function buildUrl(p, output) {
     var u = "/convert?width=" + p.w_mm + "&height=" + p.h_mm + "&dpmm=" + p.dpmm;
-    if (p.aa) u += "&antialias=true";
+    if (output !== "pdf") u += "&antialias=" + p.aa;
     u += textQuery(p);
     if (output) u += "&output=" + output;
     if (p.mode === "vector") u += "&mode=vector";
@@ -1478,7 +1478,7 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
     if (this.checked && input.value.trim()) render({ auto: true });
   });
 
-  aaChk.checked = store.get("labelize-aa") === "1";
+  aaChk.checked = store.get("labelize-aa") !== "0";
   aaChk.addEventListener("change", function () {
     store.set("labelize-aa", this.checked ? "1" : "0");
     if (input.value.trim()) render({ auto: true });
@@ -1777,8 +1777,8 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
     autoLoaded = null; // shared-link content belongs to the user
     if (["zpl", "epl", "tspl", "cpcl", "dpl"].indexOf(q.f) >= 0) fmtSel.value = q.f;
     if (q.d && [6, 8, 12, 24].indexOf(parseInt(q.d, 10)) >= 0) dpmmSel.value = String(parseInt(q.d, 10));
-    // Older links use the original defaults even if the viewer has opted in locally.
-    aaChk.checked = q.a === "1";
+    // Keep the local PNG preference when a link has no quality setting.
+    if (q.a === "0" || q.a === "1") aaChk.checked = q.a === "1";
     restoreTextSettings(q.text_mode, q.locale, q.strict_glyphs === "true");
     outputMode.value = vectorEnabled && q.m === "vector" ? "vector" : "raster";
     outputScale.value = ["1", "2", "3", "4"].indexOf(q.s) >= 0 ? q.s : "1";
@@ -2306,7 +2306,7 @@ mod tests {
                     width_mm: Some(width),
                     height_mm: Some(height),
                     dpmm,
-                    antialias: false,
+                    antialias: true,
                 };
                 let result =
                     crate::render_png(example["source"].as_str().unwrap().as_bytes(), options)

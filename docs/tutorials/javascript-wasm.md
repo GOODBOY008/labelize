@@ -74,7 +74,7 @@ lz_render(src, width_mm, height_mm, dpmm, antialias, want_pdf, is_epl)
 | `src` | raw label bytes (ZPL, or EPL when `is_epl = true`; for TSPL use `lz_render_lang`) |
 | `width_mm` / `height_mm` | label canvas size in millimetres (defaults 102 × 152) |
 | `dpmm` | dots per millimetre (default 8) |
-| `antialias` | keep renderer greys instead of thresholding to black/white |
+| `antialias` | pass `true` for smooth PNG previews or `false` for black and white |
 | `want_pdf` | return a PDF instead of PNG |
 | `is_epl` | parse input as EPL instead of ZPL |
 

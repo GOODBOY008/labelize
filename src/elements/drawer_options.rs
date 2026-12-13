@@ -4,9 +4,8 @@ pub struct DrawerOptions {
     pub label_height_mm: f64,
     pub dpmm: i32,
     pub enable_inverted_labels: bool,
-    /// Preserve the renderer's antialiased greys instead of thresholding to 1-bit.
-    /// Off by default: a thermal printer is bi-level, so 1-bit is the faithful
-    /// default. Turn it on to match Labelary's antialiased PNG preview.
+    /// Keep grayscale text and shape coverage in PNG previews (default).
+    /// Set to false for binary thermal printer output.
     pub antialias: bool,
 }
 
@@ -17,7 +16,7 @@ impl Default for DrawerOptions {
             label_height_mm: 203.2,
             dpmm: 8,
             enable_inverted_labels: true,
-            antialias: false,
+            antialias: true,
         }
     }
 }

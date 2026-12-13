@@ -5,6 +5,8 @@
  * input, matching the server's Content-Type detection). For TSPL input use
  * [`lz_render_lang`] instead.
  *
+ * Pass `antialias = true` for grayscale previews or `false` for black and white.
+ *
  * Errors throw a string prefixed with the stage code: `1:` is a parse error
  * (HTTP 400 equivalent), `2:` a rendering error (HTTP 500 equivalent).
  */

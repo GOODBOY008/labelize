@@ -104,6 +104,9 @@ pub fn render_label_to_png(label: &LabelInfo, options: DrawerOptions) -> Vec<u8>
 /// Labelary returns 812×1624 for these mm parameters due to floating-point rounding.
 pub fn unit_options() -> DrawerOptions {
     DrawerOptions {
+        // These fixtures pin printer dots, including binary masks and
+        // renderer baselines. Labelary previews use default_options().
+        antialias: false,
         label_width_mm: 101.5,
         label_height_mm: 203.0,
         dpmm: 8,

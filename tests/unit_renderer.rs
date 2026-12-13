@@ -912,11 +912,9 @@ fn maxicode_mode3_matches_the_reference_inside_the_symbol() {
                 .enumerate_pixels()
                 .filter(|(x, y, reference)| {
                     let actual = page.get_pixel(24 + x, 24 + y)[0];
-                    if antialias {
-                        actual.abs_diff(reference[0]) > 32
-                    } else {
-                        (actual <= 128) != (reference[0] <= 128)
-                    }
+                    // Both PNG modes must preserve binary scanner modules.
+                    assert!(matches!(actual, 0 | 255), "gray module at {x},{y}");
+                    (actual <= 128) != (reference[0] <= 128)
                 })
                 .count();
             // The denominator is the 86,700-dot symbol, including its finder.
@@ -1127,6 +1125,7 @@ fn bottom_anchored_ink_is_clipped_at_the_top_without_moving_the_field() {
         .unwrap()
         .remove(0);
     let options = |height| DrawerOptions {
+        antialias: false,
         dpmm: 12,
         label_width_mm: 944.0 / 12.0 - 1e-6,
         label_height_mm: f64::from(height) / 12.0 - 1e-6,
@@ -1154,7 +1153,10 @@ fn bottom_anchored_ink_is_clipped_at_the_top_without_moving_the_field() {
     check(&|height| {
         labelize::LabelScene::new(&label, options(height))
             .unwrap()
-            .to_png(Default::default())
+            .to_png(labelize::ScenePngOptions {
+                antialias: false,
+                ..Default::default()
+            })
             .unwrap()
     });
 }

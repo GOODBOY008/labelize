@@ -133,8 +133,8 @@ async function convert(request, url) {
       if (!Number.isFinite(number) || number <= 0) throw new Error(`invalid ${name}`);
       return number;
     };
-    const flag = (name) => {
-      const value = parameter(name, "false");
+    const flag = (name, fallback = false) => {
+      const value = parameter(name, String(fallback));
       if (!["true", "false"].includes(value)) throw new Error(`${name} must be true or false`);
       return value === "true";
     };
@@ -151,7 +151,7 @@ async function convert(request, url) {
     const output = parameter("output", "png");
     if (!["png", "pdf"].includes(output)) throw new Error("output must be png or pdf");
     wantPdf = output === "pdf";
-    antialias = flag("antialias");
+    antialias = flag("antialias", !wantPdf);
     textOptions = {
       textMode: parameter("text_mode", "printer"),
       locale: parameter("locale", undefined),

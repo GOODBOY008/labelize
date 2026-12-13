@@ -94,13 +94,13 @@ assert_eq "health content-type" "application/json" "$HEALTH_CT"
 
 # 2. Convert ZPL → PNG
 echo "[2] POST /convert ZPL → PNG"
-HTTP_CODE=$(curl -sf -o "$WORK_DIR/http_label.png" -w '%{http_code}' \
+HTTP_CODE=$(curl -sf -o "$WORK_DIR/http_preview.png" -w '%{http_code}' \
   -X POST "http://127.0.0.1:$PORT/convert" \
   -H "Content-Type: application/zpl" \
   -d "$ZPL_DATA")
 assert_eq "HTTP status 200" "200" "$HTTP_CODE"
-assert_file_min_size "response PNG has content" "$WORK_DIR/http_label.png" 500
-cp "$WORK_DIR/http_label.png" "$OUTPUT_DIR/sample.png" 2>/dev/null || true
+assert_file_min_size "response PNG has content" "$WORK_DIR/http_preview.png" 500
+cp "$WORK_DIR/http_preview.png" "$OUTPUT_DIR/sample.png" 2>/dev/null || true
 
 PNG_CT=$(curl -sf -o /dev/null -w '%{content_type}' \
   -X POST "http://127.0.0.1:$PORT/convert" \
@@ -192,9 +192,18 @@ HTTP_CODE=$(curl -sf -o "$WORK_DIR/dpl.png" -w "%{http_code}" -X POST \
 assert_eq "DPL POST status 200" "200" "$HTTP_CODE"
 assert_file_min_size "DPL response PNG has content" "$WORK_DIR/dpl.png" 300
 
-# 11. Reverse rendering: image → ZPL, then ZPL → PNG (closed loop through
-# the render produced by step 2, so no extra fixture is needed)
+# 11. /encode thresholds its input. Use the same label as step 2 in
+# black and white so the ZPL and TSPL round trips preserve every dot.
 echo "[11] POST /encode image → ZPL"
+HTTP_CODE=$(curl -sf -o "$WORK_DIR/http_label.png" -w '%{http_code}' \
+  -X POST "http://127.0.0.1:$PORT/convert?antialias=false" \
+  -H "Content-Type: application/zpl" \
+  -d "$ZPL_DATA")
+assert_eq "black-and-white PNG status 200" "200" "$HTTP_CODE"
+cmp -s "$WORK_DIR/http_preview.png" "$WORK_DIR/http_label.png" \
+  && { echo "  ✗ default text preview differs from black-and-white PNG"; fail=$((fail + 1)); } \
+  || { echo "  ✓ default text preview differs from black-and-white PNG"; pass=$((pass + 1)); }
+
 HTTP_CODE=$(curl -sf -o "$WORK_DIR/roundtrip.zpl" -w '%{http_code}' -X POST \
   -H "Content-Type: application/octet-stream" \
   --data-binary "@$WORK_DIR/http_label.png" \

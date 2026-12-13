@@ -201,7 +201,13 @@ test('worker uses real WASM and preserves both round trips', async () => {
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('content-type'), lang === 'zpl' ? 'text/plain; charset=utf-8' : 'application/octet-stream');
     const code = new Uint8Array(await response.arrayBuffer());
-    outputs.push(lz_render_lang(code, 101.625, 203.25, 8, false, false, lang));
+    const converted = await worker.fetch(new Request('https://example.com/convert?width=101.625&height=203.25&dpmm=8', {
+      method: 'POST', headers: { 'content-type': 'application/' + lang }, body: code,
+    }), {});
+    assert.equal(converted.status, 200);
+    const preview = new Uint8Array(await converted.arrayBuffer());
+    assert.deepEqual(preview, lz_render_lang(code, 101.625, 203.25, 8, false, false, lang));
+    outputs.push(preview);
   }
   assert.deepEqual(outputs[0], outputs[1]);
 });
@@ -294,6 +300,29 @@ test('Node init subpath exposes image encoding, template filling and per-instanc
   `]);
 });
 
+test('Worker uses antialiased PNG previews by default and supports explicit black and white', async () => {
+  const source = Buffer.from('^XA^FO5,6^A0N,36,36^FDAb8^FS^XZ');
+  const convert = query => worker.fetch(new Request('https://example.com/convert?width=20&height=10&' + query, {
+    method: 'POST', headers: { 'content-type': 'application/zpl' }, body: source,
+  }), {});
+  for (const mode of ['raster', 'vector']) {
+    const render = async query => {
+      const response = await convert('mode=' + mode + query);
+      assert.equal(response.status, 200);
+      return new Uint8Array(await response.arrayBuffer());
+    };
+    const preview = await render('');
+    const binary = await render('&antialias=false');
+    assert.deepEqual(preview, await render('&output=png&antialias=true'));
+    assert.deepEqual(preview, glue.lz_render_output(source, 20, 10, 8, true, false, 'zpl', mode, 1, false));
+    assert.deepEqual(binary, glue.lz_render_output(source, 20, 10, 8, false, false, 'zpl', mode, 1, false));
+    assert.notDeepEqual(binary, preview);
+  }
+  for (const query of ['antialias=', 'antialias=1', 'antialias=yes', 'antialias=false&antialias=true']) {
+    assert.equal((await convert(query)).status, 400, query);
+  }
+});
+
 test('Worker supports Unicode and keeps subsequent printer defaults unchanged', async () => {
   const source = '^XA^CI28^FO10,10^A0N,32,32^FD中文^FS^XZ';
   const convert = (query, body = source) => worker.fetch(new Request(`https://example.com/convert?width=20&height=10&${query}`, {
@@ -331,7 +360,7 @@ test('Worker supports Unicode and keeps subsequent printer defaults unchanged', 
   try {
     fonts.registerBytes('mono', readFileSync(new URL('../src/assets/fonts/DejaVuSansMono.ttf', import.meta.url)), ['ja']);
     const custom = glue.lz_render_output_with_text_options(
-      Buffer.from(greek), 20, 10, 8, false, false, 'zpl', 'raster', 1, false,
+      Buffer.from(greek), 20, 10, 8, true, false, 'zpl', 'raster', 1, false,
       { textMode: 'unicode', locale: 'ja', strictGlyphs: true, fonts },
     );
     assert.notDeepEqual(custom, before);

@@ -172,7 +172,7 @@ fn render(
             .or(label.label_height_mm)
             .unwrap_or(crate::DEFAULT_LABEL_HEIGHT_MM),
         dpmm: options.dpmm,
-        antialias: options.antialias,
+        antialias: !pdf && options.antialias,
         ..Default::default()
     };
     let bytes = if output.all_pages {

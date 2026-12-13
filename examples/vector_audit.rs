@@ -51,7 +51,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     path.file_stem().unwrap().to_string_lossy(),
                     index + 1
                 );
+                // Compile the PDF with the same printer-dot fallbacks as
+                // render_pdf_with_output. Scene PNGs still use preview coverage.
                 let options = DrawerOptions {
+                    antialias: false,
                     label_width_mm: label.label_width_mm.unwrap_or(if dir == "labels" {
                         101.625
                     } else {

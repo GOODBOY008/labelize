@@ -31,6 +31,7 @@ test('all five homepage previews reproduce the shared Playground job', () => {
     assert.equal(width, 100);
     assert.equal(height, 50);
     assert.equal(dpmm, 8);
+    assert.equal(params.get('a'), '1');
 
     const rendered = Buffer.from(lz_render_output(
       Buffer.from(source.trim()), width, height, dpmm, params.get('a') === '1',

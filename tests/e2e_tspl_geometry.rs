@@ -3,7 +3,7 @@ use labelize::{render_png, Language, RenderOptions};
 
 /// A one-dot neighborhood allows different choices of rasterized edge pixels.
 fn has_ink_near(image: &GrayImage, x: u32, y: u32) -> bool {
-    (y - 1..=y + 1).any(|row| (x - 1..=x + 1).any(|col| image.get_pixel(col, row)[0] == 0))
+    (y - 1..=y + 1).any(|row| (x - 1..=x + 1).any(|col| image.get_pixel(col, row)[0] < 128))
 }
 
 #[test]
@@ -17,15 +17,22 @@ fn circle_and_ellipses_follow_their_declared_bounds() {
         ("ELLIPSE 13,11,30,80,3", 30, 80),
     ] {
         let source = format!("SIZE 112 dot,104 dot\nDIRECTION 1\nCLS\n{command}\nPRINT 1\n");
-        for dpmm in [8, 12] {
+        for (dpmm, antialias) in [(8, false), (12, false), (8, true), (12, true)] {
             let options = RenderOptions {
                 language: Some(Language::Tspl),
                 dpmm,
+                antialias,
                 ..Default::default()
             };
             let png = render_png(source.as_bytes(), options).unwrap();
             let image = image::load_from_memory(&png.bytes).unwrap().to_luma8();
             assert_eq!(image.dimensions(), (112, 104));
+
+            assert_eq!(
+                image.iter().any(|&value| !matches!(value, 0 | 255)),
+                antialias,
+                "{command} at {dpmm} dpmm"
+            );
 
             let (left, top) = (13, 11);
             let (right, bottom) = (left + width, top + height);

@@ -39,6 +39,12 @@ labelize convert label.zpl
 # → label.png (same directory)
 ```
 
+PNG previews smooth text, circles, ellipses, rounded boxes and diagonal lines
+by default. Barcode and QR modules stay black and white. For a printable
+dot mask, use `labelize convert label.zpl --no-antialias`. The same flags
+work with `template render`. The PNG remains an 8-bit grayscale file with
+only 0 and 255 as sample values in monochrome mode.
+
 ### Convert a TSPL file to PNG
 
 ```bash
@@ -85,6 +91,7 @@ labelize convert label.zpl --width 100 --height 150 --dpmm 12
 | `-f, --format`  | auto    | Input format: `zpl`, `epl`, `tspl`, `cpcl` or `dpl` |
 | `-t, --type`    | png     | Output type: `png` or `pdf`          |
 | `-o, --output`  | auto    | Output file path                     |
+| `--antialias` / `--no-antialias` | on for PNG | Smooth text and shapes or use pure black and white |
 | `--text-mode` | `printer` | Select `unicode` for [multilingual font fallback](LANGUAGES.md#unicode-text) |
 | `--locale` | automatic | Prefer fonts for a BCP 47 tag such as `zh-Hans`, `zh-Hant` or `ja` |
 | `--strict-glyphs` | off | Fail if a required glyph is unavailable |
@@ -208,6 +215,7 @@ curl -X POST "http://localhost:8080/convert?width=100&height=62&dpmm=12" \
 | `height` | declared, then 152 | Label height in mm |
 | `dpmm`    | 8       | Dots per mm             |
 | `output`  | png     | Output format: png/pdf  |
+| `antialias` | `true` for PNG | Set `false` for a monochrome PNG |
 | `text_mode` | `printer` | Set to `unicode` for [multilingual font fallback](LANGUAGES.md#unicode-text) |
 | `locale` | omitted | Optional BCP 47 tag in Unicode mode |
 | `strict_glyphs` | `false` | `true` in Unicode mode returns HTTP 400 for missing glyphs |

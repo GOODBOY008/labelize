@@ -8,11 +8,8 @@ pub fn encode_png(img: &RgbaImage, w: &mut impl Write) -> Result<(), LabelizeErr
 
 /// Encode the canvas as 8-bit greyscale PNG.
 ///
-/// With `antialias` false the canvas is thresholded to pure black/white, matching
-/// what a 1-bit thermal printer actually puts on the label. With it true the
-/// coverage-blended greys the renderer already produced are preserved, which is
-/// what Labelary's own PNG preview does — on a 10,000-label corpus that removes
-/// roughly a third of the measured pixel difference, all of it glyph-edge noise.
+/// With `antialias` enabled, retain coverage from the renderer. Otherwise
+/// threshold the canvas to the two output levels of a thermal printer.
 pub fn encode_png_with(
     img: &RgbaImage,
     w: &mut impl Write,
