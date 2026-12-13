@@ -92,12 +92,20 @@ fn encode_bytes(
     columns: i32,
     ratio: Option<DatamatrixRatio>,
 ) -> Result<RgbaImage, EncodeError> {
-    let mag = magnification.max(1) as u32;
+    let code = auto_symbol(content, rows, columns, ratio)?;
+    render_bitmap(&code.bitmap(), magnification.max(1) as u32)
+}
 
+fn auto_symbol(
+    content: &[u8],
+    rows: i32,
+    columns: i32,
+    ratio: Option<DatamatrixRatio>,
+) -> Result<DataMatrix, EncodeError> {
     // Build a symbol list: if rows/columns are specified, try to match
     // a specific size. Otherwise default to square-only (ZPL standard).
     let symbols = symbol_list(rows, columns, ratio)?;
-    let code = DataMatrix::encode(content, symbols.clone())
+    DataMatrix::encode(content, symbols.clone())
         .or_else(|error| {
             // Retry only allowed sizes when the multi-size planner cannot fit
             // compressible bytes. A row-only request already has one candidate.
@@ -106,9 +114,58 @@ fn encode_bytes(
                 .find_map(|size| DataMatrix::encode(content, size).ok())
                 .ok_or(error)
         })
-        .map_err(EncodeError::Capacity)?;
+        .map_err(EncodeError::Capacity)
+}
 
-    render_bitmap(&code.bitmap(), mag)
+/// For uppercase identifiers, Labelary can prefer C40 where the automatic
+/// planner can choose EDIFACT or X12. Keep the planner's symbol size: a
+/// preference for a particular encoding must never enlarge the printed field.
+fn zpl_c40_words(bytes: &[u8], auto: &DataMatrix) -> Option<Vec<u8>> {
+    const C40: u8 = 230;
+    const X12: u8 = 238;
+    const EDIFACT: u8 = 240;
+    const UNLATCH: u8 = 254;
+    if !matches!(auto.data_codewords().first()?, &X12 | &EDIFACT)
+        || !bytes.iter().all(|b| (b' '..=b'_').contains(b))
+    {
+        return None;
+    }
+    let (mut words, _) = datamatrix::data::encode_data(
+        bytes,
+        &auto.size.into(),
+        None,
+        EncodationType::Ascii | EncodationType::C40,
+        false,
+    )
+    .ok()?;
+    if words.first() != Some(&C40) {
+        return None;
+    }
+
+    // With two values left over, a C40 triplet can end with a nonprinting
+    // shift before unlatching. Labelary uses Shift 1 (0), whereas the
+    // library uses Shift 2 (1). Only normalize a whole-field C40 run.
+    let values: usize = bytes
+        .iter()
+        .map(|b| match b {
+            b' ' | b'0'..=b'9' | b'A'..=b'Z' => 1,
+            _ => 2, // punctuation uses a shift followed by its value
+        })
+        .sum();
+    let end = 1 + 2 * values.div_ceil(3);
+    if values % 3 == 2
+        && words.get(end) == Some(&UNLATCH)
+        // A leading 254 ends the run. The second byte of a pair can itself
+        // be 254, so only check the first byte of each packed triplet.
+        && words[1..end].iter().step_by(2).all(|&hi| hi != UNLATCH)
+    {
+        // Three base-40 values are packed as 1600*a + 40*b + c + 1.
+        let last = u16::from_be_bytes([words[end - 2], words[end - 1]]);
+        if last % 40 == 2 {
+            words[end - 2..end].copy_from_slice(&(last - 1).to_be_bytes());
+        }
+    }
+    Some(words)
 }
 
 fn render_bitmap(bitmap: &Bitmap<bool>, mag: u32) -> Result<RgbaImage, EncodeError> {
@@ -205,7 +262,11 @@ fn encode_zpl_inner(
                 _ => None,
             })
             .collect();
-        return encode_bytes(&bytes, magnification, rows, columns, ratio);
+        let auto = auto_symbol(&bytes, rows, columns, ratio)?;
+        if let Some(words) = zpl_c40_words(&bytes, &auto) {
+            return render_words(words, auto.size, magnification);
+        }
+        return render_bitmap(&auto.bitmap(), magnification.max(1) as u32);
     }
     let mut words = datamatrix_field::ascii_codewords(&tokens);
     // Ask the existing encoder to select a size and expose its padded capacity.
@@ -238,8 +299,16 @@ fn encode_zpl_inner(
             randomized
         } as u8);
     }
-    let ecc = datamatrix::errorcode::encode_error(&words, selected.size);
+    render_words(words, selected.size, magnification)
+}
+
+fn render_words(
+    mut words: Vec<u8>,
+    size: datamatrix::SymbolSize,
+    magnification: i32,
+) -> Result<RgbaImage, EncodeError> {
+    let ecc = datamatrix::errorcode::encode_error(&words, size);
     words.extend_from_slice(&ecc);
-    let bitmap = MatrixMap::new_with_codewords(&words, selected.size).bitmap();
+    let bitmap = MatrixMap::new_with_codewords(&words, size).bitmap();
     render_bitmap(&bitmap, magnification.max(1) as u32)
 }

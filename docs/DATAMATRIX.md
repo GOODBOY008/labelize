@@ -113,8 +113,20 @@ FNC3 (`3`), and ECI (`5NNN`). Malformed or unsupported escapes return errors.
 The direct `barcodes::datamatrix::encode` API remains literal; `encode_zpl`
 accepts byte slices with ZPL escapes. EPL disables this escape processing.
 
-Byte-only payloads retain the existing automatic encodation. Payloads containing
-function codewords use ASCII encodation with numeric-pair compaction and upper
+For byte-only fields the automatic encoder selects the symbol dimensions.
+When it starts a printable uppercase identifier in EDIFACT or X12, the ZPL
+path also tries ASCII and C40 at that exact size. It uses the alternative
+only if it starts in C40. A complete C40 run with two final values uses
+Shift 1 to fill the last triplet before returning to ASCII. This matches
+the observed Labelary encoding without enlarging the symbol.
+
+The inverted 18×18 Data Matrix in [the DHL Türkiye fixture](../testdata/labels/dhlecommercetr.zpl)
+illustrates why this matters. C40 and EDIFACT both decode to the same 19
+bytes, but the two encodings differ in 124 modules. The [regression test](../tests/e2e_datamatrix.rs)
+checks every pixel against the captured image and independently decodes
+the rendered modules in both PNG backends.
+
+Fields containing function codewords use ASCII encodation with numeric-pair compaction and upper
 shift. The existing DataMatrix library supplies capacity selection, Reed-Solomon
 ECC, and placement. This path prioritizes correct function-codeword positions;
 it does not optimize C40/Text/Base256 segments around functions and may produce

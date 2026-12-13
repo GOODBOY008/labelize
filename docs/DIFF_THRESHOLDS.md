@@ -158,7 +158,7 @@ informational.
 | barcode128_rotated | zpl | 0.24 | 2.0 | Sub-pixel |
 | bstc | zpl | 0.00 | 1.0 | Perfect |
 | dbs | zpl | 1.79 | 5.0 | Font metrics |
-| dhlecommercetr | zpl | 2.12 | 2.5 | Font metrics |
+| dhlecommercetr | zpl | 1.66 | 1.75 | The inverted 18×18 Data Matrix matches exactly. Remaining differences are outside the symbol. |
 | dhlpaket | zpl | 1.10 | 3.5 | Font metrics |
 | dhlparceluk | zpl | 3.53 | 4.5 | Font metrics (rotated I/B pen-anchor offset fixed) |
 | dpdpl | zpl | 3.82 | 5.5 | Font metrics (R-block ^FB anchor now reserves the max_lines box like Labelary) |
