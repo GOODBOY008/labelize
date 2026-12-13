@@ -8,13 +8,18 @@ bundler — no server needed.
 
 ## Usage
 
+The WebAssembly render functions require an explicit `antialias` flag.
+Pass `true` to match the default PNG preview in Labelize, with grayscale
+edges on text, curves and diagonals. Use `false` for pure black and white.
+Barcode bars and QR modules stay black and white in either mode.
+
 ### Bundlers (webpack 5, Vite with `vite-plugin-wasm`)
 
 ```js
 import { lz_render } from "@goodboy008/labelize-wasm";
 
 const zpl = new TextEncoder().encode("^XA^FO50,50^A0N,40,40^FDHELLO WORLD^FS^XZ");
-const png = lz_render(zpl, 102.0, 152.0, 8, false, false, false);
+const png = lz_render(zpl, 102.0, 152.0, 8, true, false, false);
 // png is a Uint8Array — pass it to an <img> via URL.createObjectURL
 ```
 
@@ -27,7 +32,7 @@ the engine at module top level and exports the rendering functions directly.
 import { lz_render } from "@goodboy008/labelize-wasm/init";
 
 const zpl = Buffer.from("^XA^FO50,50^A0N,40,40^FDHELLO WORLD^FS^XZ", "ascii");
-const png = lz_render(zpl, 102.0, 152.0, 8, false, false, false);
+const png = lz_render(zpl, 102.0, 152.0, 8, true, false, false);
 ```
 
 The `/init` subpath instantiates the engine from the packaged `.wasm` directly,
@@ -49,7 +54,7 @@ try {
   fonts.registerBytes("shop", readFileSync("shop.ttf"), ["ja", "zh-Hant"]);
   const src = new TextEncoder().encode("^XA^CI28^FO20,20^A0N,32,32^FD東京 A123^FS^XZ");
   const png = lz_render_output_with_text_options(
-    src, 40, 20, 8, false, false, "zpl", "raster", 1, false,
+    src, 40, 20, 8, true, false, "zpl", "raster", 1, false,
     { textMode: "unicode", locale: "ja", strictGlyphs: true, fonts },
   );
 } finally {
@@ -96,7 +101,7 @@ writeFileSync("order.zpl", job);
 | `src` | raw label bytes (ZPL, or EPL when `is_epl = true`) |
 | `width_mm` / `height_mm` | label canvas size in millimetres (defaults: 102 × 152) |
 | `dpmm` | dots per millimetre (default 8) |
-| `antialias` | keep renderer greys instead of thresholding to 1-bit |
+| `antialias` | `true` for grayscale previews or `false` for black and white |
 | `want_pdf` | return a PDF instead of PNG |
 | `is_epl` | parse input as EPL instead of ZPL |
 
@@ -109,7 +114,7 @@ input). Unknown `lang` values fall back to ZPL.
 import { lz_render_lang } from "@goodboy008/labelize-wasm/init";
 
 const tspl = Buffer.from('SIZE 101.6 mm,152.4 mm\nCLS\nTEXT 40,40,"4",0,1,1,"HELLO WORLD"\nPRINT 1', "ascii");
-const png = lz_render_lang(tspl, 101.6, 152.4, 8, false, false, "tspl");
+const png = lz_render_lang(tspl, 101.6, 152.4, 8, true, false, "tspl");
 ```
 
 Errors throw a string prefixed with the failure stage: `1:` parse error, `2:` rendering error.

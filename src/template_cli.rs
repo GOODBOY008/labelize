@@ -41,9 +41,8 @@ pub(super) enum TemplateCommand {
         /// Dots per millimetre at which to interpret the native job
         #[arg(long, default_value_t = 8)]
         dpmm: i32,
-        /// Preserve grayscale antialiasing
-        #[arg(long)]
-        antialias: bool,
+        #[command(flatten)]
+        quality: super::AntialiasArgs,
         #[command(flatten)]
         text: super::cli_text::TextArgs,
         /// Output backend (vector requires the vector feature)
@@ -109,19 +108,33 @@ impl TemplateCommand {
                 width,
                 height,
                 dpmm,
-                antialias,
+                quality,
                 text,
                 mode,
                 scale,
                 all_pages,
             } => {
                 let (language, job) = record.fill()?;
+                let ext = record
+                    .output
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("");
+                let output_type = match ext.to_ascii_lowercase().as_str() {
+                    "png" => super::OutputType::Png,
+                    "pdf" => super::OutputType::Pdf,
+                    _ => {
+                        return Err(
+                            "Template render output must have a .png or .pdf extension".into()
+                        )
+                    }
+                };
                 let render = RenderOptions {
                     language: Some(language),
                     width_mm: width,
                     height_mm: height,
                     dpmm,
-                    antialias,
+                    antialias: quality.enabled(output_type),
                 };
                 let options = OutputOptions {
                     mode,
@@ -129,22 +142,12 @@ impl TemplateCommand {
                     all_pages,
                 };
                 let text_options = text.options()?;
-                let ext = record
-                    .output
-                    .extension()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("");
-                let rendered = match ext.to_ascii_lowercase().as_str() {
-                    "png" => {
+                let rendered = match output_type {
+                    super::OutputType::Png => {
                         labelize::render_png_with_text_options(&job, render, options, text_options)?
                     }
-                    "pdf" => {
+                    super::OutputType::Pdf => {
                         labelize::render_pdf_with_text_options(&job, render, options, text_options)?
-                    }
-                    _ => {
-                        return Err(
-                            "Template render output must have a .png or .pdf extension".into()
-                        )
                     }
                 };
                 (record.output, rendered.bytes)

@@ -23,3 +23,13 @@ java -Djava.library.path="$LABELIZE_ANDROID_NATIVE_DIR" \
 
 The example uses the macOS/Linux classpath separator (`:`); use `;` on Windows.
 This verifies host linkage and rendering, not physical Android-device printing.
+
+To check Kotlin default arguments, run this additional smoke test with
+`kotlinc` and the same host setup. It checks intermediate gray values and
+explicit black-and-white output for all five languages and scaled PNGs.
+
+```sh
+kotlinc -classpath "$LABELIZE_ANDROID_CLASSPATH" -d output/android-smoke e2e/android/PngQualitySmoke.kt
+java -Djava.library.path="$LABELIZE_ANDROID_NATIVE_DIR" \
+  -cp "output/android-smoke:$LABELIZE_ANDROID_CLASSPATH" PngQualitySmokeKt
+```

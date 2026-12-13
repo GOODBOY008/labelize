@@ -57,7 +57,7 @@ Previewing thermal labels today usually means one of three compromises: send you
 - 🏷️ **EPL2 support** — text, the full 1D/2D barcode command set (`B`/`b`), lines, diagonals, boxes, binary graphics (`GW`)
 - 📱 **CPCL support** — Zebra mobile-printer sessions (`! 0 203 203 …`): resident fonts 0-7, `SETMAG`, justification, Code 128/39/EAN/UPC/I2of5, QR/Data Matrix/PDF-417/MaxiCode/Aztec, `BOX`/`LINE`/`INVERSE-LINE`, counted `EG`/`CG` graphics
 - 🏭 **DPL support** — Datamax-O'Neil formats (`<STX>L … E`): bitmap fonts 0-8 + smooth font 9, bottom-left home coordinates, Code 128/39/UCC/EAN/UPC/I2of5, QR/PDF-417/DataMatrix/MaxiCode/Aztec, `X` line/box records and `Y` image recalls
-- 🖼️ **PNG & PDF output** — black/white by default, optional grayscale. Opt-in [vector PDF and scalable PNG](docs/VECTOR_OUTPUT.md) share one layout and preserve searchable text
+- 🖼️ **PNG & PDF output** — PNG previews smooth text and curves by default. Barcodes stay black and white. Use `--no-antialias` for monochrome PNG. Opt-in [vector PDF and scalable PNG](docs/VECTOR_OUTPUT.md) share one layout and preserve searchable text
 - **Dynamic printer templates** — fill Studio exports for ZPL, EPL2, TSPL/TSC, CPCL and DPL with per-label data. Download a native printer job and render the same bytes to PNG or PDF. [Template guide](docs/PRINT_TEMPLATES.md)
 - 🔄 **Reverse rendering (image → code)** — turn any raster (PNG/JPEG/GIF/BMP) into ZPL `^GFA` or TSPL `BITMAP` printer code; pixel-faithful, round-trip tested
 - **[ZPL font 0](docs/LANGUAGES.md#zpl-font-0)** uses calibrated Roboto Flex for ASCII letters and digits. If you have a suitable commercial license, you can supply Helvetica Neue Condensed Bold for the closest match in our Labelary text comparison.
@@ -377,7 +377,8 @@ Convert Options:
   --width <MM>          Label width in mm [default: 102; TSPL: from SIZE, CPCL: from PAGE-WIDTH]
   --height <MM>         Label height in mm [default: 152; TSPL: from SIZE, CPCL: from header]
   --dpmm <N>            Dots per mm: 6, 8, 12, or 24 [default: 8]
-  --antialias           8-bit grayscale output (default: 1-bit)
+  --antialias           Smooth text and shapes (default for PNG)
+  --no-antialias        Use only black and white pixels
   --text-mode <MODE>    printer (default) or unicode
   --locale <TAG>        Prefer fonts for a BCP 47 tag in Unicode mode
   --strict-glyphs       Fail on missing glyphs in Unicode mode
@@ -409,7 +410,7 @@ Serve Options:
 | `height`  | 152     | Label height in mm |
 | `dpmm`    | 8       | Dots per mm |
 | `output`  | png     | Output format: png/pdf |
-| `antialias` | false | Preserve antialiased greys instead of 1-bit |
+| `antialias` | true for PNG | Set `false` for pure black and white |
 | `text_mode` | printer | Select `unicode` for multilingual font fallback |
 | `locale` | omitted | BCP 47 tag for Unicode font selection, e.g. `ja` |
 | `strict_glyphs` | false | In Unicode mode, `true` returns HTTP 400 for missing glyphs |
@@ -507,7 +508,7 @@ details: [CPCL/DPL corpus](docs/TEST_CORPUS.md#cpcl-and-dpl).
 
 - **Parser** (`src/parsers/`) — tokenizes input, maintains `VirtualPrinter` state, produces typed `LabelElement`s
 - **Renderer** (`src/drawers/`) — rasterizes elements onto an `RgbaImage` canvas (text, graphics, barcodes, reverse print, label inversion)
-- **Encoder** (`src/images/`) — emits eight-bit grayscale PNG (black/white by default) or a raster PDF; the optional scene backend emits searchable vector/hybrid PDF and scaled PNG
+- **Encoder** (`src/images/`) — emits eight-bit grayscale PNG (optional black and white) or a raster PDF; the optional scene backend emits searchable vector/hybrid PDF and scaled PNG
 
 </details>
 

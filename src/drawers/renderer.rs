@@ -24,6 +24,7 @@ use super::drawer_state::DrawerState;
 pub(crate) mod barcode_layout;
 mod barcode_raster;
 mod saved_images;
+mod shapes;
 use saved_images::RenderContext;
 mod advanced_text;
 #[cfg(feature = "vector")]
@@ -157,6 +158,7 @@ impl Renderer {
             background.draw_at_origin(&mut canvas, -i64::from((label_width - image_width) / 2));
         }
 
+        let mut symbols = barcode_layout::SymbolRegions::default();
         let mut reverse_buf: Option<RgbaImage> = None;
 
         // Print-time region inversions (e.g. TSPL REVERSE): collected here,
@@ -187,11 +189,22 @@ impl Renderer {
                 for pixel in buf.pixels_mut() {
                     *pixel = Rgba([0, 0, 0, 0]);
                 }
-                self.draw_element(buf, element, options, &mut state, context)?;
+                self.draw_element(buf, element, options, &mut state, context, &mut symbols)?;
                 images::reverse_print::reverse_print(buf, &mut canvas);
             } else {
-                self.draw_element(&mut canvas, element, options, &mut state, context)?;
+                self.draw_element(
+                    &mut canvas,
+                    element,
+                    options,
+                    &mut state,
+                    context,
+                    &mut symbols,
+                )?;
             }
+        }
+
+        if options.antialias {
+            symbols.finish(&mut canvas);
         }
 
         // Apply print-time region inversions in label coordinate space,
@@ -245,6 +258,7 @@ impl Renderer {
         options: &DrawerOptions,
         state: &mut DrawerState,
         context: &mut RenderContext,
+        symbols: &mut barcode_layout::SymbolRegions,
     ) -> Result<(), LabelizeError> {
         // Text and shapes flip here. Packed rows and image-drawn elements
         // use their actual bitmap extents to resolve bottom-origin positions.
@@ -256,6 +270,9 @@ impl Renderer {
             }
             None => element,
         };
+        if options.antialias && shapes::draw(canvas, element)? {
+            return Ok(());
+        }
         match element {
             LabelElement::Text(text) => self.draw_text(canvas, text, state, &context.text),
             LabelElement::GraphicBox(gb) => {
@@ -306,7 +323,7 @@ impl Renderer {
             | LabelElement::BarcodeUcpe(_) => {
                 barcode_layout::layout(element, canvas.height(), options)
                     .map_err(LabelizeError::Render)?
-                    .draw(canvas);
+                    .draw(canvas, symbols);
                 Ok(())
             }
             _ => Ok(()), // Config/template elements are not drawn

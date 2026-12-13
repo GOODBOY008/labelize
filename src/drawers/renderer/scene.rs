@@ -55,7 +55,7 @@ impl Default for ScenePngOptions {
     fn default() -> Self {
         Self {
             scale: 1.0,
-            antialias: false,
+            antialias: true,
         }
     }
 }
@@ -63,11 +63,14 @@ impl Default for ScenePngOptions {
 #[derive(Clone, Debug)]
 enum Op {
     Path {
+        /// Scanner-facing modules must stay discrete at fractional scales.
+        binary: bool,
         path: Path,
         color: u8,
         rule: FillRule,
     },
     Text {
+        binary: bool,
         fonts: text_layout::PaintFonts,
         glyphs: Vec<text_layout::PlacedGlyph>,
         native_run: bool,
@@ -151,6 +154,7 @@ impl LabelScene {
         let renderer = Renderer::new();
         let mut context = RenderContext::new(text_options);
         let mut background_state = DrawerState::new();
+        let mut symbols = barcode_layout::SymbolRegions::default();
         for (index, element) in label.elements.iter().enumerate() {
             if matches!(element, LabelElement::InvertRegion(_)) {
                 continue;
@@ -164,6 +168,7 @@ impl LabelScene {
                         &options,
                         &mut background_state,
                         &mut context,
+                        &mut symbols,
                     )?;
                     images::reverse_print::reverse_print(&mask, background);
                     if let Some(bounds) = covered_bounds(&mask, 30) {
@@ -183,6 +188,7 @@ impl LabelScene {
                     &options,
                     &mut background_state,
                     &mut context,
+                    &mut symbols,
                 )?;
                 if let LabelElement::GraphicField(g) = element
                     && g.mode == GraphicFieldMode::Xor
@@ -196,6 +202,7 @@ impl LabelScene {
                         &options,
                         &mut DrawerState::new(),
                         &mut context,
+                        &mut symbols,
                     )?;
                     if let Some(bounds) = covered_bounds(&mask, 1) {
                         record_fallback(&mut scene.stats, index, "bitmap XOR", bounds);
@@ -219,7 +226,7 @@ impl LabelScene {
                     let runs = field
                         .runs
                         .into_iter()
-                        .map(|layout| text_op(layout, native_run));
+                        .map(|layout| text_op(layout, native_run, false));
                     if let Some(logical_text) = logical_text {
                         ops.push(Op::TextBlock {
                             logical_text,
@@ -236,52 +243,29 @@ impl LabelScene {
                     );
                 }
                 LabelElement::GraphicBox(g) => {
-                    let w = g.width.max(g.border_thickness) as f32;
-                    let h = g.height.max(g.border_thickness) as f32;
-                    let border = g.border_thickness.max(0) as f32;
-                    let radius = ((w.min(h) / 2.0) * (g.corner_rounding as f32 / 8.0)).round();
-                    let mut path = PathBuilder::new();
-                    rounded_rect(
-                        &mut path,
-                        g.position.x as f32,
-                        g.position.y as f32,
-                        w,
-                        h,
-                        radius,
-                    );
-                    if border < w / 2.0 && border < h / 2.0 {
-                        rounded_rect(
-                            &mut path,
-                            g.position.x as f32 + border,
-                            g.position.y as f32 + border,
-                            w - 2.0 * border,
-                            h - 2.0 * border,
-                            (radius - border).max(0.0),
-                        );
-                    }
+                    let path = shapes::box_outline(g, true);
                     push_path(&mut ops, path, g.line_color, FillRule::EvenOdd);
                 }
                 LabelElement::GraphicCircle(g) => {
-                    ellipse(
-                        &mut ops,
-                        g.position.x as f32,
-                        g.position.y as f32,
-                        g.circle_diameter as f32,
-                        g.circle_diameter as f32,
+                    let d = g.circle_diameter as f32;
+                    let path = shapes::ellipse(
+                        g.position.x as f32 + 0.5,
+                        g.position.y as f32 + 0.5,
+                        d,
+                        d,
                         g.border_thickness.max(1) as f32,
-                        g.line_color,
                     );
+                    push_path(&mut ops, path, g.line_color, FillRule::EvenOdd);
                 }
                 LabelElement::GraphicEllipse(g) => {
-                    ellipse(
-                        &mut ops,
-                        g.position.x as f32,
-                        g.position.y as f32,
+                    let path = shapes::ellipse(
+                        g.position.x as f32 + 0.5,
+                        g.position.y as f32 + 0.5,
                         g.width.max(1) as f32,
                         g.height.max(1) as f32,
                         g.border_thickness.max(1) as f32,
-                        g.line_color,
                     );
+                    push_path(&mut ops, path, g.line_color, FillRule::EvenOdd);
                 }
                 LabelElement::DiagonalLine(g) => {
                     if subpixel_diagonal(element) {
@@ -301,48 +285,7 @@ impl LabelScene {
                         }
                         continue;
                     }
-                    let (x, y, w, h) = (
-                        g.position.x as f32,
-                        g.position.y as f32,
-                        g.width as f32,
-                        g.height as f32,
-                    );
-                    let b = g.border_thickness.max(1) as f32;
-                    let mut path = PathBuilder::new();
-                    let (top, bottom) = if g.top_to_bottom {
-                        (x, x + w)
-                    } else {
-                        (x + w, x)
-                    };
-                    if b == 1.0 {
-                        // The raster renderer draws a one-dot line segment,
-                        // not a horizontal band. Keep a full dot of width
-                        // perpendicular to the segment, through pixel centers,
-                        // with square caps that include both endpoint dots.
-                        let dx = bottom - top;
-                        let length = dx.hypot(h);
-                        if length == 0.0 {
-                            if let Some(rect) = Rect::from_xywh(top, y, 1.0, 1.0) {
-                                path.push_rect(rect);
-                            }
-                        } else {
-                            let (tx, ty) = (0.5 * dx / length, 0.5 * h / length);
-                            let (nx, ny) = (-ty, tx);
-                            let (ax, ay) = (top + 0.5 - tx, y + 0.5 - ty);
-                            let (bx, by) = (bottom + 0.5 + tx, y + h + 0.5 + ty);
-                            path.move_to(ax - nx, ay - ny);
-                            path.line_to(bx - nx, by - ny);
-                            path.line_to(bx + nx, by + ny);
-                            path.line_to(ax + nx, ay + ny);
-                            path.close();
-                        }
-                    } else {
-                        path.move_to(top, y);
-                        path.line_to(top + b, y);
-                        path.line_to(bottom + b, y + h + 1.0);
-                        path.line_to(bottom, y + h + 1.0);
-                        path.close();
-                    }
+                    let mut path = shapes::diagonal(g, g.height as f32 + 1.0);
                     // Adjacent opaque lines form one ink region. Painting
                     // their coverage separately darkens crossing subpixel
                     // edges differently in PDF and PNG rasterizers.
@@ -353,6 +296,7 @@ impl LabelScene {
                             path: previous,
                             color,
                             rule: FillRule::Winding,
+                            binary: false,
                         }) = ops.last_mut()
                         && *color == line_color_to_rgba(g.line_color)[0]
                     {
@@ -383,6 +327,7 @@ impl LabelScene {
                         &options,
                         &mut state,
                         &mut context,
+                        &mut symbols,
                     )?;
                     if let Some((image, x, y)) = crop_covered(&image) {
                         ops.push(Op::Image {
@@ -419,6 +364,7 @@ impl LabelScene {
                         .paths(&codewords, code.appearance)
                         .into_iter()
                         .map(|(path, rule)| Op::Path {
+                            binary: true,
                             path,
                             rule,
                             color: 0,
@@ -483,7 +429,7 @@ impl LabelScene {
                                 });
                             }
                             barcode_layout::BarcodePart::Text { layout, .. } => {
-                                ops.push(text_op(layout, false))
+                                ops.push(text_op(layout, false, true))
                             }
                         }
                     }
@@ -540,6 +486,7 @@ impl LabelScene {
                                 &options,
                                 &mut state,
                                 &mut context,
+                                &mut symbols,
                             )?;
                         }
                     }
@@ -562,6 +509,9 @@ impl LabelScene {
             }
         }
         if let Some(background) = &mut background {
+            if options.antialias {
+                symbols.finish(background);
+            }
             for (index, element) in label.elements.iter().enumerate() {
                 if let LabelElement::InvertRegion(region) = element {
                     let x0 = (region.position.x as i64).clamp(0, content_width as i64) as u32;
@@ -682,8 +632,9 @@ fn dimensions(options: &DrawerOptions) -> Result<(u32, u32), LabelizeError> {
     Ok((w as u32, h as u32))
 }
 
-fn text_op(layout: text_layout::TextLayout, native_run: bool) -> Op {
+fn text_op(layout: text_layout::TextLayout, native_run: bool, binary: bool) -> Op {
     let text = Op::Text {
+        binary,
         native_run,
         fonts: layout.fonts,
         glyphs: layout.glyphs,
@@ -730,50 +681,12 @@ fn count_ops(ops: &[Op], stats: &mut SceneStats) {
 fn push_path(ops: &mut Vec<Op>, builder: PathBuilder, color: LineColor, rule: FillRule) {
     if let Some(path) = builder.finish() {
         ops.push(Op::Path {
+            binary: false,
             path,
             color: line_color_to_rgba(color)[0],
             rule,
         });
     }
-}
-
-fn rounded_rect(p: &mut PathBuilder, x: f32, y: f32, w: f32, h: f32, radius: f32) {
-    let Some(rect) = Rect::from_xywh(x, y, w, h) else {
-        return;
-    };
-    let r = radius.max(0.0).min(w / 2.0).min(h / 2.0);
-    if r == 0.0 {
-        p.push_rect(rect);
-        return;
-    }
-    let c = r * 0.552_284_8;
-    p.move_to(x + r, y);
-    p.line_to(x + w - r, y);
-    p.cubic_to(x + w - r + c, y, x + w, y + r - c, x + w, y + r);
-    p.line_to(x + w, y + h - r);
-    p.cubic_to(x + w, y + h - r + c, x + w - r + c, y + h, x + w - r, y + h);
-    p.line_to(x + r, y + h);
-    p.cubic_to(x + r - c, y + h, x, y + h - r + c, x, y + h - r);
-    p.line_to(x, y + r);
-    p.cubic_to(x, y + r - c, x + r - c, y, x + r, y);
-    p.close();
-}
-
-#[allow(clippy::too_many_arguments)]
-fn ellipse(ops: &mut Vec<Op>, x: f32, y: f32, w: f32, h: f32, border: f32, color: LineColor) {
-    let mut path = PathBuilder::new();
-    if let Some(rect) = Rect::from_xywh(x + 0.5, y + 0.5, w, h) {
-        path.push_oval(rect);
-    }
-    if let Some(rect) = Rect::from_xywh(
-        x + 0.5 + border,
-        y + 0.5 + border,
-        w - 2.0 * border,
-        h - 2.0 * border,
-    ) {
-        path.push_oval(rect);
-    }
-    push_path(ops, path, color, FillRule::EvenOdd);
 }
 
 fn crop_covered(image: &RgbaImage) -> Option<(RgbaImage, u32, u32)> {
@@ -890,6 +803,7 @@ fn symbol_paths(image: &RgbaImage) -> Result<Vec<Op>, LabelizeError> {
         .into_iter()
         .filter_map(|(color, path)| {
             path.finish().map(|path| Op::Path {
+                binary: true,
                 path,
                 color,
                 rule: FillRule::Winding,

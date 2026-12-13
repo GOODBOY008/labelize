@@ -107,7 +107,9 @@ fn draw_ops(
 ) -> Result<(), LabelizeError> {
     for op in ops {
         match op {
-            Op::Path { path, color, rule } => {
+            Op::Path {
+                path, color, rule, ..
+            } => {
                 surface.set_fill(Some(Fill {
                     paint: krilla::color::rgb::Color::new(*color, *color, *color).into(),
                     rule: match rule {
@@ -202,6 +204,7 @@ fn draw_ops(
                 fonts: faces,
                 glyphs,
                 native_run,
+                ..
             } => {
                 if in_text_block || *native_run {
                     draw_line(glyphs, faces, fonts, surface, outlined, *native_run)?;

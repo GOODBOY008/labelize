@@ -8,7 +8,7 @@
 //
 // Usage (Node ≥ 20):
 //   import { lz_render } from "@goodboy008/labelize-wasm/init";
-//   const png = lz_render(zplBytes, 102.0, 152.0, 8, false, false, false);
+//   const png = lz_render(zplBytes, 102.0, 152.0, 8, true, false, false);
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 

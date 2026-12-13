@@ -39,6 +39,8 @@ std::fs::write("output.png", out.bytes)?;
 
 `render_pdf` takes the same arguments and returns PDF bytes. Use
 `RenderOptions` for language, canvas size, resolution and antialiasing.
+PNG previews smooth text and graphics by default. Set `antialias: false` for
+monochrome PNG. Barcodes and QR codes stay binary in both modes.
 
 ```rust
 use labelize::{render_pdf, Language, RenderOptions};
@@ -188,7 +190,7 @@ let options = DrawerOptions {
     label_height_mm: 152.0,    // default 203.2 (8") — set to your stock size
     dpmm: 8,                   // 6 / 8 / 12 / 24
     enable_inverted_labels: true, // honor ^PO I (default true)
-    antialias: false,          // true → grayscale coverage instead of black/white
+    antialias: true,           // PNG default. Use false for pure black and white
 };
 ```
 

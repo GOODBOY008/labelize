@@ -65,8 +65,8 @@ fn cli_vector_png_matches_goldens_for_all_five_languages() {
             let mut args = vec![
                 "--mode", "vector", "--scale", &scale_arg, "--width", &width, "--height", &height,
             ];
-            if scale == 3 {
-                args.push("--antialias");
+            if scale == 1 {
+                args.push("--no-antialias");
             }
             successful(convert(&golden::source(&case), &output, &args));
             let png = std::fs::read(&output).unwrap();
@@ -91,7 +91,11 @@ fn cli_vector_cpcl_lines_match_the_independent_dot_masks() {
         let input = golden::root()
             .join("testdata/unit")
             .join(format!("{name}.cpcl"));
-        successful(convert(&input, &output, &["--mode", "vector"]));
+        successful(convert(
+            &input,
+            &output,
+            &["--mode", "vector", "--no-antialias"],
+        ));
         golden::assert_png(
             &std::fs::read(&output).unwrap(),
             &input.with_extension("png"),
@@ -118,7 +122,15 @@ fn cli_vector_epl_dpl_zpl_match_the_independent_unit_references() {
             &input,
             &output,
             &[
-                "--mode", "vector", "--dpmm", "8", "--width", width, "--height", height,
+                "--mode",
+                "vector",
+                "--no-antialias",
+                "--dpmm",
+                "8",
+                "--width",
+                width,
+                "--height",
+                height,
             ],
         ));
         golden::assert_png(

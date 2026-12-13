@@ -51,6 +51,25 @@ enum OutputType {
 }
 
 #[cfg(feature = "cli")]
+#[derive(clap::Args)]
+struct AntialiasArgs {
+    /// Preserve grayscale edges (default for PNG)
+    #[arg(long, conflicts_with = "no_antialias")]
+    antialias: bool,
+
+    /// Render in pure black and white
+    #[arg(long)]
+    no_antialias: bool,
+}
+
+#[cfg(feature = "cli")]
+impl AntialiasArgs {
+    fn enabled(self, output: OutputType) -> bool {
+        self.antialias || (!self.no_antialias && matches!(output, OutputType::Png))
+    }
+}
+
+#[cfg(feature = "cli")]
 #[derive(Subcommand)]
 enum Commands {
     /// Fill a Labelize Studio printer template or render its filled bytes
@@ -89,9 +108,8 @@ enum Commands {
         #[arg(long, default_value_t = 8)]
         dpmm: i32,
 
-        /// Preserve grayscale antialiasing (default: threshold to black/white)
-        #[arg(long)]
-        antialias: bool,
+        #[command(flatten)]
+        quality: AntialiasArgs,
 
         #[command(flatten)]
         text: cli_text::TextArgs,
@@ -166,7 +184,7 @@ fn main() {
             width,
             height,
             dpmm,
-            antialias,
+            quality,
             text,
             mode,
             scale,
@@ -180,7 +198,7 @@ fn main() {
                 width,
                 height,
                 dpmm,
-                antialias,
+                quality.enabled(output_type),
                 labelize::OutputOptions {
                     mode,
                     scale,
@@ -523,9 +541,8 @@ async fn serve(host: String, port: u16, registry: Option<labelize::FontRegistry>
         dpmm: i32,
         #[serde(default)]
         output: Option<String>,
-        /// Emit 8-bit grayscale output preserving antialiasing.
-        #[serde(default)]
-        antialias: bool,
+        /// Omit for the output format's default or set false for black and white.
+        antialias: Option<bool>,
         #[serde(default)]
         text_mode: Option<String>,
         #[serde(default)]
@@ -574,12 +591,13 @@ async fn serve(host: String, port: u16, registry: Option<labelize::FontRegistry>
             None
         };
 
+        let pdf = params.output.as_deref() == Some("pdf");
         let options = labelize::RenderOptions {
             language,
             width_mm: params.width,
             height_mm: params.height,
             dpmm: params.dpmm,
-            antialias: params.antialias,
+            antialias: params.antialias.unwrap_or(!pdf),
         };
 
         let output_mode = match params.mode.as_deref().unwrap_or("raster").parse() {
@@ -613,7 +631,7 @@ async fn serve(host: String, port: u16, registry: Option<labelize::FontRegistry>
 
         // Parse failures are user input (400); render/encode failures are
         // engine-side (500) — LabelizeError's variants carry that split.
-        let rendered = if params.output.as_deref() == Some("pdf") {
+        let rendered = if pdf {
             labelize::render_pdf_with_text_options(&body, options, output, text_options)
         } else {
             labelize::render_png_with_text_options(&body, options, output, text_options)
@@ -621,11 +639,7 @@ async fn serve(host: String, port: u16, registry: Option<labelize::FontRegistry>
 
         match rendered {
             Ok(out) => {
-                let content = if params.output.as_deref() == Some("pdf") {
-                    "application/pdf"
-                } else {
-                    "image/png"
-                };
+                let content = if pdf { "application/pdf" } else { "image/png" };
                 (StatusCode::OK, [(header::CONTENT_TYPE, content)], out.bytes).into_response()
             }
             Err(labelize::LabelizeError::Parse(msg)) => {

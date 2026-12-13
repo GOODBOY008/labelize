@@ -95,14 +95,17 @@ labelize convert label.zpl --dpmm 6                  # 152 dpi
 Tip: many carrier labels declare their width with `^PW` (in dots). Divide by
 the dpmm to get millimetres — e.g. `^PW812` at 8 dpmm ≈ 101.5 mm.
 
-## 5. Antialiased output (optional)
+## 5. Monochrome output
 
-By default the PNG stores black/white pixels in an 8-bit grayscale image.
-To keep antialiased greys (closer to Labelary's preview):
+PNG previews use grayscale to smooth text, curves and diagonal lines.
+Barcodes and QR codes stay black and white. Use the following command
+for a monochrome PNG with only black and white dots.
 
 ```bash
-labelize convert label.zpl --antialias
+labelize convert label.zpl --no-antialias
 ```
+
+The existing `--antialias` flag selects the default PNG preview explicitly.
 
 ## 6. Batch conversion
 

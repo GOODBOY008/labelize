@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- PNG previews now smooth text, circles, ellipses, rounded corners and
+  diagonal lines by default. Barcodes and QR codes keep black and white
+  modules. Use `--no-antialias` in the CLI or `antialias=false` over HTTP
+  for monochrome printing. PDF defaults are unchanged.
 - ZPL font 0 now draws Latin letters and digits with calibrated Roboto
   Flex 3.200. Roboto Condensed Bold 3.008 preserves spacing and other
   glyphs. Release packages include both font licenses. Users with a suitable

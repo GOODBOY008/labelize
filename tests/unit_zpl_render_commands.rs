@@ -98,6 +98,8 @@ fn is_default_prints_and_recalled_image_matches_for_different_caller_canvases() 
         let opts = DrawerOptions {
             label_width_mm: width,
             label_height_mm: height,
+            // Saved printer bitmaps keep only the black/white dot mask.
+            antialias: false,
             ..options()
         };
         assert_eq!(render(&labels[0], opts.clone()), render(&labels[1], opts));

@@ -101,6 +101,8 @@ fn pixels(job: impl AsRef<[u8]>) -> image::GrayImage {
     let out = labelize::render_png(
         job.as_ref(),
         labelize::RenderOptions {
+            // Compare the printer dot masks, including recalled bitmaps.
+            antialias: false,
             width_mm: Some(100.0),
             height_mm: Some(50.0),
             language: Some(labelize::Language::Zpl),

@@ -11,7 +11,7 @@
   function apiPlaygroundParameters(params, language) {
     if (!params) return { language: language };
     return { width: params.w_mm, height: params.h_mm, dpmm: params.dpmm, mode: params.mode,
-      antialias: String(params.aa), text_mode: params.textMode, locale: params.locale,
+      antialias: String(params.aa !== false), text_mode: params.textMode, locale: params.locale,
       strict_glyphs: String(!!params.strictGlyphs),
       scale: params.scale, pages: params.allPages ? "all" : "first", language: params.fmt };
   }
@@ -28,7 +28,8 @@
       var parameter = apiResolve(spec, item), schema = parameter.schema;
       var raw = values[parameter.name];
       if (raw == null || raw === "") return;
-      if (state.path === "/convert" && ((parameter.name === "scale" && (mode !== "vector" || output !== "png")) ||
+      if (state.path === "/convert" && ((parameter.name === "antialias" && output !== "png") ||
+          (parameter.name === "scale" && (mode !== "vector" || output !== "png")) ||
           (parameter.name === "pages" && (mode !== "vector" || output !== "pdf")))) return;
       raw = String(raw);
       var number = Number(raw);

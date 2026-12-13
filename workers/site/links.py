@@ -9,6 +9,6 @@ def playground_url(source, language, width_mm, height_mm, dpmm):
     settings = {
         'f': language, 'w': width_mm / 25.4, 'h': height_mm / 25.4,
         'u': 'mm', 'd': dpmm, 'm': 'raster', 's': 1, 'p': 'first',
-        'a': 0, 'c': 'b' + encoded,
+        'a': 1, 'c': 'b' + encoded,
     }
     return '/playground/#' + urlencode(settings)

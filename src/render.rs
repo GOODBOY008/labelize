@@ -34,7 +34,7 @@ pub use crate::text::TextOptions;
 /// let opts = RenderOptions {
 ///     language: Some(Language::Epl), // None = auto-detect from the data
 ///     width_mm: Some(100.0),         // None = label-declared, else 102×152
-///     ..RenderOptions::default()     // dpmm: 8, antialias: false
+///     ..RenderOptions::default()     // dpmm: 8, antialias: true
 /// };
 /// ```
 #[derive(Debug, Clone, PartialEq)]
@@ -49,7 +49,7 @@ pub struct RenderOptions {
     /// Dots per millimetre (6 / 8 / 12 / 24). Feeds ZPL `^MU` unit
     /// conversion and the raster size.
     pub dpmm: i32,
-    /// Keep renderer greys instead of thresholding to 1-bit.
+    /// Smooth text and shape edges in PNG previews by default. Set to false for black and white.
     pub antialias: bool,
 }
 
@@ -60,7 +60,7 @@ impl Default for RenderOptions {
             width_mm: None,
             height_mm: None,
             dpmm: 8,
-            antialias: false,
+            antialias: true,
         }
     }
 }
@@ -110,7 +110,7 @@ fn render(bytes: &[u8], options: RenderOptions, want_pdf: bool) -> Result<Render
             .or(label.label_height_mm)
             .unwrap_or(DEFAULT_LABEL_HEIGHT_MM),
         dpmm: options.dpmm,
-        antialias: options.antialias,
+        antialias: !want_pdf && options.antialias,
         ..Default::default()
     };
 

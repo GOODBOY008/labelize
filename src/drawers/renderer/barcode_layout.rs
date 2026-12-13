@@ -28,15 +28,53 @@ impl BarcodeLayout {
     fn height(&self) -> u32 {
         self.height
     }
-    pub(crate) fn draw(&self, canvas: &mut RgbaImage) {
+    pub(super) fn draw(&self, canvas: &mut RgbaImage, symbols: &mut SymbolRegions) {
         for part in &self.parts {
             match part {
                 BarcodePart::Symbol {
                     image,
                     position,
                     orientation,
-                } => super::overlay_with_rotation(canvas, image, position, *orientation),
+                } => {
+                    let (w, h) = match orientation {
+                        FieldOrientation::Rotated90 | FieldOrientation::Rotated270 => {
+                            (image.height(), image.width())
+                        }
+                        _ => image.dimensions(),
+                    };
+                    if let Some(bounds) =
+                        tiny_skia::IntRect::from_xywh(position.x, position.y, w, h)
+                    {
+                        symbols.0.push(bounds);
+                    }
+                    super::overlay_with_rotation(canvas, image, position, *orientation);
+                }
                 BarcodePart::Text { raster, x, y, .. } => super::overlay_at(canvas, raster, *x, *y),
+            }
+        }
+    }
+}
+
+/// Text can overprint a symbol, or show through a transparent light module.
+/// Resolve those intersections to printer dots after all fields are painted.
+#[derive(Default)]
+pub(super) struct SymbolRegions(Vec<tiny_skia::IntRect>);
+
+impl SymbolRegions {
+    pub(super) fn finish(&self, canvas: &mut RgbaImage) {
+        let Some(page) = tiny_skia::IntRect::from_xywh(0, 0, canvas.width(), canvas.height())
+        else {
+            return;
+        };
+        for bounds in &self.0 {
+            if let Some(area) = page.intersect(bounds) {
+                for y in area.top()..area.bottom() {
+                    for x in area.left()..area.right() {
+                        let pixel = canvas.get_pixel_mut(x as u32, y as u32);
+                        let value = if pixel[0] > 128 { 255 } else { 0 };
+                        *pixel = Rgba([value, value, value, 255]);
+                    }
+                }
             }
         }
     }
@@ -685,7 +723,13 @@ fn draw_maxicode(
     if mc.data.is_empty() {
         return Ok(());
     }
-    let img = barcodes::maxicode::encode_at_density(&mc.data, mc.code.mode, dpmm, mc.appearance)?;
+    let mut img =
+        barcodes::maxicode::encode_at_density(&mc.data, mc.code.mode, dpmm, mc.appearance)?;
+    // Curved and hexagonal modules may carry fractional coverage. Snap
+    // the ink before compositing so preview edges remain black or clear.
+    for pixel in img.pixels_mut() {
+        pixel[3] = if pixel[3] >= 127 { 255 } else { 0 };
+    }
     let pos = adjust_image_typeset_position(
         &img,
         &mc.position,

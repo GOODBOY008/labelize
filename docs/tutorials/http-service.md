@@ -51,7 +51,7 @@ graphics in the other languages.
 | `width`, `height` | See below | Positive physical dimensions in mm |
 | `dpmm` | `8` | Positive integer source dots per mm; typical choices 6, 8, 12, 24 |
 | `output` | `png` | `png` or `pdf` |
-| `antialias` | `false` | `true` preserves grayscale edges in PNG |
+| `antialias` | `true` for PNG | Set `false` for pure black and white. Barcodes stay binary in both modes |
 | `text_mode` | `printer` | `unicode` enables [multilingual font fallback](../LANGUAGES.md#unicode-text) in PNG and PDF |
 | `locale` | omitted | A BCP 47 language tag such as `ja` in Unicode mode |
 | `strict_glyphs` | `false` | Set to `true` in Unicode mode to fail with HTTP 400 on missing glyphs |

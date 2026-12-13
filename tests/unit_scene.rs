@@ -302,6 +302,7 @@ fn shallow_multi_dot_diagonals_preserve_raster_ink() {
                 let options = DrawerOptions {
                     label_width_mm: 50.0,
                     label_height_mm: 12.5,
+                    antialias: false,
                     ..Default::default()
                 };
                 let mut legacy = Vec::new();
@@ -577,6 +578,7 @@ fn local_fallback_keeps_source_black_white_pixels_when_png_edges_are_antialiased
     .to_luma8();
     for py in y..y + h {
         for px in x..x + w {
+            assert!(matches!(original.get_pixel(px, py)[0], 0 | 255));
             assert_eq!(
                 original.get_pixel(px, py),
                 enlarged.get_pixel(px * 3 + 1, py * 3 + 1),

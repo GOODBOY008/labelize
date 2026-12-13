@@ -117,7 +117,13 @@ fn auto_bootstrap_epl(content: &[u8], path: &std::path::Path, name: &str) {
         name
     );
     let opts = render_helpers::default_options();
-    let png = render_helpers::render_epl_to_png(content, opts);
+    let png = render_helpers::render_epl_to_png(
+        content,
+        DrawerOptions {
+            antialias: false,
+            ..opts
+        },
+    );
     std::fs::create_dir_all(path.parent().unwrap()).ok();
     std::fs::write(path, &png).expect("write auto-generated golden PNG");
 }
@@ -215,7 +221,13 @@ fn golden_epl_with_tolerance(name: &str, tolerance: f64) {
     }
 
     let content = std::fs::read(&input).expect("read input");
-    let actual_png = render_helpers::render_epl_to_png(&content, render_helpers::default_options());
+    let actual_png = render_helpers::render_epl_to_png(
+        &content,
+        DrawerOptions {
+            antialias: false,
+            ..render_helpers::default_options()
+        },
+    );
     let expected_png = std::fs::read(&expected).expect("read golden");
     let result = image_compare::compare_images(&actual_png, &expected_png, tolerance);
 

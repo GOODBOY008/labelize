@@ -29,6 +29,7 @@ test('OpenAPI describes the existing API with resolvable refs and safe embedded 
   assert.deepEqual(Object.keys(spec.paths).sort(), ['/convert', '/encode', '/format', '/health', '/template/fill', '/validate']);
   assert.equal(spec.servers[0].url, '/');
   const schema = name => spec.paths['/convert'].post.parameters.find(p => p.name === name).schema;
+  assert.deepEqual(schema('antialias'), { type: 'boolean', default: true });
   assert.deepEqual(schema('text_mode'), { type: 'string', enum: ['printer', 'unicode'], default: 'printer' });
   assert.deepEqual(schema('locale'), { type: 'string', minLength: 1 });
   assert.deepEqual(schema('strict_glyphs'), { type: 'boolean', default: false });
@@ -82,6 +83,19 @@ test('request construction preserves bodies, checks values and separates PNG/PDF
   assert.equal(health.method, 'GET');
   assert.equal(health.bodyMode, 'none');
   assert.ok(!health.body);
+});
+
+test('the API console passes PNG antialias settings to requests and examples only for PNG', () => {
+  for (const aa of [undefined, true, false]) {
+    const parameters = api.apiPlaygroundParameters({ fmt: 'zpl', aa }, 'zpl');
+    const preview = api.apiBuildRequest(spec, state({ parameters }), 'https://example.com');
+    assert.equal(new URL(preview.url).searchParams.get('antialias'), String(aa !== false));
+    for (const snippet of Object.values(api.apiExamples(preview))) {
+      assert.ok(snippet.includes('antialias=' + (aa !== false)));
+    }
+    const pdf = api.apiBuildRequest(spec, state({ parameters: { ...parameters, output: 'pdf' } }), 'https://example.com');
+    assert.equal(new URL(pdf.url).searchParams.has('antialias'), false);
+  }
 });
 
 test('conversion requests only accept locale and strict glyph checks in Unicode mode', () => {
@@ -234,7 +248,7 @@ test('endpoint drafts keep their original uploaded file across the health page',
     items = { add: item => this.files.push(item) };
   }
   const context = {
-    spec, file, DataTransfer, document: { createElement: element, getElementById: element },
+    spec, file, DataTransfer, aaChk: { checked: false }, document: { createElement: element, getElementById: element },
     endpoint: {}, currentPath: null, drafts: {}, requestEdited: true, labelText: null,
     controls: {}, parameters: element(), parameterValues: () => ({}), contentType: element(),
     bodyMode: {}, body: {}, input: { value: '^XA^XZ' }, fmtSel: { value: 'zpl' },
@@ -250,6 +264,7 @@ test('endpoint drafts keep their original uploaded file across the health page',
   const templateRequest = new File(['{}'], 'order.json');
   for (const [path, upload] of [['/convert', nativeJob], ['/template/fill', templateRequest]]) {
     visit(path);
+    if (path === '/convert') assert.equal(context.controls.antialias.value, 'false');
     assert.equal(file.files.length, 0);
     file.files = [upload];
     context.bodyMode.value = 'file';

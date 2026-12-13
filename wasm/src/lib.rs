@@ -63,9 +63,10 @@ fn render_error(stage: &Stage, msg: String) -> String {
 
 /// Parse ZPL/EPL and render to PNG (or PDF when `want_pdf`). Copies all data
 /// across the JS boundary automatically via wasm-bindgen.
+/// Pass `antialias = true` for grayscale previews or `false` for black and white.
 ///
 /// Legacy boolean-language variant kept for backwards compatibility — prefer
-/// `lz_render_lang`, which names all three languages.
+/// `lz_render_lang`, which names all five languages.
 #[wasm_bindgen]
 pub fn lz_render(
     src: &[u8],
@@ -365,6 +366,26 @@ mod tests {
         let out = render_payload(SAMPLE_ZPL.as_bytes(), 102.0, 152.0, 8, false, false, false)
             .expect("render ok");
         assert!(png(&out), "expected PNG magic");
+    }
+
+    #[test]
+    fn explicit_png_quality_is_preserved_by_the_render_exports() {
+        let job = b"^XA^FO10,10^A0N,40,40^FDAb8^FS^XZ";
+        for aa in [false, true] {
+            let png = lz_render(job, 24.0, 10.0, 8, aa, false, false).unwrap();
+            assert_eq!(
+                png,
+                lz_render_lang(job, 24.0, 10.0, 8, aa, false, "zpl").unwrap()
+            );
+            assert_eq!(
+                png,
+                lz_render_output(job, 24.0, 10.0, 8, aa, false, "zpl", "raster", 1.0, false)
+                    .unwrap()
+            );
+            let pixels = image::load_from_memory(&png).unwrap().into_luma8();
+            assert!(pixels.contains(&0) && pixels.contains(&255));
+            assert_eq!(pixels.iter().any(|&v| v != 0 && v != 255), aa);
+        }
     }
 
     #[test]

@@ -31,6 +31,7 @@ pub(super) fn encode(
         &mut pixmap,
         Transform::from_scale(scale as f32, scale as f32),
         None,
+        options.antialias,
     )?;
     let samples: Vec<u8> = pixmap
         .pixels()
@@ -77,12 +78,24 @@ fn draw_ops(
     pixmap: &mut Pixmap,
     transform: Transform,
     clip: Option<&Mask>,
+    preview: bool,
 ) -> Result<(), LabelizeError> {
+    // In print mode the final threshold resolves fractional coverage.
+    // In previews keep it for artwork, but snap symbol edges (including
+    // rectangular clip edges) so non-integer scaling cannot blur modules.
     for op in ops {
         match op {
-            Op::TextBlock { ops, .. } => draw_ops(ops, pixmap, transform, clip)?,
-            Op::Path { path, color, rule } => {
-                let mut paint = Paint::default();
+            Op::TextBlock { ops, .. } => draw_ops(ops, pixmap, transform, clip, preview)?,
+            Op::Path {
+                path,
+                color,
+                rule,
+                binary,
+            } => {
+                let mut paint = Paint {
+                    anti_alias: !preview || !binary,
+                    ..Default::default()
+                };
                 paint.set_color_rgba8(*color, *color, *color, 255);
                 pixmap.fill_path(path, &paint, *rule, transform, clip);
             }
@@ -96,17 +109,17 @@ fn draw_ops(
                 if let Some(bounds) = bounds {
                     let path = PathBuilder::from_rect(*bounds);
                     if let Some(mask) = &mut mask {
-                        mask.intersect_path(&path, FillRule::Winding, true, transform);
+                        mask.intersect_path(&path, FillRule::Winding, !preview, transform);
                     } else {
                         let mut created =
                             Mask::new(pixmap.width(), pixmap.height()).ok_or_else(|| {
                                 LabelizeError::Render("could not allocate clip mask".into())
                             })?;
-                        created.fill_path(&path, FillRule::Winding, true, transform);
+                        created.fill_path(&path, FillRule::Winding, !preview, transform);
                         mask = Some(created);
                     }
                 }
-                draw_ops(ops, pixmap, transform, mask.as_ref())?;
+                draw_ops(ops, pixmap, transform, mask.as_ref(), preview)?;
             }
             Op::Image { image, x, y } => {
                 let mut source = Pixmap::new(image.width(), image.height())
@@ -124,13 +137,21 @@ fn draw_ops(
                     clip,
                 );
             }
-            Op::Text { fonts, glyphs, .. } => {
+            Op::Text {
+                fonts,
+                glyphs,
+                binary,
+                ..
+            } => {
                 for (face, glyphs) in fonts.runs(glyphs) {
                     let font = FontRef::try_from_slice(face.ttf_data())
                         .map_err(|e| LabelizeError::Render(e.to_string()))?;
                     for g in glyphs {
                         if let Some(path) = super::glyphs::path(&font, g) {
-                            let mut paint = Paint::default();
+                            let mut paint = Paint {
+                                anti_alias: !preview || !binary,
+                                ..Default::default()
+                            };
                             paint.set_color_rgba8(g.color[0], g.color[1], g.color[2], g.color[3]);
                             let local = Transform::from_row(
                                 g.glyph.scale.x / font.height_unscaled(),

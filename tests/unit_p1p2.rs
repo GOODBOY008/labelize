@@ -377,6 +377,8 @@ fn ge_renders_ring_and_fill() {
     let options = DrawerOptions {
         label_width_mm: 101.5,
         label_height_mm: 101.5,
+        // Pin the original binary dot at the inside edge of the ring.
+        antialias: false,
         dpmm: 8,
         ..Default::default()
     };

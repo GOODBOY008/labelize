@@ -34,6 +34,15 @@ struct ReportEntry {
 const CANVAS_W: u32 = 813;
 const CANVAS_H: u32 = 1626;
 
+// Labelary supplies grayscale PNGs. The other suites use monochrome
+// printer-dot baselines and should explicitly exercise the print path.
+fn comparison_options(ext: &str) -> labelize::DrawerOptions {
+    labelize::DrawerOptions {
+        antialias: ext == "zpl",
+        ..render_helpers::default_options()
+    }
+}
+
 /// Generate a reference PNG for `path` if it does not already exist.
 ///
 /// ZPL: tries Labelary first at `default_options()` dimensions. If Labelary returns a
@@ -45,7 +54,7 @@ fn ensure_ref_png(path: &std::path::Path, content: &[u8], ext: &str) {
     if path.exists() {
         return;
     }
-    let opts = render_helpers::default_options();
+    let opts = comparison_options(ext);
     let name = path.file_stem().unwrap().to_string_lossy().to_string();
     let text = || std::str::from_utf8(content).expect("text fixture");
     let png = if ext == "tspl" {
@@ -141,7 +150,7 @@ fn scan_dirs(dirs: &[std::path::PathBuf]) -> Vec<ReportEntry> {
             continue;
         }
 
-        let opts = render_helpers::default_options();
+        let opts = comparison_options(&ext);
 
         let actual_png = match ext.as_str() {
             _ if fixed.is_some() => std::panic::catch_unwind(|| {

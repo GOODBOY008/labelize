@@ -63,6 +63,13 @@ pixel-difference masks are `testdata/diffs/reverse_*`.
 
 ### Categories for forward rendering
 
+ZPL comparisons use the default grayscale PNG preview. Monochrome printer
+baselines and reverse encoding tests request black and white explicitly.
+The ZPL diff counts pixels whose absolute difference exceeds 32 on a 0–255
+scale. A change from 200 to 40 levels still counts as one differing pixel.
+For preview quality, also compare the mean absolute difference across all
+pixels. It captures the size of each error, including changes near edges.
+
 | Category | Range | Meaning |
 |----------|-------|---------|
 | PERFECT | 0 % | Pixel-identical |
@@ -88,31 +95,31 @@ informational.
 | zpl_image_save | zpl | 0.00 | 0.0 | Completed-label ^IS snapshot and ^IL overlay |
 | zpl_saved_image_edges | zpl | 0.00 | 0.0 | Mirrored page edges in saved bitmaps loaded and placed on odd-width paper |
 | zpl_saved_image_move | zpl | 0.00 | 0.0 | ^IM recall of a saved bitmap at a field origin |
-| zpl_named_font | zpl | 0.32 | 0.5 | Named-font fallback versus equivalent ^A0 reference |
-| amazonshipping | zpl | 2.12 | 4.0 | DataMatrix in 4 orientations + ^FR + font metrics |
+| zpl_named_font | zpl | 0.37 | 0.5 | Named-font fallback versus equivalent ^A0 reference |
+| amazonshipping | zpl | 2.22 | 4.0 | DataMatrix in 4 orientations + ^FR + font metrics |
 | aztec_ec_1_ec23 | zpl | 0.36 | 7.5 | Aztec encoder pattern differences (rxing vs Labelary), EC 23% |
 | aztec_ec_2_ec45 | zpl | 0.53 | 7.5 | Aztec encoder pattern differences, EC 45% |
 | aztec_ec_3_ec70 | zpl | 0.87 | 7.5 | Aztec encoder pattern differences, EC 70% |
 | aztec_ec_4_ec95 | zpl | 5.06 | 7.5 | Aztec encoder pattern differences, EC 95% |
-| brtit | zpl | 0.97 | 2.0 | ^POI orientation + ~DG logo + font metrics |
-| cf_font_designator | zpl | 0.13 | 5.0 | ^CF default font metrics |
-| cf_font_no_orientation | zpl | 0.18 | 5.0 | ^CF default font metrics |
+| brtit | zpl | 1.00 | 2.0 | ^POI orientation + ~DG logo + font metrics |
+| cf_font_designator | zpl | 0.14 | 5.0 | ^CF default font metrics |
+| cf_font_no_orientation | zpl | 0.20 | 5.0 | ^CF default font metrics |
 | code128_mode_d_fnc1 | zpl | 0.50 | 1.0 | Code128 mode D FNC1 display |
-| dhlparcelit | zpl | 1.64 | 2.5 | ~DG/^XG stored graphics + font metrics |
-| dhlparceluk_dhl_text | zpl | 0.10 | 5.5 | Font metrics |
-| dhlparceluk_ver | zpl | 0.05 | 5.5 | Font metrics |
+| dhlparcelit | zpl | 1.78 | 2.5 | ~DG/^XG stored graphics + font metrics |
+| dhlparceluk_dhl_text | zpl | 0.12 | 5.5 | Font metrics |
+| dhlparceluk_ver | zpl | 0.06 | 5.5 | Font metrics |
 | empty_barcodes | zpl | 0.00 | 1.0 | Empty 2D barcode fields (QR/DM/MaxiCode skip, Aztec core) — pixel-identical |
-| fb_single_line_overflow | zpl | 0.09 | 0.2 | Shipping header: long identifier wraps at character boundaries and overprints the last ^FB line; residual font metrics |
+| fb_single_line_overflow | zpl | 0.10 | 0.2 | Shipping header: long identifier wraps at character boundaries and overprints the last ^FB line; residual font metrics |
 | fo_lenient_coord | zpl | 0.02 | 5.0 | ^FO coordinate parsing leniency |
-| lowercase_orientation | zpl | 0.28 | 1.0 | Lowercase single-letter params (^FWr, ^BCr, ^A0r, ^FB c, y/n) — issue #104 |
+| lowercase_orientation | zpl | 0.31 | 1.0 | Lowercase single-letter params (^FWr, ^BCr, ^A0r, ^FB c, y/n) — issue #104 |
 | maxicode_default_mode2 | zpl | 0.28 | 0.35 | MaxiCode mode 2 module placement |
 | maxicode_mode3_bytes | zpl | 0.31 | 0.4 | Labelary mode 3 reference with a space-padded postcode and three high bytes in the secondary message |
-| shipping_sheet_demo | zpl | 1.61 | 2.0 | Synthetic shipping sheet with an ASCII graphic, mode 3 MaxiCode, two Code 128 fields and four rotated Data Matrix fields |
+| shipping_sheet_demo | zpl | 1.70 | 2.0 | Synthetic shipping sheet with an ASCII graphic, mode 3 MaxiCode, two Code 128 fields and four rotated Data Matrix fields |
 | maxicode_mode4 | zpl | 0.27 | 0.35 | MaxiCode mode 4 module placement |
 | mu_dpi_conversion | zpl | 0.04 | 2.0 | ^MU dpi conversion + font metrics |
-| mu_millimeters | zpl | 2.62 | 8.0 | ^MU millimeter units + font metrics |
+| mu_millimeters | zpl | 2.87 | 8.0 | ^MU millimeter units + font metrics |
 | pdf417_basic | zpl | 0.00 | 0.5 | Byte-identical to Labelary after compaction match |
-| posteit | zpl | 2.69 | 7.5 | ^GFA Z64 logo + DataMatrix + font metrics |
+| posteit | zpl | 2.93 | 7.5 | ^GFA Z64 logo + DataMatrix + font metrics |
 | postnl_qr | zpl | 0.00 | 5.0 | Perfect |
 | inpost_qr | zpl | 0.00 | 0.0 | Isolated InPost pickup code, version 3-Q |
 | qr_ft_600 | zpl | 0.00 | 0.0 | Exact QR matrix and typeset position |
@@ -120,26 +127,26 @@ informational.
 | qr_ft_test | zpl | 0.00 | 0.0 | Exact QR matrix and typeset position |
 | ups_maxicode | zpl | 0.31 | 0.4 | MaxiCode + font metrics |
 | ean8_upca | zpl | 0.41 | 2.0 | EAN-8/UPC-A ^B8/^BU (bars pixel-perfect, module-centered interpretation font) |
-| ge_ellipse | zpl | 0.22 | 2.0 | ^GE ellipse (exact ring; Labelary rasterizer cap differs slightly) |
-| lt_ls | zpl | 0.72 | 2.0 | ^LT/^LS content shift (position-perfect, font substitution on text) |
+| ge_ellipse | zpl | 0.01 | 2.0 | ^GE ellipse (exact ring; Labelary rasterizer cap differs slightly) |
+| lt_ls | zpl | 0.71 | 2.0 | ^LT/^LS content shift (position-perfect, font substitution on text) |
 | upce | zpl | 0.73 | 2.0 | UPC-E ^B9 (bars pixel-perfect, module-centered interpretation font) |
-| amazon | zpl | 1.10 | 3.5 | Font metrics |
+| amazon | zpl | 1.31 | 3.5 | Font metrics |
 | aztec_ec | zpl | 6.82 | 7.5 | Aztec barcode encoding (correct symbol size, different internal patterns from rxing) |
-| barcode128_default_width | zpl | 0.20 | 2.0 | Sub-pixel barcode bars |
+| barcode128_default_width | zpl | 0.25 | 2.0 | Sub-pixel barcode bars |
 | barcode128_line | zpl | 0.23 | 2.0 | Sub-pixel |
 | barcode128_line_above | zpl | 0.28 | 2.0 | Sub-pixel |
-| barcode128_mode_a | zpl | 0.20 | 2.0 | Sub-pixel |
-| barcode128_mode_d | zpl | 0.20 | 2.0 | Sub-pixel barcode bars |
-| barcode128_mode_n | zpl | 0.20 | 2.0 | Sub-pixel |
+| barcode128_mode_a | zpl | 0.25 | 2.0 | Sub-pixel |
+| barcode128_mode_d | zpl | 0.25 | 2.0 | Sub-pixel barcode bars |
+| barcode128_mode_n | zpl | 0.25 | 2.0 | Sub-pixel |
 | barcode128_mode_n_cba_sets | zpl | 0.23 | 2.0 | Barcode set switching |
-| barcode128_mode_u | zpl | 0.20 | 2.0 | Font metrics |
+| barcode128_mode_u | zpl | 0.25 | 2.0 | Font metrics |
 | barcode128_rotated | zpl | 0.24 | 2.0 | Sub-pixel |
 | bstc | zpl | 0.00 | 1.0 | Perfect |
-| dbs | zpl | 1.62 | 5.0 | Font metrics |
-| dhlecommercetr | zpl | 1.93 | 2.5 | Font metrics |
-| dhlpaket | zpl | 1.09 | 3.5 | Font metrics |
-| dhlparceluk | zpl | 3.29 | 4.5 | Font metrics (rotated I/B pen-anchor offset fixed) |
-| dpdpl | zpl | 3.39 | 5.5 | Font metrics (R-block ^FB anchor now reserves the max_lines box like Labelary) |
+| dbs | zpl | 1.79 | 5.0 | Font metrics |
+| dhlecommercetr | zpl | 2.12 | 2.5 | Font metrics |
+| dhlpaket | zpl | 1.10 | 3.5 | Font metrics |
+| dhlparceluk | zpl | 3.53 | 4.5 | Font metrics (rotated I/B pen-anchor offset fixed) |
+| dpdpl | zpl | 3.82 | 5.5 | Font metrics (R-block ^FB anchor now reserves the max_lines box like Labelary) |
 | zpl_spec_field_reverse | zpl | 0.00 | 0.0 | Labelary capture for field XOR and reset under a shifted label home |
 | zpl_spec_by_defaults | zpl | 0.00 | 0.0 | Labelary capture for Code 39 module width, ratio and height defaults |
 | epl_spec_line_order | epl | 0.00 | 0.0 | Analytical mask of overlapping black, white and XOR rectangles |
@@ -162,6 +169,7 @@ informational.
 | tspl_real_te210 | tspl | 7.12 | 9.0 | labelixa reference (TSC TE210 hardware capture); labelixa skips ITF14 |
 | tspl_real_sklad | tspl | 7.29 | 9.0 | labelixa reference; ${placeholder} literal text |
 | tspl_real_probe_full | tspl | 10.88 | 12.5 | labelixa reference; REVERSE band skipped by labelixa (~2.4pp) + ymul-width quirk (see TSPL_BASELINES.md) |
+| cp850_hex_chars | zpl | 0.26 | 15.0 | Code page 850 hex escapes, default ZPL tolerance |
 | cpcl_spec_inverse_order | cpcl | 0.00 | 0.0 | Independent dot mask for line geometry and inversion in command order |
 | cpcl_spec_diagonals | cpcl | 0.00 | 0.0 | Independent row spans for ascending and descending 45° strokes, including their endpoints |
 | cpcl_spec_cg | cpcl | 0.00 | 0.0 | Independent 56×32 dot mask for counted raw graphics and the following marker |
@@ -178,95 +186,95 @@ informational.
 | dpl_real_manual_component | dpl | 12.66 | 13.0 | Appendix B component at 300 dpi. Code 39 is 300 dots high in both renders. The preview uses 3-dot narrow bars for a 2-dot request. |
 | dpl_real_manual_order | dpl | 6.68 | 7.0 | Appendix B order at 300 dpi. The top barcode has 98 visible rows. Residual differences include bar widths, smooth font metrics and overlapping fields. |
 | ean13 | zpl | 0.71 | 2.0 | Module-centered interpretation line (bars pixel-perfect) |
-| edi_triangle | zpl | 0.02 | 2.0 | Sub-pixel |
-| encodings_013 | zpl | 1.34 | 2.5 | Character encoding |
-| fedex | zpl | 1.82 | 4.0 | PDF417 compaction now matches reference; font floor |
-| fedex_express | zpl | 2.82 | 5.0 | PDF417 compaction now matches reference; font floor |
-| fedex_ground | zpl | 2.21 | 4.5 | PDF417 compaction now matches reference; font floor |
-| font_p | zpl | 0.17 | 1.0 | Bitmap font P (20x18 base, DejaVu Mono Bold substitute) |
-| font_q | zpl | 0.18 | 1.0 | Bitmap font Q (28x24 base, DejaVu Mono Bold substitute) |
-| font_r | zpl | 0.44 | 1.0 | Bitmap font R (35x31 base, DejaVu Mono Bold substitute) |
-| font_s | zpl | 0.36 | 1.0 | Bitmap font S (40x35 base, DejaVu Mono Bold substitute) |
-| font_t | zpl | 0.73 | 1.0 | Bitmap font T (48x42 base, DejaVu Mono Bold substitute) |
-| font_u | zpl | 1.22 | 1.5 | Bitmap font U (59x53 base, DejaVu Mono Bold substitute) |
-| font_v | zpl | 2.14 | 2.5 | Bitmap font V (80x71 base, DejaVu Mono Bold substitute) |
+| edi_triangle | zpl | 0.01 | 2.0 | Sub-pixel |
+| encodings_013 | zpl | 1.56 | 2.5 | Character encoding |
+| fedex | zpl | 2.13 | 4.0 | PDF417 compaction now matches reference; font floor |
+| fedex_express | zpl | 3.32 | 5.0 | PDF417 compaction now matches reference; font floor |
+| fedex_ground | zpl | 2.51 | 4.5 | PDF417 compaction now matches reference; font floor |
+| font_p | zpl | 0.19 | 1.0 | Bitmap font P (20x18 base, DejaVu Mono Bold substitute) |
+| font_q | zpl | 0.19 | 1.0 | Bitmap font Q (28x24 base, DejaVu Mono Bold substitute) |
+| font_r | zpl | 0.48 | 1.0 | Bitmap font R (35x31 base, DejaVu Mono Bold substitute) |
+| font_s | zpl | 0.39 | 1.0 | Bitmap font S (40x35 base, DejaVu Mono Bold substitute) |
+| font_t | zpl | 0.79 | 1.0 | Bitmap font T (48x42 base, DejaVu Mono Bold substitute) |
+| font_u | zpl | 1.29 | 1.5 | Bitmap font U (59x53 base, DejaVu Mono Bold substitute) |
+| font_v | zpl | 2.25 | 2.5 | Bitmap font V (80x71 base, DejaVu Mono Bold substitute) |
 | gb_0_height | zpl | 0.00 | 1.0 | Perfect |
 | gb_0_width | zpl | 0.00 | 1.0 | Perfect |
 | gb_normal | zpl | 0.00 | 1.0 | Perfect |
-| gb_rounded | zpl | 0.07 | 1.0 | Rounding artefacts |
-| gd_default_params | zpl | 0.12 | 1.0 | Sub-pixel diagonal |
-| gd_thick | zpl | 0.08 | 1.0 | Diagonal rendering |
-| gd_thin_l | zpl | 0.03 | 1.0 | Sub-pixel |
-| gd_thin_r | zpl | 0.03 | 1.0 | Sub-pixel |
-| glscz | zpl | 1.47 | 3.5 | Font metrics |
-| glsdk_return | zpl | 2.12 | 5.5 | DataMatrix + font metrics |
-| gs | zpl | 1.14 | 2.0 | Graphic symbol font |
-| icapaket | zpl | 2.92 | 5.5 | Font metrics |
-| jcpenney | zpl | 1.82 | 6.0 | Font metrics |
-| kmart | zpl | 2.90 | 5.0 | Font metrics |
-| labelary | zpl | 1.59 | 4.5 | Font metrics + Code128 |
-| pnldpd | zpl | 6.45 | 11.5 | Aztec + font metrics |
-| pocztex | zpl | 1.82 | 4.5 | Font metrics |
-| porterbuddy | zpl | 1.84 | 2.0 | Font metrics. Both [QR symbols](RENDERING_NOTES.md#qr-segmentation) match Labelary pixel for pixel. |
-| posten | zpl | 0.56 | 3.0 | Font metrics |
+| gb_rounded | zpl | 0.04 | 1.0 | Rounding artefacts |
+| gd_default_params | zpl | 0.00 | 1.0 | Sub-pixel diagonal |
+| gd_thick | zpl | 0.00 | 1.0 | Diagonal rendering |
+| gd_thin_l | zpl | 0.00 | 1.0 | Sub-pixel |
+| gd_thin_r | zpl | 0.02 | 1.0 | Sub-pixel |
+| glscz | zpl | 1.62 | 3.5 | Font metrics |
+| glsdk_return | zpl | 2.14 | 5.5 | DataMatrix + font metrics |
+| gs | zpl | 1.22 | 2.0 | Graphic symbol font |
+| icapaket | zpl | 3.21 | 5.5 | Font metrics |
+| jcpenney | zpl | 2.03 | 6.0 | Font metrics |
+| kmart | zpl | 3.21 | 5.0 | Font metrics |
+| labelary | zpl | 1.76 | 4.5 | Font metrics + Code128 |
+| pnldpd | zpl | 6.76 | 11.5 | Aztec + font metrics |
+| pocztex | zpl | 1.88 | 4.5 | Font metrics |
+| porterbuddy | zpl | 2.10 | 7.0 | Font metrics. Both [QR symbols](RENDERING_NOTES.md#qr-segmentation) match Labelary pixel for pixel. |
+| posten | zpl | 0.61 | 3.0 | Font metrics |
 | qr_code_ft_manual | zpl | 0.29 | 1.0 | Stored reference is one dot left of the current Labelary render, including the graphic boxes |
 | qr_code_offset | zpl | 0.00 | 1.0 | Perfect |
-| return_qrcode | zpl | 1.84 | 4.0 | Text rendering. QR symbol matches exactly. |
-| reverse | zpl | 0.14 | 1.5 | Sub-pixel |
+| return_qrcode | zpl | 2.13 | 4.0 | Text rendering. QR symbol matches exactly. |
+| reverse | zpl | 0.12 | 1.5 | Sub-pixel |
 | reverse_qr | zpl | 0.08 | 1.5 | Text rendering. Reversed QR symbol matches exactly. |
-| rotated_char_display | zpl | 1.56 | 3.0 | Rotated single/multi-char fields across font classes + f1 CJK blank parity + f0 superset line (ĀŜƀ℀⁄ blank on both sides — renderer routes the Labelary-blanked glyphs through the missing-glyph advance) + rotated ^FB blocks; ink-extent buffer fix removed the f1 CJK .notdef box, R-block anchor now reserves the ^FB max_lines box like Labelary |
-| swisspost | zpl | 0.68 | 1.5 | Font metrics |
-| templating | zpl | 1.17 | 2.5 | Font metrics |
-| text_fallback_default | zpl | 1.90 | 2.5 | Font metrics (font-1 ^A1 mono substitute; was 2.84 before the font-1 model) |
-| field_parameters | zpl | 2.33 | 3.0 | Independent Labelary capture for fonts 0/A, H/R/V and signed spacing. Font A magnifies its five-dot body before adding its natural gap; substitute glyph shapes and bearings dominate the residual. Isolated geometry tests check every glyph origin as well as exact parameter-induced displacements. |
-| dein_ticket_packliste | zpl | 1.18 | 1.5 | Real German packing-list fragment: font-1 ^FB L/J text + font 0; residual is the 1-bit vs Labelary AA edge floor (~0.96% measured by binarizing the reference) |
-| fb_bitmap_line_pitch | zpl | 2.11 | 2.4 | Multi-line ^FB in bitmap fonts A/C/D/E/F; line positions, per-font cell advances and per-font zero dots match Labelary, residual is substitute-face glyph shapes/ink width (pitch pinned by a unit test; was 2.73 before advance calibration + zero-dot policy) |
-| bitmap_font_advance | zpl | 1.33 | 1.8 | A-H `HHHHHHHHHH 0000000000` rows at 1x: pins the per-font cell advance (C=12, E=20, F=16, G=48, H=19 dots) and the per-font zero-dot policy (E/H clean, the rest dotted); residual is substitute glyph shape |
+| rotated_char_display | zpl | 1.74 | 3.0 | Rotated single/multi-char fields across font classes + f1 CJK blank parity + f0 superset line (ĀŜƀ℀⁄ blank on both sides — renderer routes the Labelary-blanked glyphs through the missing-glyph advance) + rotated ^FB blocks; ink-extent buffer fix removed the f1 CJK .notdef box, R-block anchor now reserves the ^FB max_lines box like Labelary |
+| swisspost | zpl | 0.77 | 1.5 | Font metrics |
+| templating | zpl | 1.33 | 2.5 | Font metrics |
+| text_fallback_default | zpl | 1.91 | 2.5 | Font metrics (font-1 ^A1 mono substitute; was 2.84 before the font-1 model) |
+| field_parameters | zpl | 2.62 | 3.0 | Independent Labelary capture for fonts 0/A, H/R/V and signed spacing. Font A magnifies its five-dot body before adding its natural gap; substitute glyph shapes and bearings dominate the residual. Isolated geometry tests check every glyph origin as well as exact parameter-induced displacements. |
+| dein_ticket_packliste | zpl | 1.20 | 1.5 | Real German packing list with font-1 ^FB L/J text and font 0. Glyph shapes and edge coverage differ. |
+| fb_bitmap_line_pitch | zpl | 2.46 | 3.0 | Multi-line ^FB in bitmap fonts A/C/D/E/F; line positions, per-font cell advances and per-font zero dots match Labelary, residual is substitute-face glyph shapes/ink width (pitch pinned by a unit test; was 2.73 before advance calibration + zero-dot policy) |
+| bitmap_font_advance | zpl | 1.50 | 1.8 | A-H `HHHHHHHHHH 0000000000` rows at 1x: pins the per-font cell advance (C=12, E=20, F=16, G=48, H=19 dots) and the per-font zero-dot policy (E/H clean, the rest dotted); residual is substitute glyph shape |
 | text_fo_b | zpl | 0.04 | 1.0 | Sub-pixel |
 | text_fo_i | zpl | 0.05 | 1.0 | Sub-pixel |
 | text_fo_n | zpl | 0.02 | 1.0 | Sub-pixel |
 | text_fo_r | zpl | 0.03 | 1.0 | Sub-pixel |
-| text_ft_auto_pos | zpl | 0.63 | 2.5 | Auto-position cursor |
+| text_ft_auto_pos | zpl | 0.69 | 2.5 | Auto-position cursor |
 | text_ft_b | zpl | 0.01 | 1.0 | Sub-pixel |
 | text_ft_i | zpl | 0.01 | 1.0 | Sub-pixel |
 | text_ft_n | zpl | 0.03 | 1.0 | Sub-pixel |
 | text_ft_r | zpl | 0.03 | 1.0 | Sub-pixel |
 | text_multiline | zpl | 0.19 | 1.5 | Word-wrap boundaries |
-| thick_rotated_fb_text | zpl | 0.11 | 1.0 | Rotated ^FB font-0 text (overlay now blends alpha; was stamped full-black AA skirt) |
-| ups | zpl | 2.13 | 2.8 | MaxiCode + font metrics |
-| ups_import_control | zpl | 2.63 | 3.4 | MaxiCode + font metrics |
-| cjlogistics | zpl | 1.54 | 3.0 | Real CJ Logistics production template (adapted fonts): rotated PDF417 + Code128 + CJK blank parity |
-| correiosbr | zpl | 3.38 | 3.7 | Real Correios postagem template (adapted): DataMatrix + Z64 SEDEX logo + font metrics; `Recebedor:______` signature lines improved by the font-0 underscore ink calibration (issue #78) |
-| kuehnenagel_intl | zpl | 4.04 | 4.9 | Real Kuehne+Nagel capture: ^GFA logos + font metrics |
-| kuehnenagel_eselect | zpl | 1.95 | 3.5 | Real Kuehne+Nagel capture: mid-format ^LH honored + ^BY wide:narrow ratio 2.7 applied to 2of5; remaining = font metrics + ^GFA graphics |
-| bring | zpl | 1.77 | 3.5 | Real Bring capture: ~DG graphic + font metrics |
-| ups_surepost | zpl | 2.77 | 3.6 | MaxiCode + font metrics |
-| usps | zpl | 2.39 | 5.0 | Font metrics + ® superscript glyph |
-| tnt_express | zpl | 2.09 | 4.0 | Real TNT capture (Centiro): mid-format ^LH honored; ^GFA logo + font metrics |
-| royalmail | zpl | 1.42 | 4.5 | QR code + font metrics |
-| canadapost | zpl | 1.80 | 3.5 | QR code + font (PDF417 now matches reference) |
-| auspost | zpl | 1.79 | 5.0 | QR code + font metrics |
-| colissimo | zpl | 2.01 | 4.5 | DataMatrix + font metrics |
-| postnl | zpl | 1.70 | 5.0 | QR code + font metrics |
-| bpost | zpl | 1.72 | 4.5 | QR code + font metrics |
-| correos | zpl | 1.78 | 5.0 | QR code + font metrics |
-| dbschenker | zpl | 1.95 | 4.0 | Font metrics (PDF417 now matches reference) |
-| evri | zpl | 1.33 | 4.5 | QR code + font metrics |
-| dpdde | zpl | 1.75 | 3.5 | Font metrics (PDF417 now matches reference) |
-| ontrac | zpl | 1.74 | 4.5 | QR code + font metrics |
-| seur | zpl | 1.69 | 3.5 | Font metrics (PDF417 now matches reference) |
-| purolator | zpl | 1.85 | 4.0 | DataMatrix + font metrics |
-| inpost | zpl | 1.96 | 2.3 | Font metrics, including text overlapping the [pickup QR](RENDERING_NOTES.md#qr-error-correction-and-typeset-position). The full-label target is 2.3%, the existing golden ceiling is 5.5%, and the isolated QR requires 0%. |
-| yodel | zpl | 1.67 | 4.5 | QR code + font metrics |
-| dhl_express | zpl | 1.90 | 3.5 | Real DHL Express capture (Centiro): mid-format ^LH honored; ^GFA logo + font metrics |
-| dhl_home_delivery | zpl | 1.70 | — | ^GFA logo + font metrics |
-| usps_apo | zpl | 2.71 | 3.5 | Font metrics (rotated I/B pen-anchor fixed; glyph-top re-anchored to Labelary after #64 unclipping; residual = glyph weight + 1-bit AA fringe) |
-| usps_intl | zpl | 1.72 | 4.0 | Font metrics (^POI rotated text) |
-| usps_priority_mail | zpl | 0.38 | — | Font metrics (^FB centered) |
-| usps_test_merchant | zpl | 0.07 | — | Font metrics |
+| thick_rotated_fb_text | zpl | 0.13 | 1.0 | Rotated ^FB font-0 text (overlay now blends alpha; was stamped full-black AA skirt) |
+| ups | zpl | 2.27 | 2.8 | MaxiCode + font metrics |
+| ups_import_control | zpl | 2.84 | 3.4 | MaxiCode + font metrics |
+| cjlogistics | zpl | 1.72 | 3.0 | Real CJ Logistics production template (adapted fonts): rotated PDF417 + Code128 + CJK blank parity |
+| correiosbr | zpl | 3.62 | 3.7 | Real Correios postagem template (adapted): DataMatrix + Z64 SEDEX logo + font metrics; `Recebedor:______` signature lines improved by the font-0 underscore ink calibration (issue #78) |
+| kuehnenagel_intl | zpl | 4.55 | 4.9 | Real Kuehne+Nagel capture: ^GFA logos + font metrics |
+| kuehnenagel_eselect | zpl | 2.18 | 3.5 | Real Kuehne+Nagel capture: mid-format ^LH honored + ^BY wide:narrow ratio 2.7 applied to 2of5; remaining = font metrics + ^GFA graphics |
+| bring | zpl | 2.01 | 3.5 | Real Bring capture: ~DG graphic + font metrics |
+| ups_surepost | zpl | 3.10 | 3.6 | MaxiCode + font metrics |
+| usps | zpl | 2.62 | 5.0 | Font metrics + ® superscript glyph |
+| tnt_express | zpl | 2.32 | 4.0 | Real TNT capture (Centiro): mid-format ^LH honored; ^GFA logo + font metrics |
+| royalmail | zpl | 1.51 | 4.5 | QR code + font metrics |
+| canadapost | zpl | 1.86 | 3.5 | QR code + font (PDF417 now matches reference) |
+| auspost | zpl | 1.89 | 5.0 | QR code + font metrics |
+| colissimo | zpl | 2.07 | 4.5 | DataMatrix + font metrics |
+| postnl | zpl | 1.80 | 5.0 | QR code + font metrics |
+| bpost | zpl | 1.77 | 4.5 | QR code + font metrics |
+| correos | zpl | 1.83 | 5.0 | QR code + font metrics |
+| dbschenker | zpl | 2.03 | 4.0 | Font metrics (PDF417 now matches reference) |
+| evri | zpl | 1.39 | 4.5 | QR code + font metrics |
+| dpdde | zpl | 1.79 | 3.5 | Font metrics (PDF417 now matches reference) |
+| ontrac | zpl | 1.82 | 4.5 | QR code + font metrics |
+| seur | zpl | 1.74 | 3.5 | Font metrics (PDF417 now matches reference) |
+| purolator | zpl | 1.90 | 4.0 | DataMatrix + font metrics |
+| inpost | zpl | 2.03 | 2.3 | Font metrics, including text overlapping the [pickup QR](RENDERING_NOTES.md#qr-error-correction-and-typeset-position). The full-label target is 2.3%, the existing golden ceiling is 5.5%, and the isolated QR requires 0%. |
+| yodel | zpl | 1.75 | 4.5 | QR code + font metrics |
+| dhl_express | zpl | 2.10 | 3.5 | Real DHL Express capture (Centiro): mid-format ^LH honored; ^GFA logo + font metrics |
+| dhl_home_delivery | zpl | 1.85 | — | ^GFA logo + font metrics |
+| usps_apo | zpl | 2.90 | 3.5 | Font metrics (rotated I/B pen-anchor fixed; glyph-top re-anchored to Labelary after #64 unclipping; residual = glyph weight and edge coverage) |
+| usps_intl | zpl | 1.84 | 4.0 | Font metrics (^POI rotated text) |
+| usps_priority_mail | zpl | 0.44 | — | Font metrics (^FB centered) |
+| usps_test_merchant | zpl | 0.08 | — | Font metrics |
 | cjk_font0_ci28 | zpl | 0.10 | 1.0 | ^CI28 font-0 CJK: rendered blank with calibrated advance like Labelary (probe-measured, see tuning::FONT0_MISSING_GLYPH_ADVANCE_EM); residual = Roboto Condensed metrics on the Latin prefix |
-| font0_latin_ext_a | zpl | 0.20 | 1.0 | Issue #65: font-0 Latin Extended-A glyphs Labelary renders (Ă ă Đ đ Ţ ţ) drawn with the Roboto Condensed subset; Ș ș Ț ț Ħ ħ stay blank with calibrated advance on both sides |
-| font0_symbols | zpl | 0.52 | 1.0 | Issue #78: font-0 symbol ink calibration (tuning::FONT0_INK_TARGETS) stretches dashes/operators/`%`/braces to Labelary's ink box, `©`/`®` render as equal-size superscripts, ASCII quotes as curly shapes; en/em dash advances re-probed (Labelary advances the whole dash family uniformly at 0.9 × cell height); residual = Roboto glyph shapes vs Labelary's Helvetica-class face on the letters |
+| font0_latin_ext_a | zpl | 0.23 | 1.0 | Issue #65: font-0 Latin Extended-A glyphs Labelary renders (Ă ă Đ đ Ţ ţ) drawn with the Roboto Condensed subset; Ș ș Ț ț Ħ ħ stay blank with calibrated advance on both sides |
+| font0_symbols | zpl | 0.59 | 1.0 | Issue #78: font-0 symbol ink calibration (tuning::FONT0_INK_TARGETS) stretches dashes/operators/`%`/braces to Labelary's ink box, `©`/`®` render as equal-size superscripts, ASCII quotes as curly shapes; en/em dash advances re-probed (Labelary advances the whole dash family uniformly at 0.9 × cell height); residual = Roboto glyph shapes vs Labelary's Helvetica-class face on the letters |
 
 ## Known Limitations
 
@@ -274,8 +282,8 @@ informational.
 
 MaxiCode has a fixed physical footprint. The symbol occupies 200 × 193 dots
 at 8 dots/mm and 300 × 289 dots at 12 dots/mm. ZPL fields use staggered
-hexagons and three concentric rings. The default one-bit PNG introduces
-edge differences against Labelary's grayscale preview. The isolated
+hexagons and three concentric rings. Keeping the symbol binary in PNG previews
+introduces edge differences against Labelary's grayscale preview. The isolated
 symbol also has a 0.30% regression ceiling for equivalent output settings.
 [MaxiCode fixture and measurements](RENDERING_NOTES.md#maxicode)
 
