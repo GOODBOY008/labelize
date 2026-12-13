@@ -8,17 +8,24 @@ import * as glue from '../wasm/npm/labelize_wasm_bg.js';
 
 // Use the actual generated wasm-bindgen glue and WASM. Only the bundler's
 // binary import is adapted for Node; no engine/encode behavior is mocked.
-const wasm = new WebAssembly.Module(readFileSync(new URL('../wasm/npm/labelize_wasm_bg.wasm', import.meta.url)));
+const wasmBytes = readFileSync(new URL('../wasm/npm/labelize_wasm_bg.wasm', import.meta.url));
+const wasm = new WebAssembly.Module(wasmBytes);
 const spec = JSON.parse(readFileSync(new URL('../src/playground/openapi.json', import.meta.url), 'utf8'));
 async function loadWorker(context) {
   const module = new SourceTextModule(readFileSync(new URL('./worker.js', import.meta.url), 'utf8'), { context });
+  // Keep the synthetic imports alive until their evaluation callbacks
+  // finish. Node 22 can otherwise crash in SyntheticModule evaluation.
+  const dependencies = [];
   await module.link((specifier) => {
     const values = specifier.endsWith('.json') ? { default: spec } : specifier.endsWith('.wasm') ? { default: wasm } : glue;
-    return new SyntheticModule(Object.keys(values), function () {
+    const dependency = new SyntheticModule(Object.keys(values), function () {
       for (const [name, value] of Object.entries(values)) this.setExport(name, value);
     }, { context });
+    dependencies.push(dependency);
+    return dependency;
   });
   await module.evaluate();
+  dependencies.length = 0;
   return module.namespace.default;
 }
 const worker = await loadWorker();
@@ -133,6 +140,69 @@ test('CORS survives actual WASM success, bad requests, and validation failures',
   const html = await worker.fetch(new Request('https://example.com/playground/'), {});
   assert.equal(html.headers.has('access-control-allow-origin'), false);
   assert.deepEqual(JSON.parse(/<script id="api-data" type="application\/json">([\s\S]*?)<\/script>/.exec(await html.text())[1]), spec);
+});
+
+// Run the browser module with its own wasm-bindgen globals, just as a
+// dedicated worker would. Transfer responses across the context boundary.
+async function loadPreview(response) {
+  let receive;
+  const next = () => new Promise(resolve => { receive = resolve; });
+  const self = { postMessage: (data, transfer) => receive(structuredClone(data, { transfer })) };
+  const context = createContext({
+    self, WebAssembly, URL, TextDecoder, TextEncoder,
+    fetch: async url => url.pathname === '/assets/preview/labelize_wasm_bg.wasm' ? response : Response.error(),
+  });
+  const entry = new SourceTextModule(readFileSync(new URL('./preview-worker.js', import.meta.url), 'utf8'), {
+    context, initializeImportMeta(meta) { meta.url = 'https://example.com/assets/preview/worker.js'; },
+  });
+  await entry.link(specifier => {
+    assert.equal(specifier, './labelize_wasm_bg.js');
+    return new SourceTextModule(readFileSync(new URL('../wasm/npm/' + specifier, import.meta.url), 'utf8'), { context });
+  });
+  const initialized = next();
+  await entry.evaluate();
+  return {
+    ready: (await initialized).ready,
+    send(data) {
+      const result = next();
+      self.onmessage({ data });
+      return result;
+    },
+  };
+}
+
+test('only hosted previews opt into browser WASM and report initialization failure', async () => {
+  const page = await worker.fetch(new Request('https://example.com/playground/'), {});
+  assert.match(await page.text(), /<meta name="labelize-preview-worker" content="\/assets\/preview\/worker\.js">/);
+  assert.doesNotMatch(glue.lz_playground_html(), /<meta name="labelize-preview-worker"/);
+  assert.equal((await loadPreview(new Response(null, { status: 404 }))).ready, false);
+});
+
+test('browser WASM matches hosted PNG, validation and strict glyph diagnostics', async () => {
+  const preview = await loadPreview(new Response(wasmBytes, { headers: { 'content-type': 'application/wasm' } }));
+  assert.equal(preview.ready, true);
+  const chinese = '^XA\n^CI28\n^CFJ,50\n^FO100,100^FD千军易得, 一将难求^FS\n^XZ';
+  const tspl = 'SIZE 40 mm,30 mm\nDIRECTION 1\nCLS\nTEXT 10,10,"1",0,1,1,"Sized"\nPRINT 1\n';
+  const raster = { w_mm: 101.6, h_mm: 152.4, dpmm: 8, aa: true, fmt: 'zpl', mode: 'raster',
+    scale: 1, textMode: 'unicode', locale: '', strictGlyphs: false };
+  for (const [code, params, query, status] of [
+    [chinese, raster, 'width=101.6&height=152.4&text_mode=unicode', 200],
+    [chinese.replace('千', '𠀀'), { ...raster, strictGlyphs: true }, 'width=101.6&height=152.4&text_mode=unicode&strict_glyphs=true', 400],
+    [tspl, { ...raster, fmt: 'tspl', textMode: 'printer', mode: 'vector', scale: 2, aa: false, w_mm: 40, h_mm: 30 },
+      'width=40&height=30&mode=vector&scale=2&antialias=false', 200],
+  ]) {
+    const post = path => worker.fetch(new Request('https://example.com' + path, {
+      method: 'POST', headers: { 'content-type': 'application/' + params.fmt }, body: code,
+    }), {});
+    const report = await preview.send({ kind: 'validate', code, params });
+    assert.deepEqual(JSON.parse(report.body), await (await post('/validate?dpmm=8')).json());
+    const local = await preview.send({ kind: 'png', code, params });
+    const remote = await post('/convert?' + query);
+    assert.equal(local.status, status);
+    assert.equal(remote.status, status);
+    if (remote.ok) assert.ok(Buffer.from(await remote.arrayBuffer()).equals(local.body), query);
+    else assert.equal(local.body, await remote.text());
+  }
 });
 
 test('playground and npm package include the complete embedded font notices', async () => {

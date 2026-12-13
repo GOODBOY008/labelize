@@ -84,7 +84,7 @@ pub const PLAYGROUND_HTML: &str = concat!(
         {
           "@type": "Question",
           "name": "Does my label data leave my browser?",
-          "acceptedAnswer": { "@type": "Answer", "text": "The hosted playground renders labels server-side and stores nothing. The optional Compare with Labelary feature sends your code to the external labelary.com service and can be disabled." }
+          "acceptedAnswer": { "@type": "Answer", "text": "The hosted playground can preview and validate labels in your browser. During startup or if local rendering is unavailable, it sends label data to the server. PDF export, formatting and image conversion use the server. The optional Compare with Labelary feature sends your code to the external labelary.com service and can be disabled." }
         }
       ]
     }
@@ -529,7 +529,7 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
       <dt data-i18n="about.q3">Is there an API?</dt>
       <dd data-i18n-html="about.a3">Yes — <code>POST /convert</code>, <code>/validate</code> and <code>/format</code> on this host, or self-host the CLI, Rust crate, WebAssembly package or Docker image.</dd>
       <dt data-i18n="about.q4">Does my label data leave my browser?</dt>
-      <dd data-i18n-html="about.a4">The playground renders labels server-side and stores nothing. The optional <em>Compare with Labelary</em> feature sends your code to the external labelary.com service and can be disabled.</dd>
+      <dd data-i18n-html="about.a4">The hosted playground can preview and validate labels in your browser. During startup or if local rendering is unavailable, it sends label data to the server. PDF export, formatting and image conversion use the server. The optional <em>Compare with Labelary</em> feature sends your code to the external labelary.com service and can be disabled.</dd>
     </dl>
     <details lang="en">
       <summary>GNU Unifont · SIL Open Font License 1.1</summary>
@@ -609,7 +609,7 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
       "about.q3": "Is there an API?",
       "about.a3": "Yes — <code>POST /convert</code>, <code>/validate</code>, <code>/format</code> and <code>/encode</code> (image → ZPL/TSPL) on this host, or self-host the CLI, Rust crate, WebAssembly package or Docker image.",
       "about.q4": "Does my label data leave my browser?",
-      "about.a4": "The playground renders labels server-side and stores nothing. The optional <em>Compare with Labelary</em> feature sends your code to the external labelary.com service and can be disabled.",
+      "about.a4": "The hosted playground can preview and validate labels in your browser. During startup or if local rendering is unavailable, it sends label data to the server. PDF export, formatting and image conversion use the server. The optional <em>Compare with Labelary</em> feature sends your code to the external labelary.com service and can be disabled.",
       "about.gh": "GitHub source",
       "about.npm": "npm package",
       "about.crates": "crates.io",
@@ -762,7 +762,7 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
       "about.q3": "有 API 吗？",
       "about.a3": "有 —— 在本站调用 <code>POST /convert</code>、<code>/validate</code>、<code>/format</code> 与 <code>/encode</code>（图片转 ZPL/TSPL），或自托管 CLI、Rust 库、WebAssembly 包或 Docker 镜像。",
       "about.q4": "我的标签数据会离开浏览器吗？",
-      "about.a4": "在线预览在服务端渲染且不存储任何数据。可选的「与 Labelary 对比」功能会把代码发送到外部 labelary.com 服务，可予关闭。",
+      "about.a4": "官网可在浏览器中预览和校验标签。引擎加载期间或本地渲染不可用时，标签数据会发送到服务器。导出 PDF、格式化代码和图片转换也使用服务器。「与 Labelary 对比」还会将代码发送到 labelary.com。",
       "about.gh": "GitHub 源码",
       "about.npm": "npm 包",
       "about.crates": "crates.io",
@@ -1105,7 +1105,8 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
 
   var pngBlobUrl = null;
   var lastPngBlob = null;
-  var renderSeq = 0;
+  var renderController = null;
+  var checkController = null;
   var toastTimer = null;
 
   // Content last placed in the editor on the user's behalf (the initial demo,
@@ -1115,7 +1116,7 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
   var autoLoaded = null;
 
   /* ── Syntax check state ──
-     The editor content is checked against POST /check (auto-detected
+     The editor content is checked locally or by POST /validate (auto-detected
      language) after every change. While the user owns the content and has
      not pinned a format by hand, the format selector follows the detected
      language so renders always use the right parser. The pin survives
@@ -1126,7 +1127,7 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
   var fmtUserTouched = false;
   var lastReport     = null;
   var checkTimer     = null;
-  var CHECK_DELAY    = 400;
+  var CHECK_DELAY    = 250;
   var LANG_NAMES     = { zpl: "ZPL", epl: "EPL", tspl: "TSPL", cpcl: "CPCL", dpl: "DPL" };
 
   function setStatus(text, cls) {
@@ -1327,6 +1328,7 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
     zoomCtrl.classList.remove("visible");
     emptyState.style.display = "none";
     if (pngBlobUrl) { URL.revokeObjectURL(pngBlobUrl); pngBlobUrl = null; }
+    lastPngBlob = null;
   }
 
   function showError(msg) {
@@ -1386,14 +1388,29 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
     applyZoom();
   });
 
+"##,
+    include_str!("playground/preview.js"),
+    r##"
   /* ── Render (PNG) ──
      opts.auto: keep the last good preview during typing, except when strict
      glyph checks reject the label and the old download would be misleading. */
+  function cancelPreview() {
+    if (!renderController) return;
+    renderController.abort();
+    renderController = null;
+    if (btn.disabled) {
+      loading.classList.remove("active");
+      btn.disabled = false;
+    }
+  }
+
   function render(opts) {
+    clearTimeout(autoTimer);
     opts = opts || {};
     // A toggle may supersede a manual render. The newest request then owns
     // its loading indicator and must re-enable the Render button.
     var auto = !!opts.auto && !btn.disabled;
+    cancelPreview();
 
     var zpl = input.value.trim();
     if (!zpl) { if (!auto) showError(t("err.empty")); return; }
@@ -1411,34 +1428,36 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
       btn.disabled = true;
       setStatus(t("status.rendering"), "");
     }
-    var mySeq = ++renderSeq;
     statusSize.textContent = "";
     statusTime.textContent = "";
 
+    renderController = new AbortController();
+    var signal = renderController.signal;
     var t0 = performance.now();
-
-    fetch(buildUrl(params, null), {
-      method: "POST",
-      headers: { "Content-Type": ctFor(params.fmt) },
-      body: zpl
-    })
-    .then(function (res) {
-      if (mySeq !== renderSeq) return;
-      var elapsed = Math.round(performance.now() - t0);
+    function remote() {
+      return fetch(buildUrl(params, null), {
+        method: "POST",
+        headers: { "Content-Type": ctFor(params.fmt) },
+        body: zpl, signal: signal
+      });
+    }
+    var result = browserPreview ? browserPreview("png", zpl, params, remote) : remote();
+    result.then(function (res) {
+      if (signal.aborted || !res) return;
       if (!auto) {
         loading.classList.remove("active");
         btn.disabled = false;
       }
       if (!res.ok) {
         return res.text().then(function (txt) {
-          if (mySeq !== renderSeq) return;
+          if (signal.aborted) return;
           var msg = fmt(t("err.server"), { status: res.status, body: txt });
           if (auto && !(params.strictGlyphs && res.status === 400)) setStatus("\u26a0 " + firstLine(msg), "status-err");
           else showError(msg);
         });
       }
       return res.blob().then(function (blob) {
-        if (mySeq !== renderSeq) return;
+        if (signal.aborted) return;
         lastPngBlob = blob;
         if (pngBlobUrl) URL.revokeObjectURL(pngBlobUrl);
         pngBlobUrl     = URL.createObjectURL(blob);
@@ -1450,12 +1469,12 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
         dlBar.classList.add("visible");
         zoomCtrl.classList.add("visible");
         statusSize.textContent = "PNG  " + (blob.size / 1024).toFixed(1) + " KB";
-        statusTime.textContent = elapsed + " ms";
+        statusTime.textContent = Math.round(performance.now() - t0) + " ms";
         setStatus(t("status.ok"), "status-ok");
       });
     })
     .catch(function (err) {
-      if (mySeq !== renderSeq) return;
+      if (signal.aborted) return;
       if (!auto) {
         loading.classList.remove("active");
         btn.disabled = false;
@@ -1467,13 +1486,14 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
   }
 
   /* ── Auto-render on typing ── */
-  var AUTO_DELAY = 600;
+  var AUTO_DELAY = 400;
   var autoTimer = null;
 
   function scheduleAutoRender() {
     clearTimeout(autoTimer);
     if (autoChk.checked) {
-      autoTimer = setTimeout(function () { render({ auto: true }); }, AUTO_DELAY);
+      cancelPreview();
+      autoTimer = setTimeout(function () { render({ auto: true }); }, browserPreview ? 120 : AUTO_DELAY);
     }
   }
 
@@ -1989,19 +2009,25 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
 
   function runCheck() {
     var code = input.value;
+    if (checkController) checkController.abort();
     if (!code.trim()) {
       lastReport = null;
       renderSyntaxBadge();
       return;
     }
-    fetch("/validate?dpmm=" + encodeURIComponent(dpmmSel.value), {
-      method: "POST",
-      headers: { "Content-Type": "text/plain" },
-      body: new TextEncoder().encode(code)
-    })
-      .then(function (res) { return res.json(); })
+    var dpmm = parseInt(dpmmSel.value, 10) || 8;
+    checkController = new AbortController();
+    var signal = checkController.signal;
+    function remote() {
+      return fetch("/validate?dpmm=" + dpmm, {
+        method: "POST", headers: { "Content-Type": "text/plain" },
+        body: new TextEncoder().encode(code), signal: signal
+      });
+    }
+    var result = browserPreview ? browserPreview("validate", code, { dpmm: dpmm }, remote) : remote();
+    result.then(function (res) { return res && res.json(); })
       .then(function (report) {
-        if (input.value !== code) return; // content changed while in flight
+        if (!report || signal.aborted || input.value !== code) return;
         lastReport = report;
         renderSyntaxBadge();
         maybeSyncFormat(report);
@@ -2011,7 +2037,7 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
 
   function scheduleCheck() {
     clearTimeout(checkTimer);
-    checkTimer = setTimeout(runCheck, CHECK_DELAY);
+    checkTimer = setTimeout(runCheck, browserPreview ? 60 : CHECK_DELAY);
   }
 
   // While the editor holds the user's own content and they have not pinned
@@ -2090,11 +2116,20 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
     }
   });
 
-  input.addEventListener("input", function () {
+  // Do not render the intermediate spelling of an IME composition.
+  function editorChanged(event) {
     updateCaret();
+    if (event.isComposing) {
+      if (autoChk.checked) cancelPreview();
+      clearTimeout(checkTimer);
+      clearTimeout(autoTimer);
+      return;
+    }
     scheduleCheck();
     scheduleAutoRender();
-  });
+  }
+  input.addEventListener("input", editorChanged);
+  input.addEventListener("compositionend", editorChanged);
 
   input.addEventListener("keydown", function (e) {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
@@ -2128,6 +2163,8 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
 "##,
     include_str!("playground/docs.js"),
     r##"
+  window.addEventListener("hashchange", warmPreview);
+  warmPreview();
 })();
 </script>
 </body>

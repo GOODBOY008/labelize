@@ -1,8 +1,16 @@
 # Playground guide
 
 The playground combines an editor, label preview and documentation in one
-page. Rendering and validation use the server hosting that page. The docs
-are bundled with the application and need no separate documentation service.
+page. The hosted Playground loads the rendering engine in a background
+Web Worker. Once ready, it generates PNG previews and checks syntax in
+your browser. Editing stays responsive while the worker renders a label.
+
+During startup, or when the worker is unavailable, the editor sends label
+data to the same site's conversion and validation endpoints. Data Saver
+skips the engine download on browsers that expose that preference. The
+self-hosted native server handles its own previews, including installed
+fonts. PDF export, formatting and image conversion still use the server.
+**Compare with Labelary** also sends the label to Labelary.
 
 Use the workspace navigation to move between Playground, API and Documentation.
 On desktop, label settings sit beside the source editor and preview. On smaller
@@ -31,7 +39,7 @@ reloading the page does not save an unsaved draft. A **Share** link restores
 source and render settings.
 
 **Text mode** defaults to **Printer**. For Chinese ZPL, use `^CI28` and
-`^AJN,36,36` directly in the editor. The server uses the configured J family
+`^AJN,36,36` directly in the editor. The engine uses the configured J family
 or its built-in substitute. Select **Unicode** for regional overrides and
 multilingual fallback. Leave **Text locale** set to **Auto**, choose a
 Chinese, Japanese or Korean preset, or select **Custom…** and enter a BCP 47 tag

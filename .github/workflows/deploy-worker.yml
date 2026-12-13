@@ -50,7 +50,7 @@ jobs:
       - name: Build the project website
         run: |
           python -m pip install -r tools/docs/requirements.txt
-          python workers/site/build.py
+          python workers/site/build.py --with-preview
       - name: Deploy
         run: npx --yes wrangler@4 deploy
         working-directory: workers

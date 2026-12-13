@@ -289,15 +289,132 @@ function renderHarness(fetch) {
   const { context } = harness({ fetch });
   const view = () => ({ ...element(), classList: { add() {}, remove() {} } });
   Object.assign(context, {
-    performance, renderSeq: 0, pngBlobUrl: null, firstLine: text => text.split('\n')[0],
+    performance, AbortController, clearTimeout, autoTimer: null, browserPreview: null,
+    renderController: null, pngBlobUrl: null, firstLine: text => text.split('\n')[0],
     compareSection: view(), fmt: (_, values) => values.body,
     btn: view(), loading: view(), loadingText: view(), statusSize: view(), statusTime: view(),
     dlPng: view(), previewImg: view(), emptyState: view(), errBanner: view(), dlBar: view(), zoomCtrl: view(),
   });
-  const render = source.slice(source.indexOf('  function render(opts)'), source.indexOf('  /* ── Auto-render on typing'));
+  const render = source.slice(source.indexOf('  function cancelPreview()'), source.indexOf('  /* ── Auto-render on typing'));
   runInNewContext(textSettings + build + render, context);
   return context;
 }
+
+const previewSource = readFileSync(new URL('../src/playground/preview.js', import.meta.url), 'utf8');
+const flush = () => new Promise(resolve => setImmediate(resolve));
+
+function previewHarness({ hosted = true, saveData = false } = {}) {
+  const http = [], sent = [];
+  const context = renderHarness((url, options) => {
+    http.push(options.body);
+    return new Response(options.body);
+  });
+  const worker = { postMessage: job => sent.push(job), terminate() { this.stopped = true; } };
+  const Worker = class {
+    constructor(url, options) {
+      assert.equal(url, '/assets/preview/worker.js');
+      assert.equal(options.type, 'module');
+      worker.started = true;
+      return worker;
+    }
+  };
+  context.document.querySelector = () => hosted ? { content: '/assets/preview/worker.js' } : null;
+  Object.assign(context, {
+    Worker, window: { Worker, WebAssembly }, navigator: { connection: { saveData } },
+    Response, setTimeout: fn => { worker.timeout = fn; },
+  });
+  runInNewContext(previewSource, context);
+  context.startBrowserPreview();
+  return { context, worker, sent, http, reply: data => worker.onmessage({ data }) };
+}
+
+test('native and data-saving sessions skip the download, cold renders never wait for WASM', async () => {
+  for (const settings of [{ hosted: false }, { saveData: true }, {}]) {
+    const { context, worker, http } = previewHarness(settings);
+    assert.equal(!!worker.started, settings.hosted !== false && !settings.saveData);
+    context.render();
+    await flush();
+    assert.deepEqual(http, ['existing code']);
+    assert.equal(await context.lastPngBlob.text(), 'existing code');
+  }
+});
+
+test('the local worker coalesces edits and only the newest PNG reaches the preview', async () => {
+  const { context, sent, reply, http } = previewHarness();
+  reply({ ready: true });
+  context.textMode.value = 'unicode';
+  context.textLocale.value = 'zh-CN';
+  context.aaChk.checked = true;
+  for (const code of ['a', 'b', 'c']) {
+    context.input.value = code;
+    context.render({ auto: true });
+  }
+  assert.deepEqual(sent.map(job => job.code), ['a']);
+  assert.equal(sent[0].params.locale, 'zh-CN');
+  assert.equal(sent[0].params.aa, true);
+  reply({ status: 200, body: 'stale' });
+  await flush();
+  assert.equal(context.lastPngBlob, undefined);
+  assert.deepEqual(sent.map(job => job.code), ['a', 'c']);
+  reply({ status: 200, body: 'current' });
+  await flush();
+  assert.equal(await context.lastPngBlob.text(), 'current');
+  assert.equal(context.lastPngBlob.type, 'image/png');
+  context.strictGlyphs.checked = true;
+  context.render({ auto: true });
+  reply({ status: 400, body: 'missing glyph' });
+  await flush();
+  assert.equal(context.pngBlobUrl, null);
+  assert.equal(context.errBanner.textContent, 'missing glyph');
+  assert.deepEqual(http, []);
+});
+
+test('worker failure or timeout retries just the current edit and restores HTTP rendering', async () => {
+  for (const event of ['onerror', 'timeout']) {
+    const { context, worker, reply, http } = previewHarness();
+    reply({ ready: true });
+    context.render();
+    context.input.value = 'newest';
+    context.render({ auto: true });
+    worker[event]();
+    await flush();
+    assert.deepEqual(http, ['newest']);
+    assert.equal(worker.stopped, true);
+    assert.equal(context.btn.disabled, false);
+    assert.equal(await context.lastPngBlob.text(), 'newest');
+    context.input.value = 'next';
+    context.render();
+    await flush();
+    assert.deepEqual(http, ['newest', 'next']);
+  }
+});
+
+test('IME preedit does not schedule work and a manual render cancels the pending preview', async () => {
+  const { context, sent, reply } = previewHarness();
+  reply({ ready: true });
+  const timers = new Set();
+  let checks = 0;
+  Object.assign(context, {
+    checkTimer: null, autoChk: { checked: true },
+    setTimeout: fn => { timers.add(fn); return fn; },
+    clearTimeout: fn => timers.delete(fn),
+    scheduleCheck: () => { checks++; },
+  });
+  const auto = source.slice(source.indexOf('  var AUTO_DELAY'), source.indexOf('  autoChk.checked = store.get('));
+  const edit = source.slice(source.indexOf('  function editorChanged('), source.indexOf('  input.addEventListener("keydown"'));
+  runInNewContext(auto + edit, context);
+  context.input.listeners.input({ isComposing: true });
+  assert.equal(checks, 0);
+  assert.equal(timers.size, 0);
+  context.input.listeners.compositionend({});
+  context.input.listeners.input({ isComposing: false });
+  assert.equal(timers.size, 1);
+  context.render();
+  reply({ status: 200, body: 'png' });
+  await flush();
+  assert.equal(timers.size, 0);
+  assert.equal(sent.length, 1);
+});
 
 test('changing text mode during a manual render replaces the preview and unlocks Render', async () => {
   let release;

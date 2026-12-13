@@ -64,6 +64,7 @@ async function publicPage(request, env, url) {
       const source = lz_playground_html();
       const headEnd = source.indexOf("</head>");
       htmlPage = source.slice(0, headEnd).replaceAll(DEFAULT_BASE_URL + '/', DEFAULT_BASE_URL + '/playground/')
+        + '<meta name="labelize-preview-worker" content="/assets/preview/worker.js">'
         + source.slice(headEnd).replace("<!--hosted-project-link-->",
           '<a id="project-home" href="/" class="position-absolute top-0 start-0 w-100 h-100 rounded" aria-label="Labelize"></a>');
     }

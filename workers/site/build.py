@@ -1,4 +1,5 @@
 """Build the Cloudflare project's static pages and assets into workers/dist."""
+import argparse
 from pathlib import Path
 import shutil
 import xml.etree.ElementTree as ET
@@ -13,13 +14,24 @@ ROOT = SITE.parents[1]
 DIST = SITE.parent / "dist"
 
 
-def build():
+def copy_preview(assets):
+    # Only the worker and its two relative imports belong in the browser.
+    preview = assets / "preview"
+    preview.mkdir()
+    shutil.copyfile(ROOT / "workers" / "preview-worker.js", preview / "worker.js")
+    for name in ("labelize_wasm_bg.js", "labelize_wasm_bg.wasm"):
+        shutil.copyfile(ROOT / "wasm" / "npm" / name, preview / name)
+
+
+def build(*, with_preview=False):
     if DIST.exists():
         shutil.rmtree(DIST)
     assets = DIST / "assets"
     shutil.copytree(SITE / "assets", assets)
     for name in ("logo-icon.svg", "social-preview.png"):
         shutil.copyfile(ROOT / "docs" / name, assets / name)
+    if with_preview:
+        copy_preview(assets)
 
     demos = load_demos()
     (assets / "demo" / "order.zpl").write_text(demos["zpl"]["source"], encoding="ascii")
@@ -39,4 +51,7 @@ def build():
 
 
 if __name__ == "__main__":
-    build()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--with-preview", action="store_true",
+                        help="Package the browser preview engine built by ./wasm/build.sh")
+    build(with_preview=parser.parse_args().with_preview)
