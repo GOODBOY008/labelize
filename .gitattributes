@@ -23,5 +23,7 @@
 # Studio directories address bytes; Java's native jobs are compared byte-for-byte.
 /testdata/templates/printers/* -text whitespace=cr-at-eol
 
-# The same notice is embedded in the OpenType name table and shipped as text.
+# Keep embedded and packaged font notices byte-identical on every platform.
 /licenses/Unifont-OFL.txt text eol=lf
+/licenses/Roboto-Condensed-Apache2.txt text eol=lf
+/licenses/Roboto-Flex-OFL.txt text eol=lf

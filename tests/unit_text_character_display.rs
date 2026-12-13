@@ -8,7 +8,7 @@
 //!
 //! | letters    | substitute face            | calibration class            |
 //! |------------|----------------------------|------------------------------|
-//! | `0`        | Roboto Condensed Bold subset| scalable, FONT0_* tuning     |
+//! | `0`        | Roboto Flex / Condensed Bold| scalable, FONT0_* tuning     |
 //! | `1`        | DejaVu Sans Mono           | FONT1_* tuning               |
 //! | `A`, `C`   | DejaVu Sans Mono           | bitmap 7/6 cap correction    |
 //! | `B`        | DejaVu Sans Mono Bold      | bitmap 1.59 cap correction   |

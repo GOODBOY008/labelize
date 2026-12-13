@@ -109,6 +109,11 @@ previous files intact.
 
 ### Custom fonts
 
+ZPL font 0 uses Roboto Flex for Latin letters and digits by default.
+With a suitable commercial license, add the optional
+`helvetica_neue_condensed_bold` path to the manifest to use the
+[highest-scoring face in the Labelary comparison](LANGUAGES.md#zpl-font-0).
+
 For additional glyphs or regional forms, create `fonts.json` and put your
 own font files at the indicated paths, relative to that manifest.
 

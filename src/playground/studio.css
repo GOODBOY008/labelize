@@ -128,7 +128,7 @@
   details.about > summary::-webkit-details-marker { display: none; }
   details.about:not([hidden]) > summary::before { content: "+"; }
   details.about[open]:not([hidden]) > summary::before { content: "−"; }
-  #unifont-license { white-space: pre-wrap; }
+  #unifont-license, #roboto-condensed-license, #roboto-flex-license { white-space: pre-wrap; overflow-wrap: anywhere; }
   .about-body { max-width: 900px; margin: auto; max-height: 38vh; overflow: auto; padding: 24px; }
 
   @media (max-width: 1390px) {

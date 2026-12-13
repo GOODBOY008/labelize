@@ -59,6 +59,7 @@ impl FontArgs {
 #[serde(deny_unknown_fields)]
 struct Manifest {
     fonts: Vec<FontEntry>,
+    helvetica_neue_condensed_bold: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -75,6 +76,13 @@ fn load_manifest(path: &Path) -> Result<FontRegistry, String> {
     let manifest: Manifest = serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
     let mut builder = FontRegistry::builder().with_embedded_fonts();
+    if let Some(file) = manifest.helvetica_neue_condensed_bold {
+        let path = directory.join(file);
+        let bytes = read_font(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        builder = builder
+            .with_helvetica_neue_condensed_bold(bytes)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+    }
     for entry in manifest.fonts {
         let path = directory.join(&entry.path);
         let bytes = read_font(&path).map_err(|e| format!("{}: {e}", path.display()))?;

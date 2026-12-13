@@ -1,6 +1,7 @@
 use super::locale;
 use crate::{elements::font_face::FontFace, LabelizeError};
 use ab_glyph::{Font, FontRef};
+use rustybuzz::ttf_parser::{name_id, Face, PlatformId};
 use std::sync::Arc;
 
 /// A named, validated single-face outline font with optional language tags.
@@ -44,11 +45,24 @@ impl std::fmt::Debug for FontEntry {
     }
 }
 
+/// Keep private font bytes out of registry and builder debug output.
+#[derive(Clone)]
+struct CondensedOutlines(Arc<[u8]>);
+
+impl std::fmt::Debug for CondensedOutlines {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CondensedOutlines")
+            .field("byte_count", &self.0.len())
+            .finish()
+    }
+}
+
 /// A shareable immutable snapshot. No mutable process-wide font state.
 #[derive(Clone, Debug)]
 pub struct FontRegistry {
     entries: Arc<[FontEntry]>,
     embedded: bool,
+    helvetica: Option<CondensedOutlines>,
 }
 
 impl Default for FontRegistry {
@@ -56,6 +70,7 @@ impl Default for FontRegistry {
         Self {
             entries: Arc::default(),
             embedded: true,
+            helvetica: None,
         }
     }
 }
@@ -68,6 +83,10 @@ impl FontRegistry {
     }
     pub fn entries(&self) -> &[FontEntry] {
         &self.entries
+    }
+
+    pub(crate) fn helvetica_neue_condensed_bold(&self) -> Option<&Arc<[u8]>> {
+        self.helvetica.as_ref().map(|face| &face.0)
     }
 
     pub(crate) fn embedded_faces(&self) -> &'static [FontFace] {
@@ -95,12 +114,73 @@ impl FontRegistry {
 pub struct FontRegistryBuilder {
     entries: Vec<FontEntry>,
     embedded: bool,
+    helvetica: Option<CondensedOutlines>,
+}
+
+fn parse_outline_font<'a>(
+    id: &str,
+    bytes: &'a [u8],
+) -> Result<(FontRef<'a>, Face<'a>), LabelizeError> {
+    let invalid = || LabelizeError::Parse(format!("invalid or unsupported font: {id}"));
+    if bytes.len() > 16 * 1024 * 1024 {
+        return Err(LabelizeError::Parse(format!("font {id} exceeds 16 MiB")));
+    }
+    if bytes.starts_with(b"ttcf") {
+        return Err(invalid());
+    }
+    let font = FontRef::try_from_slice(bytes).map_err(|_| invalid())?;
+    let face = Face::parse(bytes, 0).map_err(|_| invalid())?;
+    let tables = face.tables();
+    if (tables.glyf.is_none() && tables.cff.is_none() && tables.cff2.is_none())
+        || font.height_unscaled() <= 0.0
+    {
+        return Err(invalid());
+    }
+    Ok((font, face))
 }
 
 impl FontRegistryBuilder {
     pub fn with_embedded_fonts(mut self) -> Self {
         self.embedded = true;
         self
+    }
+
+    /// Use a separately licensed Helvetica Neue Condensed Bold face for the
+    /// resident condensed face's ASCII letters and digits in Unicode mode.
+    /// Supply a single TTF or OTF (up to 16 MiB) with the PostScript name
+    /// `HelveticaNeue-CondensedBold`. This never registers a fallback font.
+    /// Ensure your license covers your use, including any PDF embedding.
+    pub fn with_helvetica_neue_condensed_bold(
+        mut self,
+        bytes: impl Into<Arc<[u8]>>,
+    ) -> Result<Self, LabelizeError> {
+        const NAME: &str = "HelveticaNeue-CondensedBold";
+        if self.helvetica.is_some() {
+            return Err(LabelizeError::Parse(format!("duplicate {NAME} override")));
+        }
+        let bytes = bytes.into();
+        let (font, face) = parse_outline_font(NAME, &bytes)?;
+        if !face.names().into_iter().any(|record| {
+            record.name_id == name_id::POST_SCRIPT_NAME
+                && (record.to_string().as_deref() == Some(NAME)
+                    || (record.platform_id == PlatformId::Macintosh
+                        && record.encoding_id == 0
+                        && record.name == NAME.as_bytes()))
+        }) {
+            return Err(LabelizeError::Parse(format!(
+                "expected PostScript name {NAME}"
+            )));
+        }
+        for ch in ('0'..='9').chain('A'..='Z').chain('a'..='z') {
+            let glyph = font.glyph_id(ch);
+            if glyph.0 == 0 || font.outline(glyph).is_none() {
+                return Err(LabelizeError::Parse(format!(
+                    "{NAME} lacks an outline for {ch}"
+                )));
+            }
+        }
+        self.helvetica = Some(CondensedOutlines(bytes));
+        Ok(self)
     }
 
     /// Add one TTF or OpenType face, up to 16 MiB. Collections, bitmap-only
@@ -122,20 +202,8 @@ impl FontRegistryBuilder {
             .collect::<Result<_, _>>()?;
         let bytes = bytes.into();
         let invalid = || LabelizeError::Parse(format!("invalid or unsupported font: {id}"));
-        if bytes.len() > 16 * 1024 * 1024 {
-            return Err(LabelizeError::Parse(format!("font {id} exceeds 16 MiB")));
-        }
-        if bytes.starts_with(b"ttcf") {
-            return Err(invalid());
-        }
-        let font = FontRef::try_from_slice(&bytes).map_err(|_| invalid())?;
-        let face = rustybuzz::ttf_parser::Face::parse(&bytes, 0).map_err(|_| invalid())?;
+        let (font, face) = parse_outline_font(id, &bytes)?;
         let tables = face.tables();
-        if (tables.glyf.is_none() && tables.cff.is_none() && tables.cff2.is_none())
-            || font.height_unscaled() <= 0.0
-        {
-            return Err(invalid());
-        }
         // Keep every Unicode mapping, including several scalars that alias
         // the same glyph. The bitset is bounded by the Unicode scalar range.
         let mut coverage = Vec::new();
@@ -177,6 +245,7 @@ impl FontRegistryBuilder {
         Ok(FontRegistry {
             entries: self.entries.into(),
             embedded: self.embedded,
+            helvetica: self.helvetica,
         })
     }
 }

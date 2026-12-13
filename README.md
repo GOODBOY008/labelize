@@ -60,6 +60,7 @@ Previewing thermal labels today usually means one of three compromises: send you
 - 🖼️ **PNG & PDF output** — black/white by default, optional grayscale. Opt-in [vector PDF and scalable PNG](docs/VECTOR_OUTPUT.md) share one layout and preserve searchable text
 - **Dynamic printer templates** — fill Studio exports for ZPL, EPL2, TSPL/TSC, CPCL and DPL with per-label data. Download a native printer job and render the same bytes to PNG or PDF. [Template guide](docs/PRINT_TEMPLATES.md)
 - 🔄 **Reverse rendering (image → code)** — turn any raster (PNG/JPEG/GIF/BMP) into ZPL `^GFA` or TSPL `BITMAP` printer code; pixel-faithful, round-trip tested
+- **[ZPL font 0](docs/LANGUAGES.md#zpl-font-0)** uses calibrated Roboto Flex for ASCII letters and digits. If you have a suitable commercial license, you can supply Helvetica Neue Condensed Bold for the closest match in our Labelary text comparison.
 - 🔤 **Embedded fonts** — no runtime font dependencies. [Unicode mode](docs/LANGUAGES.md#unicode-text) adds multilingual fallback, [custom fonts](docs/USAGE.md#custom-fonts) and strict glyph checks across all five languages.
 - ⚡ **~5 ms per render** — no network, no interpreter, no printer
 - 🧪 **Golden-file E2E tests** against reference renders on every push, including eight image-to-code cases

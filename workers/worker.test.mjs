@@ -135,10 +135,18 @@ test('CORS survives actual WASM success, bad requests, and validation failures',
   assert.deepEqual(JSON.parse(/<script id="api-data" type="application\/json">([\s\S]*?)<\/script>/.exec(await html.text())[1]), spec);
 });
 
-test('playground includes the complete embedded font notice', async () => {
-  const notice = readFileSync(new URL('../licenses/Unifont-OFL.txt', import.meta.url), 'utf8');
+test('playground and npm package include the complete embedded font notices', async () => {
   const response = await worker.fetch(new Request('https://example.com/playground/'), {});
-  assert.ok((await response.text()).includes(`<pre id="unifont-license">${notice}</pre>`));
+  const html = await response.text();
+  for (const [id, file] of [
+    ['unifont-license', 'Unifont-OFL.txt'],
+    ['roboto-condensed-license', 'Roboto-Condensed-Apache2.txt'],
+    ['roboto-flex-license', 'Roboto-Flex-OFL.txt'],
+  ]) {
+    const notice = readFileSync(new URL(`../licenses/${file}`, import.meta.url), 'utf8');
+    assert.ok(html.includes(`<pre id="${id}">${notice}</pre>`), file);
+    assert.equal(readFileSync(new URL(`../wasm/npm/${file}`, import.meta.url), 'utf8'), notice);
+  }
 });
 
 test('project pages and sitemap use the configured origin without initializing WASM', async () => {

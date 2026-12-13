@@ -19,6 +19,8 @@ pub struct TextProperties {
 
 #[derive(Clone, Debug, Default)]
 pub struct FontResources {
+    /// Use calibrated Latin outlines with the resident condensed spacing.
+    pub calibrated_latin: bool,
     pub primary: Option<std::sync::Arc<[u8]>>,
     pub fallbacks: Vec<std::sync::Arc<[u8]>>,
     pub properties: TextProperties,

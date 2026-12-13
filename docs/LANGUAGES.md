@@ -12,6 +12,91 @@ printer dots. Start with the annotated [first label](GETTING_STARTED.md),
 then use the [ZPL command reference](ZPL_COMMANDS_REFERENCE.md) for support
 and parameter details. Set the canvas explicitly: `^LL` is not parsed.
 
+### ZPL font 0
+
+For `^A0` and `^CF0`, Labelize draws the 52 ASCII letters and ten digits
+with **Roboto Flex 3.200**. The built-in subset uses weight 675, width 60
+and optical size 34. Each glyph has its own horizontal and vertical scale
+and position. Roboto Condensed Bold 3.008 supplies the existing advances,
+punctuation and remaining characters, including `ˈ`, `⅓` and `⅔`. This
+keeps line breaks and Unicode fallback independent of the Latin outlines.
+Printer and Unicode modes both use the embedded fonts out of the box.
+
+[Zebra's specification](https://cpws.zebra.com/cpws/docs/2824plus/2824plus_specs.htm)
+identifies the resident typeface as CG Triumvirate Bold Condensed.
+[Labelary](https://labelary.com/zpl.html) describes the design as similar to
+Helvetica. The figures below compare with Labelary previews at 8 dots/mm.
+Actual printer output and other versions of the same typeface can differ.
+
+| Latin outlines | Mean ink overlap on 50 text lines |
+| --- | ---: |
+| Earlier Roboto Condensed Bold 3.008 rendering | 77.59% |
+| Roboto Flex, built in | 84.22% |
+| Helvetica Neue Condensed Bold, supplied separately | 86.58% |
+
+**Helvetica Neue Condensed Bold gave the highest similarity among the
+tested configurations.** It improved overlap by 2.36 percentage points
+over the default. Use it only after obtaining a commercial license covering
+your intended use. Check server use and PDF subsetting and embedding if
+applicable. Labelize includes the calibration data only. It never downloads
+this font or searches system font directories.
+
+To opt in, put your licensed single-face TTF or OTF next to a local
+`fonts.json` file. The file name can vary. The internal PostScript name
+must be `HelveticaNeue-CondensedBold`, and all 62 letters and digits must
+have outlines. The size limit is 16 MiB. Font collections such as TTC
+are unsupported. A similar family name or different cut can have different
+metrics. The comparison used version 22.0d2e1.
+
+```json
+{
+  "helvetica_neue_condensed_bold": "HelveticaNeue-CondensedBold.ttf",
+  "fonts": []
+}
+```
+
+Keep any existing fallback entries in `fonts`. A general fallback by itself
+does not select this calibration. For a local preview, save the following
+as `order.zpl`.
+
+```zpl
+^XA^CI28^FO32,30^A0N,36,32^FDOrder AB-12345^FS^XZ
+```
+
+```sh
+labelize convert order.zpl -o default.png
+labelize convert order.zpl --text-mode unicode --font-config fonts.json -o licensed.png
+```
+
+The native server accepts `labelize serve --font-config fonts.json` at
+startup. Send `text_mode=unicode` for requests that should use the supplied
+face. The CLI and server reject an invalid file when loading the manifest.
+Printer mode keeps the embedded default. Explicit printer font downloads
+take priority.
+
+Rust applications can supply the bytes directly to the same per-job registry.
+
+```rust
+use labelize::{FontRegistry, TextOptions};
+
+fn text_options(bytes: Vec<u8>) -> Result<TextOptions, labelize::LabelizeError> {
+    let fonts = FontRegistry::builder()
+        .with_embedded_fonts()
+        .with_helvetica_neue_condensed_bold(bytes)?
+        .build()?;
+    Ok(TextOptions::unicode().with_font_registry(fonts))
+}
+```
+
+The [calibration tables](../src/tuning/condensed.rs) store two scale
+factors and two offsets per character. They were fitted to isolated
+120 × 120 dot characters. The comparison used ten lines of ASCII letters,
+digits and spaces at five sizes each, with heights from 20 to 72 dots.
+For each line, the score divides the number of black pixels shared with
+the reference by the number black in either rendering. The table averages
+those scores without resizing or realigning the lines. It measures Latin
+text, not barcode readability or whole-label accuracy.
+
 ## EPL
 
 EPL uses line-oriented commands: `N` clears the image buffer and `P1` prints.

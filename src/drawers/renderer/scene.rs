@@ -68,7 +68,7 @@ enum Op {
         rule: FillRule,
     },
     Text {
-        face: text_layout::LayoutFont,
+        fonts: text_layout::PaintFonts,
         glyphs: Vec<text_layout::PlacedGlyph>,
         native_run: bool,
     },
@@ -685,7 +685,7 @@ fn dimensions(options: &DrawerOptions) -> Result<(u32, u32), LabelizeError> {
 fn text_op(layout: text_layout::TextLayout, native_run: bool) -> Op {
     let text = Op::Text {
         native_run,
-        face: layout.face,
+        fonts: layout.fonts,
         glyphs: layout.glyphs,
     };
     if let Some(buffer) = layout.buffer {
@@ -902,31 +902,33 @@ fn collect_text_bounds(ops: &[Op], transform: Transform, clip: Option<Rect>, out
     for op in ops {
         match op {
             Op::TextBlock { ops, .. } => collect_text_bounds(ops, transform, clip, out),
-            Op::Text { face, glyphs, .. } => {
-                let Ok(font) = FontRef::try_from_slice(face.ttf_data()) else {
-                    continue;
-                };
-                for glyph in glyphs {
-                    let Some(outline) = font.outline_glyph(glyph.glyph.clone()) else {
+            Op::Text { fonts, glyphs, .. } => {
+                for (face, glyphs) in fonts.runs(glyphs) {
+                    let Ok(font) = FontRef::try_from_slice(face.ttf_data()) else {
                         continue;
                     };
-                    let bb = outline.px_bounds();
-                    let Some(mut bounds) = Rect::from_xywh(
-                        bb.min.x + glyph.x as f32,
-                        bb.min.y + glyph.y as f32,
-                        bb.width(),
-                        bb.height(),
-                    )
-                    .and_then(|r| r.transform(transform)) else {
-                        continue;
-                    };
-                    if let Some(clip) = clip {
-                        let Some(clipped) = bounds.intersect(&clip) else {
+                    for glyph in glyphs {
+                        let Some(outline) = font.outline_glyph(glyph.glyph.clone()) else {
                             continue;
                         };
-                        bounds = clipped;
+                        let bb = outline.px_bounds();
+                        let Some(mut bounds) = Rect::from_xywh(
+                            bb.min.x + glyph.x as f32,
+                            bb.min.y + glyph.y as f32,
+                            bb.width(),
+                            bb.height(),
+                        )
+                        .and_then(|r| r.transform(transform)) else {
+                            continue;
+                        };
+                        if let Some(clip) = clip {
+                            let Some(clipped) = bounds.intersect(&clip) else {
+                                continue;
+                            };
+                            bounds = clipped;
+                        }
+                        out.push(bounds);
                     }
-                    out.push(bounds);
                 }
             }
             Op::Group {

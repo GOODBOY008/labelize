@@ -1,11 +1,10 @@
 //! Calibration constants for matching Zebra/Labelary text output.
 //!
-//! Zebra's resident font 0 is CG Triumvirate Bold Condensed, which cannot be
-//! bundled, so the renderer substitutes an Apache-2.0 Roboto Condensed Bold
-//! subset (see `assets`). The substitute agrees on neither glyph width nor
-//! per-character advance, and the two errors are independent: [`FONT0_RATIO`]
-//! sets glyph *shape* width, [`FONT0_ADVANCE_DELTAS`] corrects *spacing*. Both
-//! were fitted against Labelary renders.
+//! Keep the resident spacing, ink and line pitch independent. The spacing
+//! tables use Roboto Condensed Bold metrics. Calibrated Latin text uses
+//! Roboto Flex or an explicitly supplied face for its outlines only.
+
+pub(crate) mod condensed;
 
 /// Width-to-height ratio for the scalable font 0.
 ///
@@ -17,10 +16,10 @@
 pub(crate) const FONT0_RATIO: f64 = 1.2968;
 
 /// Vertical scale applied to the font 0 substitute's em, on top of the cell
-/// height. ab_glyph normalizes scalable fonts by `hhea ascent - descent`
-/// (Roboto Condensed: 2701 units for a 2048-unit em), which renders caps at
-/// only 0.539 of the cell; multiplying the em by this factor puts cap height
-/// at the 0.75-of-cell that Labelary measures. The same factor divides the
+/// height. ab_glyph normalizes both axes by `hhea ascent - descent`.
+/// The 3.008 subset retains the calibrated 2701 units for a 2048-unit em.
+/// Multiplying the resulting 0.539-cell capitals by this factor gives the
+/// 0.75-cell cap height measured on Labelary. The same factor divides the
 /// font-0 constants below, which are expressed in *scaled-em* units because
 /// they are multiplied by `scale.y` at their use sites.
 pub(crate) const FONT0_CAP_SCALE: f64 = 1.3913;

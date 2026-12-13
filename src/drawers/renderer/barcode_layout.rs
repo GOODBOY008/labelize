@@ -143,7 +143,7 @@ impl TextImage {
         Self {
             raster,
             layout: TextLayout {
-                face: text_layout::LayoutFont::Resident(face),
+                fonts: text_layout::PaintFonts::new(text_layout::LayoutFont::Resident(face)),
                 glyphs,
                 buffer: Some(buffer),
             },
@@ -209,6 +209,7 @@ fn plain_glyphs(font: &FontRef, scale: PxScale, text: &str, x: i32, y: i32) -> V
         let id = font.glyph_id(character);
         let large = id.with_scale_and_position(ss, ab_glyph::point(pen, scaled.ascent()));
         glyphs.push(PlacedGlyph {
+            alternate: false,
             extracted: None,
             character,
             glyph: id

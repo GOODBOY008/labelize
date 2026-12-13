@@ -148,6 +148,29 @@ fn pdf_page_boundaries_do_not_add_a_device_pixel_at_printer_resolution() {
 }
 
 #[test]
+fn pdf_print_width_clip_stays_inside_the_dot_grid() {
+    // On the glscz canvas a 679-dot printable area starts at dot 67.
+    // Rounding its right edge to 264.33072 pt exposed part of a letter
+    // in the first margin column when Poppler rendered at 3x.
+    let scene = scene("^XA^PW679^FO665,20^A0N,23,22^FDTest^FS^XZ", 101.625, 203.25);
+    let pdf = lopdf::Document::load_mem(&scene.to_pdf().unwrap()).unwrap();
+    let page = pdf.get_pages()[&1];
+    let content = pdf.get_and_decode_page_content(page).unwrap();
+    let edges: Vec<_> = content
+        .operations
+        .iter()
+        .take_while(|op| op.operator != "W")
+        .filter(|op| matches!(op.operator.as_str(), "m" | "l"))
+        .map(|op| f64::from(op.operands[0].as_float().unwrap()) * 8.0 * 25.4 / 72.0)
+        .collect();
+    assert_eq!(edges.len(), 4);
+    let left = edges.iter().copied().fold(f64::INFINITY, f64::min);
+    let right = edges.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    assert!((67.0..67.001).contains(&left), "{left}");
+    assert!((745.999..=746.0).contains(&right), "{right}");
+}
+
+#[test]
 fn binary_compositing_avoids_pdf_image_resampling() {
     let label = parse_labels(
         Language::Zpl,

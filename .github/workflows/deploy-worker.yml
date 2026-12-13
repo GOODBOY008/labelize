@@ -17,6 +17,8 @@ on:
       - 'wasm/**'
       - 'src/**'
       - 'licenses/Unifont-OFL.txt'
+      - 'licenses/Roboto-Condensed-Apache2.txt'
+      - 'licenses/Roboto-Flex-OFL.txt'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/deploy-worker.yml'

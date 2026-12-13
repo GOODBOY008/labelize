@@ -8,6 +8,9 @@ use krilla::tagging::{ContentTag, SpanTag};
 use krilla::text::{Font, GlyphId, KrillaGlyph};
 use krilla::{page::PageSettings, Document};
 
+// Avoid rounding a dot-aligned boundary into the adjacent pixel in PDF viewers.
+const EDGE_GUARD: f32 = 0.000_1;
+
 /// Encode one or more scenes into one PDF, preserving each page's physical size.
 pub fn encode_scenes_pdf(scenes: &[LabelScene]) -> Result<Vec<u8>, LabelizeError> {
     encode(scenes, false)
@@ -32,7 +35,14 @@ fn encode(scenes: &[LabelScene], outlined: bool) -> Result<Vec<u8>, LabelizeErro
         let mut surface = page.surface();
         let scale = (72.0 / (25.4 * scene.dpmm as f64)) as f32;
         surface.push_transform(&PdfTransform::from_scale(scale, scale));
-        let result = draw_ops(&scene.ops, &mut surface, &mut fonts, outlined, false);
+        let result = draw_ops(
+            &scene.ops,
+            &mut surface,
+            &mut fonts,
+            outlined,
+            false,
+            Some(scene.width),
+        );
         surface.pop();
         surface.finish();
         page.finish();
@@ -93,6 +103,7 @@ fn draw_ops(
     fonts: &mut Vec<(text_layout::LayoutFont, Font)>,
     outlined: bool,
     in_text_block: bool,
+    page_width: Option<u32>,
 ) -> Result<(), LabelizeError> {
     for op in ops {
         match op {
@@ -145,12 +156,27 @@ fn draw_ops(
             } => {
                 surface.push_transform(&pdf_transform(*transform));
                 if let Some(clip) = clip {
+                    // A glyph can start exactly at the printable edge. Rounding
+                    // the clip outwards in points lets Poppler paint a sliver
+                    // in the margin. Guard only the page's print-width clip,
+                    // leaving nested text and symbol clips unchanged.
+                    let bounds = if page_width.is_some_and(|w| clip.width() < w as f32) {
+                        Rect::from_ltrb(
+                            clip.left() + EDGE_GUARD,
+                            clip.top(),
+                            clip.right() - EDGE_GUARD,
+                            clip.bottom(),
+                        )
+                        .unwrap_or(*clip)
+                    } else {
+                        *clip
+                    };
                     surface.push_clip_path(
-                        &pdf_path(&PathBuilder::from_rect(*clip))?,
+                        &pdf_path(&PathBuilder::from_rect(bounds))?,
                         &PdfFillRule::NonZero,
                     );
                 }
-                let result = draw_ops(ops, surface, fonts, outlined, in_text_block);
+                let result = draw_ops(ops, surface, fonts, outlined, in_text_block, None);
                 if clip.is_some() {
                     surface.pop();
                 }
@@ -168,40 +194,17 @@ fn draw_ops(
                 let result = ops
                     .chunk_by(|a, b| first_text_line(a) == first_text_line(b))
                     .rev()
-                    .try_for_each(|line| draw_ops(line, surface, fonts, outlined, true));
+                    .try_for_each(|line| draw_ops(line, surface, fonts, outlined, true, None));
                 surface.end_tagged();
                 result?;
             }
             Op::Text {
-                face,
+                fonts: faces,
                 glyphs,
                 native_run,
             } => {
-                let font = if let Some((_, font)) = fonts.iter().find(|(f, _)| f == face) {
-                    font.clone()
-                } else {
-                    let font = Font::new(face.ttf_data().to_vec().into(), 0).ok_or_else(|| {
-                        LabelizeError::Render("embedded font could not be loaded".into())
-                    })?;
-                    fonts.push((face.clone(), font.clone()));
-                    font
-                };
-                let metrics = FontRef::try_from_slice(face.ttf_data())
-                    .map_err(|e| LabelizeError::Render(e.to_string()))?;
-                let factor = metrics
-                    .units_per_em()
-                    .ok_or_else(|| LabelizeError::Render("font has no em size".into()))?
-                    / metrics.height_unscaled();
                 if in_text_block || *native_run {
-                    draw_line(
-                        glyphs,
-                        &font,
-                        &metrics,
-                        factor,
-                        surface,
-                        outlined,
-                        *native_run,
-                    )?;
+                    draw_line(glyphs, faces, fonts, surface, outlined, *native_run)?;
                     continue;
                 }
                 let mut rest = glyphs.as_slice();
@@ -225,7 +228,7 @@ fn draw_ops(
                     surface.start_tagged(ContentTag::Span(
                         SpanTag::empty().with_actual_text(Some(&text)),
                     ));
-                    let result = draw_line(line, &font, &metrics, factor, surface, outlined, false);
+                    let result = draw_line(line, faces, fonts, surface, outlined, false);
                     surface.end_tagged();
                     result?;
                 }
@@ -256,7 +259,6 @@ fn binary_image_paths(image: &RgbaImage) -> Option<Vec<PdfPath>> {
         // dot. This absorbs point/dot transform roundoff: Poppler otherwise
         // adds gray coverage to the neighboring white pixel at exact dot
         // boundaries, which can change local barcode binarization.
-        const EDGE_GUARD: f32 = 0.000_1;
         let (x, y, right, bottom) = (
             x as f32 + EDGE_GUARD,
             from as f32 + EDGE_GUARD,
@@ -300,7 +302,37 @@ fn binary_image_paths(image: &RgbaImage) -> Option<Vec<PdfPath>> {
     Some(builder.finish().into_iter().collect())
 }
 
+// Preserve a single ActualText span across outline switches. In particular,
+// punctuation, spaces and non-ASCII glyphs can share a word with Latin ink.
 fn draw_line(
+    glyphs: &[text_layout::PlacedGlyph],
+    faces: &text_layout::PaintFonts,
+    fonts: &mut Vec<(text_layout::LayoutFont, Font)>,
+    surface: &mut Surface<'_>,
+    outlined: bool,
+    native_run: bool,
+) -> Result<(), LabelizeError> {
+    for (face, run) in faces.runs(glyphs) {
+        let font = if let Some((_, font)) = fonts.iter().find(|(f, _)| f == face) {
+            font.clone()
+        } else {
+            let font = Font::new(face.ttf_data().to_vec().into(), 0)
+                .ok_or_else(|| LabelizeError::Render("embedded font could not be loaded".into()))?;
+            fonts.push((face.clone(), font.clone()));
+            font
+        };
+        let metrics = FontRef::try_from_slice(face.ttf_data())
+            .map_err(|e| LabelizeError::Render(e.to_string()))?;
+        let factor = metrics
+            .units_per_em()
+            .ok_or_else(|| LabelizeError::Render("font has no em size".into()))?
+            / metrics.height_unscaled();
+        draw_run(run, &font, &metrics, factor, surface, outlined, native_run)?;
+    }
+    Ok(())
+}
+
+fn draw_run(
     glyphs: &[text_layout::PlacedGlyph],
     font: &Font,
     metrics: &FontRef,

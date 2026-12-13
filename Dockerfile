@@ -15,7 +15,7 @@ RUN cargo build --release --locked --features serve,vector --bin labelize
 # The GNU archive and the runtime image ship the same Bookworm build.
 FROM scratch AS linux-dist
 COPY --from=builder /app/target/release/labelize /labelize
-COPY licenses/Unifont-OFL.txt /Unifont-OFL.txt
+COPY licenses/Unifont-OFL.txt licenses/Roboto-Condensed-Apache2.txt licenses/Roboto-Flex-OFL.txt /
 
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
@@ -24,7 +24,7 @@ RUN apt-get update \
     && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin labelize
 
 COPY --from=linux-dist /labelize /usr/local/bin/labelize
-COPY --from=linux-dist /Unifont-OFL.txt /usr/share/doc/labelize/Unifont-OFL.txt
+COPY --from=linux-dist /Unifont-OFL.txt /Roboto-Condensed-Apache2.txt /Roboto-Flex-OFL.txt /usr/share/doc/labelize/
 
 USER labelize
 EXPOSE 8080

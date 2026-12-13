@@ -33,14 +33,53 @@ POSSIBILITY OF SUCH DAMAGE.
 
 SPDX-License-Identifier: BSD-3-Clause
 
-## Roboto Condensed (font 0 substitute)
+## Roboto Flex (font 0 letters and digits)
 
-`src/assets/fonts/RobotoCondensedBoldFont0.ttf` is Roboto Condensed Bold,
-Copyright 2015 Google Inc. All Rights Reserved., licensed under the Apache
-License 2.0 (full text in `licenses/Roboto-Condensed-Apache2.txt`). The file
-was subset with fontTools to the font-0 character set plus the Latin
-Extended-A glyphs Labelary renders (issue #65) and is embedded via
-`include_bytes!`.
+Copyright 2017 The Roboto Flex Project Authors (https://github.com/TypeNetwork/Roboto-Flex).
+[Roboto Flex 3.200](https://github.com/google/fonts/tree/8426394c2031cb9b07b7e4ffe6fd3953fcf9db08/ofl/robotoflex)
+is distributed under the [SIL Open Font License 1.1](licenses/Roboto-Flex-OFL.txt).
+
+`src/assets/fonts/RobotoFlexFont0.ttf` is a static subset for ASCII letters
+and digits. Labelize sets `wght=675`, `wdth=60` and `opsz=34`, leaves the other
+axes at their defaults and applies per-character calibration to the outlines.
+The subset also includes the full OFL notice and adjusts nominal advances
+for word spacing in PDF viewers. The optional Helvetica Neue Condensed
+Bold calibration ships without a commercial font file or license.
+To reproduce the subset from the repository root, run
+
+```sh
+base=https://raw.githubusercontent.com/google/fonts/8426394c2031cb9b07b7e4ffe6fd3953fcf9db08/ofl/robotoflex
+curl -fgL "$base/RobotoFlex[GRAD,XOPQ,XTRA,YOPQ,YTAS,YTDE,YTFI,YTLC,YTUC,opsz,slnt,wdth,wght].ttf" -o RobotoFlex.ttf
+uv run --with fonttools==4.68.0 python tools/fonts/subset_roboto_flex.py RobotoFlex.ttf
+```
+
+Release archives and the npm package include `Roboto-Flex-OFL.txt`.
+The Android AAR includes `assets/labelize/licenses/Roboto-Flex-OFL.txt`,
+the container includes `/usr/share/doc/labelize/Roboto-Flex-OFL.txt` and
+the playground embeds the notice under About Labelize (`/#roboto-flex-license`).
+
+## Roboto Condensed (font 0 spacing and fallback)
+
+`src/assets/fonts/RobotoCondensedBoldFont0.ttf` derives from the hinted
+static Roboto Condensed Bold face in [Roboto 3.008](https://github.com/googlefonts/roboto-3-classic/releases/tag/v3.008).
+Copyright 2011 Google Inc. All Rights Reserved.
+The release archive and font metadata specify [Apache License 2.0](licenses/Roboto-Condensed-Apache2.txt).
+The distribution archives, npm package, Android AAR and container include
+this notice. The playground embeds it under About Labelize.
+
+Labelize subsets the face to the previous 279 Unicode mappings, including
+the Latin Extended-A characters from issue #65. It keeps the calibrated
+`hhea` ascent and descent (2146 and −555) so the renderer's scale, baseline
+and per-character spacing corrections remain valid. The font's description
+records these changes. To reproduce the asset from the repository root, run
+
+```sh
+curl -fLO https://github.com/googlefonts/roboto-3-classic/releases/download/v3.008/Roboto_v3.008.zip
+uv run --with fonttools==4.68.0 python tools/fonts/subset_roboto.py Roboto_v3.008.zip
+```
+
+The script verifies the source face's SHA-256 and checks the archive's
+license against the included copy before generating the embedded font.
 
 It replaces the previous `HelveticaBoldCondensedCustom.ttf`, which traced back
 to Adobe's proprietary Helvetica Condensed Bold (vendor `ADBE` copyright

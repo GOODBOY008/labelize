@@ -124,28 +124,30 @@ fn draw_ops(
                     clip,
                 );
             }
-            Op::Text { face, glyphs, .. } => {
-                let font = FontRef::try_from_slice(face.ttf_data())
-                    .map_err(|e| LabelizeError::Render(e.to_string()))?;
-                for g in glyphs {
-                    if let Some(path) = super::glyphs::path(&font, g) {
-                        let mut paint = Paint::default();
-                        paint.set_color_rgba8(g.color[0], g.color[1], g.color[2], g.color[3]);
-                        let local = Transform::from_row(
-                            g.glyph.scale.x / font.height_unscaled(),
-                            0.0,
-                            0.0,
-                            -g.glyph.scale.y / font.height_unscaled(),
-                            g.glyph.position.x + g.x as f32,
-                            g.glyph.position.y + g.y as f32,
-                        );
-                        pixmap.fill_path(
-                            &path,
-                            &paint,
-                            FillRule::Winding,
-                            transform.pre_concat(local),
-                            clip,
-                        );
+            Op::Text { fonts, glyphs, .. } => {
+                for (face, glyphs) in fonts.runs(glyphs) {
+                    let font = FontRef::try_from_slice(face.ttf_data())
+                        .map_err(|e| LabelizeError::Render(e.to_string()))?;
+                    for g in glyphs {
+                        if let Some(path) = super::glyphs::path(&font, g) {
+                            let mut paint = Paint::default();
+                            paint.set_color_rgba8(g.color[0], g.color[1], g.color[2], g.color[3]);
+                            let local = Transform::from_row(
+                                g.glyph.scale.x / font.height_unscaled(),
+                                0.0,
+                                0.0,
+                                -g.glyph.scale.y / font.height_unscaled(),
+                                g.glyph.position.x + g.x as f32,
+                                g.glyph.position.y + g.y as f32,
+                            );
+                            pixmap.fill_path(
+                                &path,
+                                &paint,
+                                FillRule::Winding,
+                                transform.pre_concat(local),
+                                clip,
+                            );
+                        }
                     }
                 }
             }
