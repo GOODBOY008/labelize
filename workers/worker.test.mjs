@@ -267,6 +267,35 @@ test('Node init subpath exposes image encoding, template filling and per-instanc
     const other = new FontRegistry();
     const mono = readFileSync(new URL(${JSON.stringify(new URL('../src/assets/fonts/DejaVuSansMono.ttf', import.meta.url).href)}));
     const bold = readFileSync(new URL(${JSON.stringify(new URL('../src/assets/fonts/DejaVuSansMonoBold.ttf', import.meta.url).href)}));
+    const family = new FontRegistry();
+    for (const bad of ['unknown', '', null, 1]) {
+      assert.throws(() => family.registerFamilyBytes(bad, 'jp', mono, []), /1:/);
+    }
+    assert.throws(() => family.registerFamilyBytes('cjk', 'sc', bold, ['zh_CN']), /1:/);
+    family.registerFamilyBytes('cjk', 'sc', bold, ['zh-CN']);
+    const printer = {fonts:family};
+    assert.throws(() => render(printer), /1:fonts require Unicode mode/);
+    family.registerFamilyBytes('cjk', 'jp', mono, []);
+    family.registerFamilyBytes('sans', 'latin', mono, []);
+    family.registerFamilyBytes('arabic', 'arabic', bold, []);
+    assert.throws(() => family.registerBytes('sc', mono, []), /1:/);
+    const auto = {textMode:'unicode', strictGlyphs:true, fonts:family};
+    const simplified = {...auto, locale:'zh-CN'};
+    const alias = (id, options) => lz_render_output_with_text_options(
+      Buffer.from('^XA^CI28^FO10,10^A' + id + 'N,32,32^FDΩЖ^FS^XZ'), ...args.slice(1), options);
+    // With identical outlines, each alias should produce the same source dots.
+    assert.notDeepEqual(alias('J', auto), alias('J', simplified));
+    assert.deepEqual(alias('N', simplified), alias('J', auto));
+    assert.deepEqual(alias('L', auto), alias('J', simplified));
+    assert.deepEqual(render(simplified), embedded);
+    for (const id of ['N', 'J', 'L']) {
+      assert.deepEqual(alias(id, printer), alias(id, auto));
+    }
+    family.registerBytes('general', bold, []);
+    assert.deepEqual(render(printer), original);
+    assert.throws(() => render({...printer, locale:'zh-CN'}), /1:/);
+    assert.throws(() => render({...printer, strictGlyphs:true}), /1:/);
+    family.free();
     assert.throws(() => fonts.registerBytes('invalid', new Uint8Array([1]), []), /1:/);
     assert.throws(() => fonts.registerBytes('invalid', mono, ['ja_JP']), /1:/);
     const tags = ['ja', 'ko'];
@@ -321,6 +350,17 @@ test('Worker uses antialiased PNG previews by default and supports explicit blac
   for (const query of ['antialias=', 'antialias=1', 'antialias=yes', 'antialias=false&antialias=true']) {
     assert.equal((await convert(query)).status, 400, query);
   }
+});
+
+test('raw UTF-8 font J draws Chinese without enabling Unicode fallback', async () => {
+  const source = '^XA\n^CI28\n^FO20,20^AJN,36,36\n^FD商品：保温杯^FS\n^XZ';
+  const response = await worker.fetch(new Request('https://example.com/convert?width=60&height=25', {
+    method: 'POST', headers: { 'content-type': 'application/zpl' }, body: source,
+  }), {});
+  assert.equal(response.status, 200);
+  const png = new Uint8Array(await response.arrayBuffer());
+  const bitmap = new TextDecoder().decode(glue.lz_encode(png, 8, 128, 'zpl'));
+  assert.match(bitmap.split('^GFA,')[1].split('^FS')[0].split(',')[3], /[1-9A-F]/);
 });
 
 test('Worker supports Unicode and keeps subsequent printer defaults unchanged', async () => {

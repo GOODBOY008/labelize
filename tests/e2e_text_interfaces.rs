@@ -8,6 +8,7 @@ const JOB: &str = "^XA^FO8,8^A0N,32,32^FD保温杯^FS^XZ";
 const SECOND: &str = "^XA^CI28^FO8,8^A0N,32,32^FD中文^FS^XZ";
 const MISSING: &str = "^XA^CI28^FO8,8^A0N,32,32^FD𠀀^FS^XZ";
 const MIXED_SCRIPT: &str = "^XA^CI28^FO8,8^A0N,32,32^FDΩЖ^FS^XZ";
+const CJK_FAMILY: &str = "^XA^CI28^FO8,8^AJN,32,32^FDΩЖ^FS^XZ";
 
 fn size() -> RenderOptions {
     RenderOptions {
@@ -44,6 +45,19 @@ fn run(dir: &Path, args: &[&str]) -> std::process::Output {
         .args(["--width", "36", "--height", "12"])
         .output()
         .unwrap()
+}
+
+#[test]
+fn raw_chinese_zpl_renders_without_extra_options() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let raw = "^XA\n^CI28\n^FO20,20^AJN,36,36\n^FD商品：保温杯^FS\n^XZ";
+    fs::write(dir.join("product.zpl"), raw).unwrap();
+    cli(dir, &["convert", "product.zpl"]);
+    let png = fs::read(dir.join("product.png")).unwrap();
+    assert_eq!(png, render_png(raw.as_bytes(), size()).unwrap().bytes);
+    let page = image::load_from_memory(&png).unwrap().to_luma8();
+    assert!(page.contains(&0));
 }
 
 #[test]
@@ -124,6 +138,8 @@ fn font_config(dir: &Path) -> Vec<u8> {
     fs::write(
         registry.join("fonts.json"),
         r#"{"fonts":[
+            {"id":"regional","family":"cjk","path":"bold.ttf","locales":["zh-CN"]},
+            {"id":"default","family":"cjk","path":"mono.ttf"},
             {"id":"bold","path":"bold.ttf"},
             {"id":"mono","path":"mono.ttf","locales":["ja"]}
         ]}"#,
@@ -170,6 +186,120 @@ fn local_font_paths_resolve_relative_to_the_manifest() {
         ],
     );
     assert!(fs::read(dir.join("job.png")).unwrap() == expected);
+}
+
+#[test]
+fn family_fonts_override_only_the_requested_designator_and_region() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let generic_mono = font_config(dir);
+    let convert = |job: &str, extra: &[&str]| {
+        fs::write(dir.join("job.zpl"), job).unwrap();
+        let args = [
+            "convert",
+            "job.zpl",
+            "--text-mode",
+            "unicode",
+            "--strict-glyphs",
+            "--font-config",
+            "registry/fonts.json",
+        ];
+        cli(dir, &[args.as_slice(), extra].concat());
+        fs::read(dir.join("job.png")).unwrap()
+    };
+    // The tagged entry comes first, but Auto uses the family default.
+    let default = convert(CJK_FAMILY, &[]);
+    cli(
+        dir,
+        &["convert", "job.zpl", "--font-config", "registry/fonts.json"],
+    );
+    assert_eq!(fs::read(dir.join("job.png")).unwrap(), default);
+    assert_ne!(default, expected_png(CJK_FAMILY));
+    assert_eq!(convert(CJK_FAMILY, &["--locale", "ko"]), default);
+    assert_ne!(convert(CJK_FAMILY, &["--locale", "zh-CN"]), default);
+    // A non-family field must skip both family entries. In particular,
+    // the untagged mono face must not displace the general bold fallback.
+    let ordinary = convert(MIXED_SCRIPT, &["--locale", "ko"]);
+    assert_ne!(ordinary, generic_mono);
+    assert_eq!(ordinary, convert(MIXED_SCRIPT, &[]));
+}
+
+/// Verify the actual regional outlines, including the CLI manifest loader.
+/// Prepare the files explicitly so ordinary CI never downloads fonts.
+#[test]
+#[ignore = "run python3 tools/fonts/prepare_noto.py --regions all first"]
+fn noto_pack_selects_regional_han_forms() {
+    use labelize::{FontFamily, FontRegistry};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("output/noto");
+    let manifest = pack.join("fonts.json");
+    let job = "^XA^CI28^FO8,8^AJN,26,26^FD骨直令返海路角遍商告^FS^XZ";
+    fs::write(dir.join("region.zpl"), job).unwrap();
+    // The ZPL alone selects J. The manifest installs its default face.
+    cli(
+        dir,
+        &[
+            "convert",
+            "region.zpl",
+            "--font-config",
+            manifest.to_str().unwrap(),
+        ],
+    );
+    let printer = fs::read(dir.join("region.png")).unwrap();
+    let mut variants = std::collections::HashSet::new();
+    for (region, locale) in [
+        ("jp", None),
+        ("sc", Some("zh-Hans-CN")),
+        ("tc", Some("zh-TW")),
+        ("hk", Some("zh-Hant-HK")),
+        ("kr", Some("ko-KR")),
+    ] {
+        let mut args = vec![
+            "convert",
+            "region.zpl",
+            "--text-mode",
+            "unicode",
+            "--strict-glyphs",
+            "--font-config",
+            manifest.to_str().unwrap(),
+        ];
+        if let Some(tag) = locale {
+            args.extend(["--locale", tag]);
+        }
+        cli(dir, &args);
+        let actual = fs::read(dir.join("region.png")).unwrap();
+        if locale.is_none() {
+            assert!(
+                printer == actual,
+                "plain ZPL must select the default J face"
+            );
+        }
+
+        // Build the expected image with only the requested face. Registering
+        // every variant with the same accidental font must also fail.
+        let bytes = fs::read(pack.join(format!("NotoSansCJK{region}-Regular.otf"))).unwrap();
+        let fonts = FontRegistry::builder()
+            .register_family_bytes(FontFamily::Cjk, region, bytes, &[])
+            .unwrap()
+            .build()
+            .unwrap();
+        let expected = render_png_with_text_options(
+            job.as_bytes(),
+            size(),
+            Default::default(),
+            TextOptions::from_params("unicode", None, true)
+                .unwrap()
+                .with_font_registry(fonts),
+        )
+        .unwrap();
+        assert!(actual == expected.bytes, "unexpected face for {locale:?}");
+        assert!(
+            variants.insert(actual),
+            "duplicate regional image for {region}"
+        );
+    }
 }
 
 // Exercise the override without requiring or shipping any commercial font.
@@ -302,6 +432,10 @@ fn invalid_text_options_and_font_manifests_fail_before_replacing_output() {
         (
             r#"{"id":"a","path":"mono.ttf","locales":["ja_JP"]}"#,
             "locale",
+        ),
+        (
+            r#"{"id":"a","path":"mono.ttf","family":"unknown"}"#,
+            "family",
         ),
         (
             r#"{"id":"a","path":"mono.ttf","locale":"ja"}"#,
@@ -506,6 +640,17 @@ fn http_text_options_are_validated_and_scoped_to_one_request() {
     );
     assert_eq!(custom_response.status(), 200);
     assert!(custom_response.bytes().unwrap().as_ref() == custom);
+    let family_png = |query: &str| {
+        let response = post(query, CJK_FAMILY);
+        assert_eq!(response.status(), 200, "{query}");
+        response.bytes().unwrap()
+    };
+    let regional = family_png("&text_mode=unicode&locale=zh-CN");
+    let default = family_png("&text_mode=unicode");
+    assert_eq!(family_png(""), default);
+    assert_eq!(family_png("&text_mode=printer"), default);
+    assert_ne!(regional, default);
+    assert_eq!(family_png("&text_mode=unicode&locale=ko"), default);
     // Auto uses manifest order, while an unrelated locale skips the ja entry.
     for query in ["&text_mode=unicode", "&text_mode=unicode&locale=ko"] {
         let response = post(query, MIXED_SCRIPT);

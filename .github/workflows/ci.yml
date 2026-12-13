@@ -73,6 +73,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y poppler-utils
           python -m pip install -r e2e/vector/requirements.txt
+      - name: Check optional font pack preparation offline
+        run: python -B -m unittest discover -s tools/fonts -p 'test_*.py'
       - name: Render fixed visual cases and export PDF fixtures through the public API
         run: cargo test --locked --features vector --test e2e_vector_visual --test e2e_field_parameter_pdf --test e2e_chinese_fonts
       - name: Check native text regressions and reject raster or hidden-text controls

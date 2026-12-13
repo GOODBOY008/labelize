@@ -247,6 +247,55 @@ fn five_language_raster_fallback() {
 
 #[cfg(feature = "vector")]
 #[test]
+fn international_families_keep_mixed_script_and_rtl_pdf_runs_searchable() {
+    use labelize::{assets, FontFamily, FontRegistry, TextOptions};
+
+    // Exercise the same family and script boundaries offline. The supplied
+    // CJK face lacks Han, so the second line also switches fonts.
+    let fonts = FontRegistry::builder()
+        .with_embedded_fonts()
+        .register_family_bytes(FontFamily::Sans, "sans", assets::FONT_DEJAVU_SANS_MONO, &[])
+        .unwrap()
+        .register_family_bytes(
+            FontFamily::Cjk,
+            "latin",
+            assets::FONT_DEJAVU_SANS_MONO_BOLD,
+            &[],
+        )
+        .unwrap()
+        .register_family_bytes(
+            FontFamily::Arabic,
+            "arabic",
+            assets::FONT_DEJAVU_SANS_MONO,
+            &[],
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+    let rows = concat!(
+        "^XA^CI28^FO20,20^ANN,28,28^FDМосква Αθήνα ABC^FS",
+        "^FO20,82^AJN,28,28^FD東京 A123^FS",
+        "^PA,1,1^FO20,144^ALN,32,32^FDمرحبا بالعالم^FS^XZ"
+    );
+    let sample = labelize::render_pdf_with_text_options(
+        rows.as_bytes(),
+        options(Language::Zpl, 8),
+        OutputOptions {
+            mode: OutputMode::Vector,
+            ..Default::default()
+        },
+        TextOptions::from_params("unicode", None, true)
+            .unwrap()
+            .with_font_registry(fonts),
+    )
+    .unwrap();
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("output/vector-golden");
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join("international-families.pdf"), sample.bytes).unwrap();
+}
+
+#[cfg(feature = "vector")]
+#[test]
 fn five_language_vector_fallback() {
     check_fallback(OutputMode::Vector);
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("output/vector-golden");

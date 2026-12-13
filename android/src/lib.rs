@@ -280,6 +280,7 @@ pub extern "system" fn Java_com_goodboy008_labelize_Labelize_renderOutput<'local
         JObjectArray::default(),
         JObjectArray::default(),
         JObjectArray::default(),
+        JObjectArray::default(),
     )
 }
 
@@ -298,17 +299,19 @@ fn registry(
     ids: &JObjectArray,
     bytes: &JObjectArray,
     locales: &JObjectArray,
+    families: &JObjectArray,
 ) -> Result<labelize::FontRegistry, (jint, String)> {
     let count = env.get_array_length(ids).map_err(jni_error)?;
     if env.get_array_length(bytes).map_err(jni_error)? != count
         || env.get_array_length(locales).map_err(jni_error)? != count
+        || env.get_array_length(families).map_err(jni_error)? != count
     {
         return Err((STAGE_PARSE, "font array length mismatch".into()));
     }
     let mut builder = labelize::FontRegistry::builder().with_embedded_fonts();
     for index in 0..count {
-        let (id, data, tags) = env
-            .with_local_frame(4, |env| -> jni::errors::Result<_> {
+        let (id, data, tags, family) = env
+            .with_local_frame(5, |env| -> jni::errors::Result<_> {
                 let key = JString::from(env.get_object_array_element(ids, index)?);
                 let id: String = env.get_string(&key)?.into();
                 let font = JByteArray::from(env.get_object_array_element(bytes, index)?);
@@ -320,13 +323,23 @@ fn registry(
                     let tag = env.auto_local(JString::from(element));
                     tags.push(String::from(env.get_string(&tag)?));
                 }
-                Ok((id, data, tags))
+                let family = JString::from(env.get_object_array_element(families, index)?);
+                let family = if family.is_null() {
+                    None
+                } else {
+                    Some(String::from(env.get_string(&family)?))
+                };
+                Ok((id, data, tags, family))
             })
             .map_err(jni_error)?;
         let tags: Vec<_> = tags.iter().map(String::as_str).collect();
-        builder = builder
-            .register_bytes(&id, data, &tags)
-            .map_err(text_error)?;
+        builder = match family {
+            Some(name) => {
+                builder.register_family_bytes(name.parse().map_err(text_error)?, &id, data, &tags)
+            }
+            None => builder.register_bytes(&id, data, &tags),
+        }
+        .map_err(text_error)?;
     }
     builder.build().map_err(text_error)
 }
@@ -338,9 +351,10 @@ pub extern "system" fn Java_com_goodboy008_labelize_Labelize_validateFontsNative
     ids: JObjectArray<'local>,
     bytes: JObjectArray<'local>,
     locales: JObjectArray<'local>,
+    families: JObjectArray<'local>,
 ) {
     match catch_unwind(AssertUnwindSafe(|| {
-        registry(&mut env, &ids, &bytes, &locales)
+        registry(&mut env, &ids, &bytes, &locales, &families)
     })) {
         Ok(Ok(_)) => {}
         Ok(Err((stage, message))) => throw_labelize(&mut env, stage, &message),
@@ -372,6 +386,7 @@ pub extern "system" fn Java_com_goodboy008_labelize_Labelize_renderTextNative<'l
     font_ids: JObjectArray<'local>,
     font_data: JObjectArray<'local>,
     font_locales: JObjectArray<'local>,
+    font_families: JObjectArray<'local>,
 ) -> jbyteArray {
     // A panic must never unwind across the JNI boundary; surface it as a
     // render-stage exception instead of aborting the app.
@@ -402,11 +417,17 @@ pub extern "system" fn Java_com_goodboy008_labelize_Labelize_renderTextNative<'l
             labelize::TextOptions::from_params(&text_mode, locale.as_deref(), strict_glyphs != 0)
                 .map_err(text_error)?;
         if !font_ids.is_null() {
-            if !text.is_unicode() {
+            let fonts = registry(
+                &mut env,
+                &font_ids,
+                &font_data,
+                &font_locales,
+                &font_families,
+            )?;
+            if !text.is_unicode() && !fonts.has_family_defaults() {
                 return Err((STAGE_PARSE, "fonts require Unicode mode".into()));
             }
-            text =
-                text.with_font_registry(registry(&mut env, &font_ids, &font_data, &font_locales)?);
+            text = text.with_font_registry(fonts);
         }
         render_output_payload(
             &bytes,

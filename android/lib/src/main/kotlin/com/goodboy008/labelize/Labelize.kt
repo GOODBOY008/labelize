@@ -77,24 +77,24 @@ object Labelize {
             src, widthMm, heightMm, dpmm, antialias, pdf, lang, mode, scale, allPages,
             textOptions.textMode, textOptions.locale, textOptions.strictGlyphs,
             fonts?.map { it.id }?.toTypedArray(), fonts?.map { it.data }?.toTypedArray(),
-            fonts?.map { it.locales }?.toTypedArray(),
+            fonts?.map { it.locales }?.toTypedArray(), fonts?.map { it.family }?.toTypedArray(),
         )
     }
 
     internal fun validateFonts(fonts: List<FontRegistry.Font>) = validateFontsNative(
         fonts.map { it.id }.toTypedArray(), fonts.map { it.data }.toTypedArray(),
-        fonts.map { it.locales }.toTypedArray(),
+        fonts.map { it.locales }.toTypedArray(), fonts.map { it.family }.toTypedArray(),
     )
 
     private external fun validateFontsNative(
-        ids: Array<String>, data: Array<ByteArray>, locales: Array<Array<String>>,
+        ids: Array<String>, data: Array<ByteArray>, locales: Array<Array<String>>, families: Array<String?>,
     )
 
     private external fun renderTextNative(
         src: ByteArray, widthMm: Double, heightMm: Double, dpmm: Int,
         antialias: Boolean, pdf: Boolean, lang: String, mode: String,
         scale: Double, allPages: Boolean, textMode: String, locale: String?, strictGlyphs: Boolean,
-        ids: Array<String>?, data: Array<ByteArray>?, locales: Array<Array<String>>?,
+        ids: Array<String>?, data: Array<ByteArray>?, locales: Array<Array<String>>?, families: Array<String?>?,
     ): ByteArray
 
     /** Searchable vector/hybrid PDF. Source bitmaps and local inversions remain images. */

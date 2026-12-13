@@ -240,8 +240,9 @@ layout preview, not a printer-grade renderer; see [corpus provenance](TEST_CORPU
 
 ## Unicode text
 
-**Printer** is the default and preserves the original encoding and font
-behavior. Select **Unicode** under **Text mode** in the playground, use
+**Printer** is the default. It honors the job's encoding, font selections
+and explicit links, including [international font aliases](#labelary-international-fonts).
+Select **Unicode** under **Text mode** in the playground, use
 `labelize convert product.zpl --text-mode unicode` or send a request to
 `POST /convert?text_mode=unicode` to enable multilingual font fallback
 for PNG and PDF. This leaves printer bytes, barcode data and graphics intact.
@@ -256,7 +257,7 @@ for PNG and PDF. This leaves printer bytes, barcode data and graphics intact.
 ### How fonts are chosen
 
 Labelize tries the selected and linked printer fonts first. When a glyph
-is missing, **Auto** tries [custom fonts](USAGE.md#custom-fonts) in registration
+is missing, **Auto** tries general [custom fonts](USAGE.md#custom-fonts) in registration
 order. A locale such as `ja-JP` prioritizes the exact normalized BCP 47 tag,
 then its parent `ja`, then untagged fonts. Registration order breaks ties.
 Fonts tagged only for other locales are skipped. The final fallback is an
@@ -267,6 +268,86 @@ Coverage depends on the available fonts. By default, a missing glyph keeps
 the printer's blank space or replacement mark. Enable **Require all glyphs**
 (`--strict-glyphs` or `strict_glyphs=true`) to fail the render with the
 label number instead. Locale and strict checks require Unicode mode.
+
+### Labelary international fonts
+
+Use `^CI28` for UTF-8 and select a font with `^A` for one field or `^CF` for the
+default. These are [Labelary extensions](https://labelary.com/faq.html#i18n).
+On a physical printer, install and assign suitable fonts separately.
+
+| Designator | Manifest family | Optional Noto pack | Example |
+| --- | --- | --- | --- |
+| `N` | `sans` | Noto Sans Regular | Cyrillic, Greek, Vietnamese |
+| `J` | `cjk` | Noto Sans CJK JP Regular by default | Chinese, Japanese, Korean |
+| `L` | `arabic` | Noto Sans Arabic Regular | Use `^PA,1,1` for bidirectional layout and shaping |
+
+For Chinese, paste this ZPL into Labelary or Labelize, or save it as
+`product.zpl` in UTF-8. `^CI28` specifies UTF-8. `^AJN,36,36` selects font J
+in normal orientation with a height and width of 36 dots.
+
+```zpl playground width=60 height=25 dpmm=8
+^XA
+^CI28
+^FO20,20^AJN,36,36
+^FD商品：保温杯^FS
+^XZ
+```
+
+Use `labelize convert product.zpl`, send the bytes to `POST /convert` or keep
+the playground in **Printer** mode. The ZPL selects the font directly.
+With the optional pack configured, J uses Noto Sans CJK JP. Otherwise
+the embedded bitmap font covers this example. To select J for subsequent
+fields, use `^CFJ,36,36` before the first `^FO` and omit the per-field `^AJN`.
+
+For a multilingual label, save this UTF-8 example as `international.zpl`.
+
+```zpl
+^XA^CI28
+^FO24,24^ANN,36,36^FDМосква · Αθήνα · Việt Nam^FS
+^FO24,90^AJN,36,36^FD商品番号 · 東京 · 서울^FS
+^PA,1,1^FO24,156^ALN,40,40^FDمرحبا بالعالم^FS
+^XZ
+```
+
+From a source checkout, prepare the pack once with Python 3. The script
+downloads pinned upstream files and license notices, checks SHA-256 and
+reuses verified files. Rendering only reads local files.
+
+```sh
+python3 tools/fonts/prepare_noto.py --regions all
+labelize convert international.zpl --font-config output/noto/fonts.json
+labelize serve --font-config output/noto/fonts.json
+```
+
+Omit `--regions` for the three base fonts (about 16.5 MiB). Add selected
+variants with `--regions sc hk`, or all four with `--regions all` (about
+79 MiB total). The JP face is the default because it most closely matched
+Labelary in our shared Han glyph comparisons.
+
+| Locale examples | Preferred `J` face in the full pack |
+| --- | --- |
+| Auto, `ja-JP`, unmatched tags | JP |
+| `zh-Hans`, `zh-CN`, `zh-SG` | SC |
+| `zh-Hant`, `zh-TW` | TC |
+| `zh-HK`, `zh-MO`, `zh-Hant-HK`, `zh-Hant-MO` | HK |
+| `ko`, `ko-KR` | KR |
+
+To try the Simplified Chinese face in a running native service, start it
+with the manifest above. In the playground choose **Unicode** and
+**Simplified Chinese**, or use `POST /convert?text_mode=unicode&locale=zh-CN`.
+The locale selects glyph variants for the same input characters. It leaves
+the text and its encoding intact. Each server needs its own local fonts.
+
+Explicit downloads, `^CW` remaps and font links take precedence in both modes.
+Printer mode uses the untagged default of the requested family and its
+built-in substitute. Unicode mode additionally supports regional variants
+before the default and general fallbacks before the substitute. Selection
+works per grapheme. Auto skips region-tagged family variants. Only fields
+selecting that family use its fonts, so adding this pack leaves `^A0`
+unchanged. Without a pack, `J` uses the embedded
+East Asian bitmap subset and `N` and `L` use DejaVu Sans Mono. These
+substitutes have different metrics and limited coverage, including no
+Hangul syllables in the bitmap subset.
 
 ### Chinese and Japanese examples
 

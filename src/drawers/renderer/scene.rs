@@ -219,10 +219,10 @@ impl LabelScene {
                     let logical_text = field
                         .logical_text
                         .filter(|_| field.runs.iter().any(|run| !run.glyphs.is_empty()));
-                    // A font switch within a Unicode field must not split
+                    // A script or font switch within a field must not split
                     // logical words or reorder lines in PDF readers.
-                    let native_run =
-                        text.flow.direction == TextDirection::Horizontal && field.used_fallback;
+                    let native_run = text.flow.direction == TextDirection::Horizontal
+                        && field.prefer_native_runs;
                     let runs = field
                         .runs
                         .into_iter()

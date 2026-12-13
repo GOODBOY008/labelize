@@ -166,7 +166,7 @@ impl TextLayout {
 
 pub(crate) struct FieldLayout {
     #[cfg(feature = "vector")]
-    pub used_fallback: bool,
+    pub prefer_native_runs: bool,
     pub runs: Vec<TextLayout>,
     /// Reading order for a reverse block, shared by all of its lines and fonts.
     #[cfg_attr(not(feature = "vector"), allow(dead_code))]
@@ -272,6 +272,7 @@ fn layout_unclipped(
     let resources = text.font.resources.as_deref().unwrap_or(&empty);
     let props = &resources.properties;
     let simple = resources.primary.is_none()
+        && resources.family.is_none()
         && !props.shape
         && !props.open_type
         && (!props.bidirectional || !unicode_bidi::BidiInfo::new(&text.text, None).has_rtl());
@@ -310,7 +311,7 @@ fn resident_field(text: &TextField, state: &mut DrawerState) -> Result<FieldLayo
     }
     Ok(FieldLayout {
         #[cfg(feature = "vector")]
-        used_fallback: false,
+        prefer_native_runs: false,
         runs: vec![layout(text, state)?],
         logical_text: None,
     })
@@ -1013,7 +1014,7 @@ fn layout_directed_block(
     expand_buffer_to_ink(&mut result, font)?;
     Ok(FieldLayout {
         #[cfg(feature = "vector")]
-        used_fallback: false,
+        prefer_native_runs: false,
         runs: vec![result],
         logical_text,
     })

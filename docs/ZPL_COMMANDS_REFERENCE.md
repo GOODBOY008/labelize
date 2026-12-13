@@ -311,7 +311,9 @@ The following commands are currently implemented in this project:
 - `^SN` supplies and increments a field value. `^SF` applies a right-aligned numeric, alphabetic or mixed-radix mask to field data.
 
 ### Text/Font
-- `^A` - Scalable/bitmapped font
+- `^A` selects a scalable or bitmapped font. Labelize also recognizes
+  [Labelary’s international aliases](LANGUAGES.md#labelary-international-fonts)
+  `N`, `J` and `L` in `^A` and `^CF`. Use `^CI28` for UTF-8 fields.
 - `^A@` selects a resident or downloaded font by name. `^FL` links fallback fonts and `^PA` controls bidirectional layout, shaping, OpenType features and the missing-glyph policy.
 - `^CW` - Font identifier mapping
 - `^FO` - Field origin

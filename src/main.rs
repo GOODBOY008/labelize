@@ -623,7 +623,7 @@ async fn serve(host: String, port: u16, registry: Option<labelize::FontRegistry>
             params.strict_glyphs,
         ) {
             Ok(text) => match registry {
-                Some(fonts) if text.is_unicode() => text.with_font_registry(fonts),
+                Some(fonts) => text.with_font_registry(fonts),
                 _ => text,
             },
             Err(e) => return (StatusCode::BAD_REQUEST, e.to_string()).into_response(),

@@ -71,6 +71,8 @@ struct Faces<'a> {
     fonts: Vec<FontRef<'a>>,
     scales: Vec<PxScale>,
     resident: Vec<Option<ResidentMetrics>>,
+    family_baseline: Option<f32>,
+    native_family_runs: bool,
     resources: &'a FontResources,
     spacing: f32,
 }
@@ -80,7 +82,7 @@ impl Faces<'_> {
         FontResolver::select(
             cluster,
             self.fonts.len(),
-            self.options.is_unicode(),
+            self.options.is_unicode() || self.resources.family.is_some(),
             |index, c| {
                 let font = &self.fonts[index];
                 self.resident[index]
@@ -152,7 +154,10 @@ impl Faces<'_> {
                         let ch = actual.chars().next().unwrap_or(' ');
                         let mut glyph = ab_glyph::GlyphId(gid).with_scale_and_position(
                             scale,
-                            ab_glyph::point(line.width + dx, scaled.ascent() - dy),
+                            ab_glyph::point(
+                                line.width + dx,
+                                self.family_baseline.unwrap_or_else(|| scaled.ascent()) - dy,
+                            ),
                         );
                         let resident = self.resident[face];
                         let advance = resident
@@ -253,7 +258,13 @@ impl Faces<'_> {
                         }
                     }
                 }
-                run.glyphs.sort_by_key(|g| g.0);
+                // Native PDF runs advance left to right on the page. The
+                // shaper already emitted RTL clusters in that visual order.
+                // Sorting those by byte offset reverses Arabic in PDFium.
+                // Directed blocks still use logical order and ActualText.
+                if !rtl || !self.native_family_runs {
+                    run.glyphs.sort_by_key(|g| g.0);
+                }
                 line.runs.push(run);
             }
         }
@@ -309,6 +320,8 @@ pub(super) fn layout(
         .collect::<Result<Vec<_>, _>>()
         .map_err(LabelizeError::Render)?;
     let h = text.font.height.max(1.0) as f32;
+    let family = resources.family;
+    let family_baseline = family.map(|request| (h * request.baseline_ratio).round());
     let mut w = text.font.width.max(1.0) as f32;
     if let Some((cw, ch)) = resources.native_cell {
         w *= f32::from(ch) / f32::from(cw)
@@ -331,9 +344,10 @@ pub(super) fn layout(
                     let factor = font.height_unscaled()
                         / font.units_per_em().unwrap_or(font.height_unscaled());
                     PxScale {
-                        // Registry fonts use their own advance within one
-                        // full em. Printer fonts retain their explicit width.
-                        x: if index > resources.fallbacks.len() {
+                        // General fallback uses one full em. An explicitly
+                        // selected family retains the requested cell width,
+                        // even when several regional faces supply glyphs.
+                        x: if index > resources.fallbacks.len() && family.is_none() {
                             h
                         } else {
                             w
@@ -362,6 +376,8 @@ pub(super) fn layout(
         fonts,
         scales,
         resident,
+        family_baseline,
+        native_family_runs: family.is_some() && text.flow.direction == TextDirection::Horizontal,
         resources,
         spacing: text.flow.character_spacing as f32,
     };
@@ -406,8 +422,8 @@ pub(super) fn layout(
         return Err(FontResolver::missing(options, cluster));
     }
     #[cfg(feature = "vector")]
-    let used_fallback =
-        options.is_unicode() && lines.iter().flat_map(|l| &l.runs).any(|r| r.face != 0);
+    let prefer_native_runs = faces.native_family_runs
+        || (options.is_unicode() && lines.iter().flat_map(|l| &l.runs).any(|r| r.face != 0));
     let width = block.map_or_else(
         || lines.iter().map(|l| l.width).fold(0.0, f32::max),
         |b| b.max_width.max(1) as f32,
@@ -420,10 +436,12 @@ pub(super) fn layout(
         })
         .max(1);
     let height = h + (slots - 1) as f32 * pitch;
-    let ascent = f64::from(faces.resident[0].map_or_else(
-        || faces.fonts[0].as_scaled(faces.scales[0]).ascent(),
-        |m| m.ascent,
-    ));
+    let ascent = f64::from(family_baseline.unwrap_or_else(|| {
+        faces.resident[0].map_or_else(
+            || faces.fonts[0].as_scaled(faces.scales[0]).ascent(),
+            |m| m.ascent,
+        )
+    }));
     let rotated = text.font.orientation != FieldOrientation::Normal;
     let cells = lines
         .iter()
@@ -533,7 +551,7 @@ pub(super) fn layout(
     }
     Ok(FieldLayout {
         #[cfg(feature = "vector")]
-        used_fallback,
+        prefer_native_runs,
         runs: out,
         logical_text,
     })

@@ -1,255 +1,276 @@
-# Labelize — Project Guidelines
+# Labelize agent guide
 
-## Overview
+Labelize renders ZPL, EPL, TSPL/TSC, CPCL and DPL printer jobs to PNG or PDF.
+The Rust library powers the CLI, HTTP service, playground, WASM package,
+Cloudflare Worker and Android bindings. Image-to-code supports ZPL and TSPL.
 
-Labelize is a Rust engine that parses ZPL (Zebra Programming Language), EPL (Eltron Programming Language), TSPL/TSC, CPCL (Zebra mobile) and DPL (Datamax-O'Neil) label data and renders it to PNG or PDF. It runs as a CLI tool, HTTP microservice, or library.
+## Start here
+
+- Run `git status --short --branch` from the checkout you intend to edit.
+  Preserve unrelated changes and review the staged diff before committing.
+- Use the current checkout's CodeGraph index for definitions, callers and
+  impact. Start with `codegraph_context` when available, then use
+  `codegraph_explore` for related source. The CLI equivalents are
+  `codegraph context` and `codegraph explore`. Use text search for literals,
+  comments and configuration. If the index is missing, ask before running
+  `codegraph init -i` unless already authorized.
+- Follow [Cargo.toml](Cargo.toml) for feature flags and the Rust edition
+  (2024). The default build is the library. Enable `cli` for the binary,
+  `serve` for the native HTTP service and playground, and `vector` for
+  searchable PDF and scaled PNG.
+
+```sh
+cargo build --locked
+mkdir -p output
+cargo run --locked --features cli -- convert testdata/labels/amazon.zpl -o output/amazon.png
+cargo run --locked --features serve,vector -- serve --host 127.0.0.1 --port 8080
+```
 
 ## Architecture
 
-Full details and the new-language checklist live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-The documentation map and placement rules live in [docs/README.md](docs/README.md):
-keep maintained references at the root of `docs/`, with `tutorials/` as its only
-subdirectory. Test commands and golden policies are in [docs/TESTING.md](docs/TESTING.md).
+See [Architecture](docs/ARCHITECTURE.md) for the new-language checklist.
+Keep the five printer languages on the same rendering pipeline.
 
-```
-Input bytes + Language
-  → src/lang.rs                  — the single front door: Language enum, parse_labels(),
-                                    detect_language() content sniffing
-  → src/parsers/zpl/             — ZPL: parser, VirtualPrinter state machine, ^CI charsets,
-                                    ^MU units, Zebra font matrices, ^FN/^XF resolution
-  → src/parsers/epl/             — EPL: line parser, built-in font-number metrics
-  → src/parsers/tspl/            — TSPL/TSC: line + raw-data commands, resident font cells,
-                                    SIZE → per-label physical dims (LabelInfo::label_*_mm)
-  → src/parsers/cpcl/            — CPCL: ! header sessions, resident font cells, counted
-                                    EG/CG graphics, header height/PAGE-WIDTH → label dims
-  → src/parsers/dpl/             — DPL: <STX>L formats, 15/17-byte record headers, fonts 0-9,
-                                    bottom-left home (LabelPosition.from_bottom)
-  → src/elements/                — language-neutral IR: Text, Barcode*, Graphic*, LabelInfo
-  → src/drawers/                 — language-blind renderer (CI-guarded, see
-                                    tests/unit_architecture.rs)
-  → src/images/                  — grayscale PNG (black/white by default) or raster PDF
-    src/drawers/renderer/scene.rs — opt-in vector PDF and scalable PNG
-```
+1. Keep input as bytes. [src/lang.rs](src/lang.rs) owns language detection,
+   parser dispatch, validation and formatting. Use `parse_labels` or
+   `parse_labels_with_text_options` from shared entry points.
+2. Resolve syntax, units, font identifiers, metrics, character sets and
+   barcode payload conventions in `src/parsers/<language>/`. Pass resolved
+   values through the language-neutral intermediate representation in
+   `src/elements/`. Add neutral fields when the renderer needs more data.
+3. Keep `elements`, `drawers`, `barcodes`, `images` and `text` independent of
+   `parsers::`. Keep printer-language tokens out of executable code in
+   `drawers` and `text`. [Architecture tests](tests/unit_architecture.rs)
+   enforce these boundaries.
+4. Keep barcode encoding in `src/barcodes/`. Handle placement, rotation
+   and captions in the shared layout. Test decoded payloads, orientation
+   and module geometry alongside visual comparisons.
+5. Share text and barcode layout between the raster renderer and
+   [LabelScene](src/drawers/renderer/scene.rs). Validate output options in
+   [src/output.rs](src/output.rs). Use `LabelizeError` at library boundaries.
 
-Two invariants hold the three-language boundary clean (a new frontend must not
-break them; CI enforces both):
+### Printer commands
 
-- **Calibration lives parser-side.** Everything that encodes "how a specific
-  printer renders" — Zebra font matrices, `^FD` payload conventions, ^CI
-  charset tables — stays in `parsers/zpl/` (or the language's own module).
-  Parsers resolve it into the neutral IR before an element exists:
-  `FontInfo { face, advance_mult, dedot_zero }`, QR raw payload +
-  `error_correction`, DataMatrix literal bytes.
-- **The IR and renderer are language-blind.** `elements` describes a label
-  without naming any printer language; `drawers` keys off `FontFace` and
-  neutral field values only. `tests/unit_architecture.rs` fails CI if either
-  module references `parsers::` or carries language tokens in code.
+| Parser | What to preserve |
+| --- | --- |
+| [ZPL](src/parsers/zpl/) | `VirtualPrinter` state, `^FS` field completion, `^FO` origins, `^FT` text baselines, `^MU` units, `^FN`/`^XF` stored fields and counted binary `^GFB` data. |
+| [EPL](src/parsers/epl/) | Line commands, resident font metrics and the exact binary extent of `GW` graphics, including embedded delimiters and line endings. |
+| [TSPL/TSC](src/parsers/tspl/) | Per-label `SIZE`, `DIRECTION`, quoted text and counted `BITMAP` and `PDF417` payloads. Apply `REVERSE` to the finished region. |
+| [CPCL](src/parsers/cpcl/) | `!` sessions, header resolution and height, `PAGE-WIDTH`, counted `EG`/`CG` graphics and barcode blocks. `PRINT` and `END` render, `ABORT` discards. |
+| [DPL](src/parsers/dpl/) | Actual STX bytes, record lengths, terminators, metric and imperial units, volatile image downloads and `Y` recalls. Respect bottom-left coordinates via `LabelPosition.from_bottom`. Clip fields at the page edge without moving them. |
 
-### Key Modules
+Use [Languages and examples](docs/LANGUAGES.md) and the
+[ZPL command matrix](docs/ZPL_COMMANDS_REFERENCE.md#commands-supported-by-labelize)
+for coverage. Consult the [Zebra Programming Guide](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands.html)
+when adding or fixing ZPL commands, investigating rendering mismatches
+or checking defaults, ranges and interactions. Distinguish printer
+specifications, external preview behavior and physical device evidence.
 
-| Module | Purpose |
-|--------|---------|
-| `src/lang.rs` | `Language` enum, `parse_labels()`, content sniffing — the only place that picks a parser |
-| `src/parsers/zpl/` | ZPL command parser, VirtualPrinter state machine, Zebra calibration |
-| `src/parsers/epl/` | EPL command parser, built-in font metrics |
-| `src/parsers/tspl/` | TSPL/TSC command parser, resident font cells |
-| `src/parsers/cpcl/` | CPCL command parser (Zebra mobile), Appendix-D font cells |
-| `src/parsers/dpl/` | DPL command parser (Datamax-O'Neil), Table C-2 font cells |
-| `src/elements/` | Language-neutral element structs (text, barcodes, graphics, stored formats) |
-| `src/drawers/renderer.rs` | Image canvas creation, element drawing, compositing |
-| `src/barcodes/` | Barcode encoders: Code128, Code39, EAN-13, 2of5, PDF417, Aztec, DataMatrix, QR, MaxiCode |
-| `src/parsers/zpl/charsets.rs` | ^CI character-set tables (ZPL-only; `labelize::encodings` is a compat alias) |
-| `src/assets/fonts/` | Embedded fonts: Roboto Condensed Bold (font 0), DejaVu Sans Mono, ZPL GS |
+- ZPL parses `^PW` and `^LL`. Preserve the caller's canvas by default.
+  `^PW` still constrains print width. Set
+  `ZplParseOptions::use_declared_dimensions` to expose declared media sizes.
+  Test command timing and inheritance with [job options](tests/unit_zpl_job_options.rs).
+- `^IS` saves the completed label. A stored format executes its saves on
+  recall. Test `^IL`, `^IM` and `^XG` with saved fonts, offsets and orientation.
+  Preserve the limits of 16 Mi pixels, 32,000 dots per dimension, 16 nesting
+  levels and 64 MiB of packed bitmap cache per render.
+- [Studio templates](docs/PRINT_TEMPLATES.md) use ZPL field markers or
+  `LABELIZE-TPL/1` byte directories. Keep validation and escaping in
+  `src/template/`. Preview the exact filled bytes sent to the printer.
 
-## ZPL Official Reference
+## Text and fonts
 
-The authoritative specification for all ZPL commands is the Zebra Programming Guide:
-https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands.html
+- `TextOptions` defaults to Printer mode. Opt into Unicode with
+  `--text-mode unicode`, `text_mode=unicode` or `TextOptions::unicode()`.
+  Only infer UTF-8 for a whole valid ZPL text field in Unicode mode.
+  Explicit `^CI` settings, including `^CI0`, take precedence. Honor TSPL
+  `CODEPAGE` and CPCL `COUNTRY`/`ENCODING`. Preserve barcode and image bytes.
+- Resolve printer font selection and links in the parser. For ZPL, preserve
+  `^CW` mappings, named and downloaded `^A@` fonts, `^CF` fallback, `^FL`
+  links and `^PA` shaping settings. For Unicode fallback, keep graphemes
+  together and try selected and linked fonts first.
+  In `src/text/`, Auto considers registered faces in order. A BCP 47 locale
+  ranks exact matches, parents, then untagged faces, preserving order within
+  each rank. The default registry includes a GNU Unifont subset. See
+  [Unicode text](docs/LANGUAGES.md#unicode-text) and [custom fonts](docs/USAGE.md#custom-fonts).
+- Keep font lookup local and scoped to the job. Test wrapping, shaping,
+  bidirectional layout, missing glyphs and PDF search order together.
+  Strict glyph checks must fail before writing partial CLI output.
+- [ZPL font 0](docs/LANGUAGES.md#zpl-font-0) uses calibrated Roboto Flex
+  3.200 outlines for ASCII letters and digits. Roboto Condensed Bold 3.008
+  supplies advances and other glyphs. Preserve spacing when changing outlines.
+  Ship only calibration data for Helvetica Neue Condensed Bold. Users with
+  suitable commercial rights can supply the font through
+  `helvetica_neue_condensed_bold`. Keep font licenses and package notices
+  in sync when changing embedded assets.
 
-Individual command docs follow the pattern:
-`https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-<cmd>.html`
+### Labelary international fonts
 
-**Always consult this reference when:**
-- Implementing or fixing any ZPL command parser logic
-- Rendered output doesn't match expected behavior
-- Parameter defaults, ranges, or interactions are unclear
-- Adding support for new ZPL commands
+Resolve `N` (sans), `J` (CJK) and `L` (Arabic) in the ZPL parser after
+explicit font remapping. Pass a neutral `FamilyRequest` to the resolver.
+Honor explicit selections such as `^CI28` with `^AJN` or `^CFJ` in Printer
+mode. Check untagged family defaults before resident substitutes. Regional
+variants and general fallback require Unicode mode. Preserve priority for
+downloaded fonts and explicit links. Keep ordinary
+fields such as `^A0` independent of family registrations.
 
-## Supported TSPL Commands
+- Run `python3 -B -m unittest discover -s tools/fonts -p 'test_*.py'` for
+  offline pack checks. Keep the default test suite independent of Noto files.
+- For [regional glyph checks](docs/LANGUAGES.md#labelary-international-fonts),
+  run `python3 tools/fonts/prepare_noto.py --regions all` to fetch the pinned
+  fonts and licenses under `output/noto/`. Render the same `^AJN` field with
+  `--text-mode unicode --font-config output/noto/fonts.json` and compare
+  Auto, `ja-JP`, `zh-CN`, `zh-TW`, `zh-HK` and `ko-KR`. Check Arabic shaping
+  and PDF search order with `^PA,1,1` and `^ALN`. Keep font downloads out
+  of the runtime and the generated pack out of Git.
+- With the full pack installed, verify each region against its own font
+  with `cargo test --locked --features cli --test e2e_text_interfaces noto_pack_selects_regional_han_forms -- --ignored`.
 
-**Setup:** `SIZE` (mm/dot/inch → per-label canvas dims), `DIRECTION`, `REFERENCE`, `SHIFT`, `CLS`, `CODEPAGE 936` (GBK) and `CODEPAGE UTF-8` for text, `GAP`/`DENSITY`/`SPEED`/`OFFSET` (no-op)
-**Content:** `TEXT`, `BAR`, `BOX`, `CIRCLE`, `ELLIPSE`, `ERASE`, `REVERSE`, `BARCODE` (128/128M/EAN128/EAN128M/39/39C/EAN13/EAN8/UPCA/25/ITF14), `QRCODE` (ECC default M per TSC), `DMATRIX` (ECC200; `x#` = module size in dots, default 4 calibrated from the manual's result figure; width/height are an advisory area — the symbol is never scaled to fill it), `PDF417` (raw `L<len>`, incl. compound option tokens like `E30R4C4L26` — ECC is single-digit per its 0-8 domain), `AZTEC` (quoted or byte-counted payload, module size 1–20, rotation, reverse, fixed layers and Rune), `BITMAP` (binary cursor or exact-length hex-text line with optional spaces/tabs; TSC polarity 0=black; ambiguous/short hex stays binary; modes 0/1/2 = overwrite/OR/XOR), `PRINT`
-**Unsupported (explicit error):** `MPDF417`, `PUTPCX`, `PUTBMP`; Aztec FLG(n) controls, menu symbols and multi-symbol output
-**Semantics notes:** `DIRECTION` models 0 (inverted) / 1 (normal) per the common TSC usage; the 1-4 forms with mirror semantics are not arbitrated by any reference renderer and stay unimplemented. `REVERSE` is a print-time region inversion (white-on-black text). TSPL calibration references and open questions: [docs/TSPL_BASELINES.md](docs/TSPL_BASELINES.md); corpus provenance: [TSPL corpus](docs/TEST_CORPUS.md#tspl)
+## PNG and PDF
 
-## Supported CPCL Commands
+Raster output is the default. PNG previews use grayscale antialiasing for
+text, circles, ellipses, rounded boxes and diagonals. Preserve binary barcode
+and QR modules, including overlaps and fractional scales. Apply edge coverage
+to individual fields. Avoid filtering the finished label.
 
-Zebra's mobile-printer language (QL/MZ series); sessions start with `! {offset} {hdpi} {vdpi} {height} {qty}` and end at `PRINT`/`END` (both render) or `ABORT` (discards). Coordinates are dots at the header dpi using the manual's own 8-dots/mm (203 dpi) and 12-dots/mm (300 dpi) classes, so a 203-dpi file renders dot-identical at the engine's 8 dpmm; `IN-INCHES`/`IN-CENTIMETERS`/`IN-MILLIMETERS`/`IN-DOTS` switch the session's unit.
+Use `--no-antialias`, HTTP `antialias=false` or Rust `antialias: false`
+for a pure black and white PNG. Both PNG modes use 8-bit grayscale samples.
+Keep PDF defaults independent of the PNG preview switch. Test the ordinary
+and scaled paths with [unit_png_preview](tests/unit_png_preview.rs) and
+[e2e_png_quality](tests/e2e_png_quality.rs). For barcode changes, check
+both the pixel values and the decoded content.
 
-**Setup:** `PAGE-WIDTH` (label width), `UNITS` commands, `COUNTRY`/`ENCODING` (GB18030 or UTF-8 text), `;` comments
-**Content:** `TEXT`/`T` (+ `VTEXT`/`TEXT90`/`TEXT180`/`TEXT270` rotations, 90° CCW), `SCALE-TEXT`/`ST` (+ vertical; 72 pt/inch, `ROTATE` in 90° steps), `ML`/`MULTILINE` blocks (inline text command, scalable text, blank rows), resident fonts 0-7 (Appendix D cell metrics in `parsers/cpcl/fonts.rs`), `GBUNSG16.CPF` and `GBUNSG24.CPF` (Chinese font previews), `SETMAG {w} {h}`, justification (`LEFT`/`CENTER`/`RIGHT [end]` via one-line blocks), `BARCODE`/`B`/`VBARCODE` (128, UCCEAN128, 39/39C/F39/F39C, UPCA, UPCE, EAN13, EAN8, I2OF5/I2OF5C/I2OF5G; ratio codes 0-4 = 1.5-3.5:1, 20-30 = 2.0-3.0:1), `BARCODE-TEXT`/`BT` (HRI state), `B PDF-417 … ENDPDF` (XD/YD/C/S), `B QR … ENDQR` (`MA,`/`H0M,N…` payload conventions resolved parser-side), `B MAXICODE … ENDMAXICODE` (POST/CC/SC/MSG tags → mode-2 payload), `B AZTEC … ENDAZTEC` (XD/EC), `B DATAMATRIX … ENDDATAMATRIX` (ECC 200, module scale H, square sizing, byte/control escapes with G), `BOX`, `LINE`, `INVERSE-LINE` (region inversion of earlier objects), `EG`/`CG` and their full `EXPANDED-GRAPHICS`/`COMPRESSED-GRAPHICS` names (byte-safe counted payloads, set bits black)
-**No-op (device behaviour):** `CONTRAST`, `TONE`, `JOURNAL`, `PACE`, `AUTO-PACE`, `NO-PACE`, `WAIT`, `BEEP`, `CUT`, `PARTIAL-CUT`, `FORM`, `PREFEED`, `POSTFEED`, `COUNT` (inert serial state)
-**Unsupported (explicit error):** `CONCAT`/`VCONCAT`, `FG` font groups, `PCX`, `SCALE-TO-FIT`, `DEFINE-FORMAT`/`USE-FORMAT`, `VEG`/`VCG`, `PATTERN` ≠ 100, barcode types with addenda (`UPCA2/5`, `UPCE2/5`, `EAN132/5`, `EAN82/5`), `93`, `CODABAR`, `MSI*`, `POSTNET`, `FIM`
-**Reference renderer:** labelixa.com renders a CPCL subset (`POST /v1/cpcl/render`) and is the golden reference where it covers the commands; renderer-baseline otherwise (EPL/TSPL convention). Real-provenance corpus (the MIT-licensed Labelixa example collection) and reference details: [CPCL/DPL corpus](docs/TEST_CORPUS.md#cpcl-and-dpl); tolerances in [docs/DIFF_THRESHOLDS.md](docs/DIFF_THRESHOLDS.md).
+## Image to code
 
-## Supported DPL Commands
+[src/reverse.rs](src/reverse.rs) emits printer bytes directly. Share
+`encode_image_bytes` and `ReverseLanguage` across CLI, HTTP and WASM.
+Preserve the input limits of 16 Mi pixels, 32,000 dots per dimension and
+128 MiB decoded. Honor EXIF orientation, composite transparency over white
+and mark ink where Rec. 601 luminance is strictly below the threshold
+(default 128). One pixel represents one dot.
 
-Datamax-O'Neil (now Honeywell) label formats: `<STX>L` opens a format, `E` terminates and prints, `X` terminates without printing; records are `{rotation 1-4}{type}{c}{d}{eee}{row}{col}…{data}<CR>` with the **bottom-left home** (rows grow up — `LabelPosition.from_bottom`) and coordinates in hundredths of an inch (`m` switches to tenths of a millimetre).
+- ZPL `^GFA` uses uppercase hex and set bits for ink. Split on whole rows
+  at 99,999 packed bytes per field. The caller supplies the canvas size.
+- TSPL `BITMAP` uses inverted bits. Start raw bytes immediately after the
+  fifth comma. Keep `POST /encode` response types aligned across native and
+  Worker deployments, `text/plain` for ZPL and `application/octet-stream` for TSPL.
+- Run `cargo test --locked --test e2e_reverse` for round trips. Compare the
+  result to the thresholded input. Follow the [reverse fixture guide](testdata/reverse/README.md)
+  for intentional snapshot updates.
 
-**Config inside a format:** `D` (dot size), `Q` (quantity), `C`/`R` (column/row offsets), `Tnn` (two hexadecimal digits; field-data terminator for the next record only), `m`/`n` (metric/imperial), `A` (format attribute), `F` (bold/italic flags), `M` (mirror), `z`, `G`, `U`, `+`, `-`, `^`, `y`, speeds/heat/cut (no-ops where they have no drawable effect)
-**Text:** bitmap fonts `0`-`8` (Table C-2 cells, base-25 `c`/`d` multipliers), smooth font `9` (CG Triumvirate, `eee` = `Ann`/`0nn` point sizes), scalable `S`/`U` IDs with `P015`-style point or dot size fields
-**Barcodes:** `A` (39), `H` (HIBC 39 + mod-43), `B` (UPC-A), `C` (UPC-E), `D` (I2of5), `J`/`L` (I2of5 + mod-10), `E` (Code 128), `Q`/`R`/`S` (UCC/EAN 128), `F` (EAN-13), `G` (EAN-8) — uppercase prints the HRI line; `z`/`Z` (PDF-417 with T/F, security, aspect, rows, columns), `u`/`U` (MaxiCode fixed-field zip+4/country/class/message), `W1c`/`W1C` (ECC 200 DataMatrix, raw bytes; the uppercase form counts all following option and data bytes), `W1d`/`W1D` (QR auto/manual — manual carries the EC/mask/segment payload conventions), `W1f`/`W1F` (Aztec with ECI disabled, EC/size options, and a byte count in the uppercase form that includes the four option bytes)
-**Graphics:** `X` records with `L`/`l` lines and `B`/`b` boxes (dimensions in units). `<STX>I` downloads native `F`/`AF` rows or a binary `b` BMP into RAM module D for the current job. Rotation-1 `Y` records recall the named image with independent width/height magnification.
-**Unsupported (explicit error):** other image modules and encodings, polygons `P` and circles `C` in `X` records, `W1z`/`W1t`, legacy DataMatrix qualities and unequal module dimensions, QR structured append/hex-ASCII, non-UTF-8 PDF417 payloads, Codabar `I`, Plessey `K`, Code 93 `O`, Telepen `T`, Postnet `p`, FIM `v`, addenda `M`/`N`, MaxiCode structured `[)>RS…` form
-**Reference renderer:** no printer-grade public renderer exists; the hosted Evolabel layout view (layoutview.evolabel.com, ~11.8 px/mm server preview) serves as the external comparison for the real-provenance corpus, renderer-baseline otherwise. Real-provenance corpus (manual Appendix B samples) and reference details: [CPCL/DPL corpus](docs/TEST_CORPUS.md#cpcl-and-dpl).
+## Rendering Change Workflow
 
-## Reverse Rendering (Image → Code)
+For every rendering change, including parsers, elements, fonts, layout,
+barcodes and encoders, run both suites and review the generated files.
 
-`src/reverse.rs` is the inverse of the render pipeline: a raster goes in, printer-language source comes out. It emits text/bytes directly and never touches `elements`/`drawers`, so the language-blind-IR invariants don't apply to it.
-
-- **Input limits:** at most 16 Mi pixels, 32000 dots per dimension and 128 MiB of decoded data, checked before decoding pixels. Encoded inputs honor EXIF orientation. `encode_image_bytes` and `ReverseLanguage` share language dispatch across CLI, HTTP and WASM; reject unknown targets and invalid options.
-- **Binarization contract:** pixels are composited over white, converted to Rec.601 luminance, and become ink when strictly below `ReverseOptions::threshold` (default 128). One image pixel = one dot at `ReverseOptions::dpmm` (default 8).
-- **ZPL** (`image_to_zpl`): `^FO0,0^GFA,total,total,row_bytes,` split on row boundaries into fields of at most 99999 bytes, with one uppercase-hex line per bitmap row (line breaks inside `^GF` data are ignored by the parser and by printers). Set bits print black. Generated ZPL leaves the canvas size unset, so callers render at `image dims / dpmm` mm.
-- **TSPL** (`image_to_tspl`): `SIZE {w} mm,{h} mm` + `CLS` + `BITMAP 0,0,row_bytes,height,0,<payload>` + `PRINT 1,1`. The payload is the bitwise complement of the ZPL packing (TSC polarity: cleared bit = ink) and must start **inline right after the fifth comma** — that is where `split_tspl_commands` begins the raw-data cursor, so a line break there breaks parsing. The return value is raw bytes, not text.
-- **Round-trip e2e:** `tests/e2e_reverse.rs` encodes real label fixtures,
-  renders them through the ordinary forward pipeline, and requires
-  pixel-identical output. Keep that property when touching this module.
-- **Golden fixtures:** eight `golden_reverse_*` tests in `tests/e2e_golden.rs`
-  pin the output bytes and exact rendered pixels for both languages against
-  `testdata/reverse/` snapshots and externally captured PNGs. Provenance and
-  explicit regeneration instructions: [testdata/reverse/README.md](testdata/reverse/README.md).
-  `e2e_diff_report` writes `testdata/diffs/diff_report_reverse.txt` and the
-  `reverse_*` comparison images; commit these alongside reverse changes.
-  The field-block case covers the overflow header; a live render→encode→render
-  regression in `e2e_reverse` also checks all orientations, `^FO`/`^FT`, and
-  antialiased input against the current renderer.
-- **Surfaces:** besides the library and `labelize encode`, the feature is
-  exposed as `POST /encode` (`?dpmm&threshold&language=zpl|tspl`; zpl →
-  `text/plain`, tspl → `application/octet-stream`) on both the axum server
-  and `workers/worker.js` (wasm export `lz_encode`), and as the
-  playground's **Image → Code** button (ZPL loads into the editor with the
-  canvas sized to the image, TSPL downloads as a file). HTTP behaviour is
-  pinned by `tests/e2e_http_encode.rs` (`--features serve`) and the
-  encode→convert byte-identity cases in `e2e/http/test_http.sh`.
-
-## Supported ZPL Commands
-
-**Label control:** `^XA`, `^XZ`, `^LH`, `^LR`, `^LT` (label top), `^LS` (label shift), `^LL` (label length), `^PO`, `^PW`, `^CI`, `^CF`, `^PQ` (print quantity), `^FX` (comment), `^SN`/`^SF` (serialized fields), `^MC` (retain background), `^CC`/`~CC`, `^CT`/`~CT`, `^CD`/`~CD`
-**Text/Font:** `^A`, `^A@` (named font), `^CW` (font identifier), `^FO`, `^FT`, `^FW`, `^FP` (direction and character spacing), `^FD`, `^FS`, `^FB`, `^TB`, `^FE`, `^FC`, `^FL`, `^PA`, `^FV`, `^FN`, `^FR`, `^FH`
-**Barcodes:** `^BC` (Code128), `^BE` (EAN-13), `^B8` (EAN-8), `^B9` (UPC-E), `^BU` (UPC-A), `^B2` (2of5), `^B3` (Code39), `^B7` (PDF417), `^BO`/`^B0` (Aztec), `^BX` (DataMatrix), `^BQ` (QR), `^BD` (MaxiCode), `^BY` (defaults). Additional linear, stacked, postal and GS1 commands are listed in [the command reference](docs/ZPL_COMMANDS_REFERENCE.md#barcodes).
-**Graphics:** `^GB`, `^GC`, `^GD`, `^GE`, `^GF`, `^GS`
-**Storage:** `~DG`, `^IL`, `^XG`, `^ID`, `^IM`, `^IS`, `~EG`, `^DF`, `^XF`
-
-`^IM` recalls an image without magnification; `^ISd:o.x,p` saves the completed
-label as a bitmap (`p=N` suppresses printing). Saved images are resolved by
-`^IL`/`^IM`/`^XG` and retain their own font/offset/orientation state. The raster
-snapshot uses the caller's canvas unless declared dimensions were requested;
-images are limited to 16 Mi pixels, 32000 dots per dimension and 16 nesting
-levels. A render reuses shared bitmaps and limits their combined packed data
-to 64 MiB. A stored format executes its image saves when recalled.
-`^A@o,h,w,d:f.x` retains the last filename; missing fonts use the `^CF` fallback. Downloaded bitmap and TrueType faces can be selected or linked. `^GFB` is byte-safe; `^GFC` returns an explicit error.
-
-## Build & Test
-
-```bash
-# Build
-cargo build
-
-# Run all tests
-cargo test
-
-# Run all e2e tests (golden comparison against Labelary reference images)
-cargo test --test 'e2e_*'
-
-# Run all unit tests
-cargo test --test 'unit_*'
-
-# Run a specific test file
-cargo test --test unit_renderer
-
-# Run e2e golden tests with output
-cargo test --test e2e_golden -- --nocapture
-
-# Convert a label
-cargo run -- convert testdata/amazon.zpl
-
-# Bootstrap Labelary reference PNGs for any new ZPL files (requires network)
-cargo test --test e2e_labelary bootstrap_golden_pngs -- --ignored --nocapture
-
-# Regenerate all diff images and diff reports after any rendering change
+```sh
 cargo test --test e2e_diff_report -- --nocapture
+cargo test --test e2e_golden
+git status --short -- testdata/
 ```
 
-## Testing Conventions
+Review **all three reports** in `testdata/diffs/` and the changed comparisons.
+The reference is on the left and Labelize output on the right. Inspect
+`*_diff.png` masks for the locations of differences.
 
-- **Golden tests** compare rendered PNGs pixel-by-pixel against reference images from Labelary
-- **Vector PDF tests** additionally compare normalized PDF structure in `testdata/vector/pdf-structure.json`, verify viewer text search, and reject raster/hidden-text negative controls. PNG snapshots in `tests/e2e_vector_visual.rs` check appearance only; run the independent PDF checks described in [testdata/vector/README.md](testdata/vector/README.md).
-- Reference images live in `testdata/labels/*.png` and `testdata/unit/*.png`; diff outputs go to `testdata/diffs/`
-- Each label has a tolerance threshold documented in `docs/DIFF_THRESHOLDS.md`
-- After any rendering change, run `cargo test --test e2e_golden` to verify diff percentages stay within tolerance
-- Test files follow naming convention: `tests/e2e_*.rs` for e2e tests, `tests/unit_*.rs` for unit tests
-- Shared test utilities are in `tests/common/` (not compiled as tests)
+| Report | Inputs and comparison policy |
+| --- | --- |
+| `diff_report_labels.txt` | Carrier and real-world fixtures from `testdata/labels/`. Compare ZPL previews against Labelary. |
+| `diff_report_unit.txt` | Focused fixtures from `testdata/unit/`. Check the canvas and reference selected by the test for each language. |
+| `diff_report_reverse.txt` | Fixed output bytes and exact round-trip pixels from `testdata/reverse/`. |
 
-### Testdata Directory Layout
+- For ordinary ZPL comparisons in **both** directories, use
+  `default_options()` at 8 dpmm (813 × 1626 dots). The Labelary request
+  uses `LABELARY_LABEL_SIZE_IN` (4.005 × 8.01 inches). Converting the
+  millimetre dimensions back to inches can shift inverted labels.
+- `unit_options()` selects a monochrome 812 × 1624 canvas for specific
+  printer-dot tests. Language-declared sizes and independent fixtures can
+  differ. The DPL manual preview cases use exactly 300 dpi. See
+  [render helpers](tests/common/render_helpers.rs) and
+  [language goldens](tests/common/language_goldens.rs).
+- The ordinary forward diff counts pixels with a channel difference above
+  32. Exact comparisons have separate rules. Check the enforced tolerances
+  in [e2e_golden](tests/e2e_golden.rs) and keep
+  [documented thresholds](docs/DIFF_THRESHOLDS.md) in sync. Do not relax
+  tolerances or replace a reference just to pass a test.
+- **Commit changed comparison PNGs and reports with the rendering change.**
+  CI regenerates them and rejects a dirty `testdata/`.
 
-| Directory | Canvas size | Labelary params | Purpose |
-|-----------|-------------|------------------|---------|
-| `testdata/labels/` | **813×1626 px** | 101.625mm × 203.25mm | Carrier/real-world labels |
-| `testdata/unit/` | **812×1624 px** | 101.5mm × 203.0mm | Synthetic/unit fixture labels |
+For new ZPL fixtures, use sanitized, shareable jobs. The following network
+test scans both directories and requests missing ordinary ZPL references
+from Labelary. Existing PNGs and fixed independent references are preserved.
 
-These sizes come from `render_helpers::default_options()` and `render_helpers::unit_options()` respectively.
+```sh
+cargo test --test e2e_labelary bootstrap_golden_pngs -- --ignored --nocapture
+```
 
-### Adding a New ZPL Test File
+Add the golden case, document its [provenance](docs/TEST_CORPUS.md) and
+tolerance, then run the workflow above. Include the source and reference
+PNG. Check bootstrap logs because missing references can trigger network
+requests or local renderer baselines during regular tests. Identify those
+baselines explicitly. See [TSPL baselines](docs/TSPL_BASELINES.md) and
+[CPCL and DPL references](docs/TEST_CORPUS.md#cpcl-and-dpl).
 
-1. Drop `<name>.zpl` into `testdata/unit/` (synthetic) or `testdata/labels/` (real-world carrier label)
-2. Fetch its Labelary reference PNG (requires network):
-   ```bash
-   cargo test --test e2e_labelary bootstrap_golden_pngs -- --ignored --nocapture
-   ```
-   This scans both directories and fetches a PNG **only** for ZPL files that don't already have one. Existing PNGs are never overwritten.
-3. Generate the diff comparison image:
-   ```bash
-   cargo test --test e2e_diff_report -- --nocapture
-   ```
-4. Commit both the `.zpl` and `.png` files, plus the updated files in `testdata/diffs/`.
+## Checks by change
 
-### Rendering Change Workflow
+Follow [Testing](docs/TESTING.md) and the [CI workflow](.github/workflows/ci.yml).
+Put focused cases in `tests/unit_*.rs`, whole jobs in `tests/e2e_*.rs` and
+helpers in `tests/common/`. Run the applicable groups from the repository root.
 
-When you modify any rendering-related logic (parsers, elements, drawers, barcodes, fonts, encoders), you **must**:
+```sh
+cargo fmt --all -- --check
+cargo clippy --all-features -- -D warnings
+cargo test --locked --lib --test 'unit_*' --features skill,vector,playground -- --test-threads=4
+cargo test --locked --test 'e2e_*' --features vector -- --test-threads=4
+cargo test --locked --features serve,vector --test e2e_cli_encode --test e2e_http_encode \
+  --test e2e_vector_output --test e2e_templates --test e2e_text_interfaces \
+  --test e2e_png_quality -- --test-threads=4
+```
 
-1. Run `cargo test --test e2e_diff_report -- --nocapture` to regenerate all diff images and reports:
-   - `testdata/diffs/diff_report_labels.txt` — carrier/real-world labels (813×1626)
-   - `testdata/diffs/diff_report_unit.txt` — unit/synthetic tests (812×1624)
-   - `testdata/diffs/diff_report_reverse.txt` — image-to-code golden fixtures (exact pixel identity)
-2. Run `cargo test --test e2e_golden` to verify diff percentages stay within per-label tolerance thresholds
-3. Review all three reports to confirm diff percentages stay within tolerance
-4. **Commit the changed files in `testdata/diffs/`** (including updated `*.png` and reports) as part of the same PR
+### Vector output and text
 
-This ensures PR reviewers can visually inspect the before/after rendering impact directly in the diff — left side is Labelary reference, right side is the current Labelize output.
+For PDF or shared layout changes, follow the [vector fixture guide](testdata/vector/README.md)
+and [independent checks](e2e/vector/README.md). Install Poppler and the
+Python dependencies in `e2e/vector/requirements.txt` first.
 
-**CI enforces this**: the `Test` job runs the golden tests (including `e2e_diff_report`, which regenerates `testdata/diffs/*` and auto-bootstraps any missing reference PNGs), then fails with a "Golden test artifacts are stale" error if `git status` shows any uncommitted changes under `testdata/`. It also catches a new `.zpl`/`.epl` committed without its reference `.png`.
+```sh
+cargo test --locked --features vector --test e2e_vector_visual \
+  --test e2e_field_parameter_pdf --test e2e_chinese_fonts
+python -m unittest discover -s e2e/vector -p 'test_*.py' -v
+python e2e/vector/verify_pdf.py --check structure
+python e2e/vector/verify_pdf.py --check visual
+```
 
-## Rendering Reference
+Verify visible native text, embedded fonts, logical search order in PDFium
+and Poppler, and the rendered page. PNG snapshots alone cannot detect a
+raster PDF with hidden text. Keep reference updates explicit and reviewed.
 
-- **Unit canvas**: 812×1624 px (101.5mm × 203.0mm at 8 dpmm) — `render_helpers::unit_options()`
-- **Label canvas**: 813×1626 px (101.625mm × 203.25mm at 8 dpmm) — `render_helpers::default_options()`
-- Labelary API is the reference renderer: `http://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/`
-- `^FO` positions elements by top-left corner; `^FT` uses baseline positioning
-- Barcode quiet zones are NOT rendered (Labelary convention)
-- `^PW` constrains print width; `^PO I` inverts the label 180°
+### Bindings, services and documentation
 
-## Known Limitations
-
-- **MaxiCode**: Standards-oriented encoder for modes 2-4 with sets A-E,
-  shortest-path text compaction and numeric shift. Modes 5/6, ECI and
-  Structured Append remain unsupported.
-- **PDF417**: Encoding gaps vs reference (~18% diff)
-- **Font metrics**: Helvetica Bold vs Zebra built-in fonts causes 2–7% typical diff
-- **`^LL` dimensions**: parsed; opt in through `ZplParseOptions::use_declared_dimensions`
-
-## Code Style
-
-- Rust 2024 edition
-- Use `LabelizeError` for error handling (see `src/error.rs`)
-- Parser state is managed by `VirtualPrinter` struct — mutations happen during command parsing, elements are emitted on `^FS`
-- Keep barcode encoders pure: input data → BitMatrix output, no rendering logic
+- Keep byte handling, options, errors and output types consistent across
+  affected entry points. Check the [HTTP API](docs/API.md),
+  [OpenAPI schema](src/playground/openapi.json) and package declarations.
+- For [WASM](wasm/npm/README.md) and Worker changes, run
+  `cargo test --manifest-path wasm/Cargo.toml`, then `./wasm/build.sh`
+  with the matching wasm-bindgen CLI before running
+  `node --experimental-vm-modules --test workers/*.test.mjs`. If a rendering
+  change intentionally affects demo PNGs, regenerate them with the rebuilt
+  WASM using `node workers/demo.test.mjs --update-previews`. Review the
+  images under `workers/site/assets/demo/` and rerun the tests.
+- For [Android](android/README.md), run `cargo test --manifest-path android/Cargo.toml`
+  and the [host JNI smoke check](e2e/android/README.md) as applicable.
+  Report host checks and physical device tests separately.
+- Keep maintained references in `docs/` and walkthroughs in its only
+  subdirectory, `docs/tutorials/`. Link new pages from the
+  [documentation index](docs/README.md). Keep fixtures in `testdata/`,
+  runnable checks in `e2e/` and temporary reports in ignored `output/`.
+- Register bundled pages in `tools/docs/build.py`. For bundled Markdown
+  changes, install `tools/docs/requirements.txt`, run `python tools/docs/build.py`
+  and `python tools/docs/build.py --check`, and commit the generated
+  `src/playground/docs.html` with its sources. Check the static site with
+  `python workers/site/build.py` and
+  `python -m unittest discover -s workers/site -p test_docs.py` as in
+  [documentation CI](.github/workflows/playground-docs.yml).
+- For playground changes, check English and Chinese at narrow and desktop
+  widths in both themes. Exercise previews, downloads, draft preservation,
+  share links and navigation between Playground, API and Documentation.

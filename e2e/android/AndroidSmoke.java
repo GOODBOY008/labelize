@@ -62,6 +62,48 @@ public class AndroidSmoke {
         byte[] missing = "^XA^CI28^FO10,10^A0N,32,32^FD𠀀^FS^XZ".getBytes(StandardCharsets.UTF_8);
         byte[] regular = Files.readAllBytes(Path.of("src/assets/fonts/DejaVuSansMono.ttf"));
         byte[] bold = Files.readAllBytes(Path.of("src/assets/fonts/DejaVuSansMonoBold.ttf"));
+        // Use two outlines for the same letters to verify family and locale routing.
+        byte[] cjk = "^XA^CI28^FO10,10^AJN,32,32^FDΩЖ^FS^XZ".getBytes(StandardCharsets.UTF_8);
+        byte[] sans = "^XA^CI28^FO10,10^ANN,32,32^FDΩЖ^FS^XZ".getBytes(StandardCharsets.UTF_8);
+        byte[] arabic = "^XA^CI28^FO10,10^ALN,32,32^FDΩЖ^FS^XZ".getBytes(StandardCharsets.UTF_8);
+        FontRegistry family = new FontRegistry();
+        expectInvalid(() -> family.registerFamilyBytes("unknown", "jp", regular));
+        expectInvalid(() -> family.registerFamilyBytes("cjk", "sc", bold, List.of("zh_CN")));
+        family.registerFamilyBytes("cjk", "sc", bold, List.of("zh-CN"));
+        TextOptions printer = new TextOptions("printer", null, false, family);
+        expectInvalid(() -> render(cjk, printer));
+        family.registerFamilyBytes("cjk", "jp", regular)
+                .registerFamilyBytes("sans", "latin", regular)
+                .registerFamilyBytes("arabic", "arabic", bold);
+        expectInvalid(() -> family.registerBytes("sc", regular));
+        TextOptions auto = new TextOptions("unicode", null, true, family);
+        TextOptions simplified = new TextOptions("unicode", "zh-CN", true, family);
+        byte[] baseline = render(greek, new TextOptions("unicode", "zh-CN", true));
+        byte[] jp = render(cjk, auto);
+        byte[] sc = render(cjk, simplified);
+        if (Arrays.equals(jp, sc)
+                || !Arrays.equals(render(sans, simplified), jp)
+                || !Arrays.equals(render(arabic, auto), sc)
+                || !Arrays.equals(render(greek, simplified), baseline)) {
+            throw new AssertionError("family override ignored or applied to an unrelated field");
+        }
+
+        for (byte[] alias : List.of(cjk, sans, arabic)) {
+            if (!Arrays.equals(render(alias, printer), render(alias, auto))) {
+                throw new AssertionError("explicit alias ignored the untagged family default");
+            }
+        }
+        family.registerBytes("general", bold);
+        if (!Arrays.equals(render(greek, printer), render(greek, new TextOptions()))) {
+            throw new AssertionError("general fallback leaked into printer mode");
+        }
+        expectInvalid(() -> render(cjk, new TextOptions("printer", "zh-CN", false, family)));
+        expectInvalid(() -> render(cjk, new TextOptions("printer", null, true, family)));
+        byte[] raw = "^XA\n^CI28\n^FO20,20^AJN,36,36\n^FD商品：保温杯^FS\n^XZ".getBytes(StandardCharsets.UTF_8);
+        if (!hasInk(Labelize.INSTANCE.renderZplToPng(raw, 60, 25, 8, true))) {
+            throw new AssertionError("font J did not render raw UTF-8 Chinese");
+        }
+
         FontRegistry fonts = new FontRegistry();
         expectInvalid(() -> fonts.registerBytes("invalid", new byte[4]));
         expectInvalid(() -> fonts.registerBytes("invalid", regular, List.of("ja_JP")));

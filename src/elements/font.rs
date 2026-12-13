@@ -9,6 +9,38 @@
 use super::field_orientation::FieldOrientation;
 use super::font_face::FontFace;
 
+/// An outline family selected explicitly by a document. Registered variants
+/// can supply different glyphs for the same character in different locales.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FontFamily {
+    Sans,
+    Cjk,
+    Arabic,
+}
+
+impl std::str::FromStr for FontFamily {
+    type Err = crate::LabelizeError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "sans" => Ok(Self::Sans),
+            "cjk" => Ok(Self::Cjk),
+            "arabic" => Ok(Self::Arabic),
+            _ => Err(crate::LabelizeError::Parse(format!(
+                "unknown font family '{value}' (expected sans, cjk or arabic)"
+            ))),
+        }
+    }
+}
+
+/// The parser supplies a scalable family and its baseline as a fraction of
+/// the requested cell height. The field's face remains its resident substitute.
+#[derive(Clone, Copy, Debug)]
+pub struct FamilyRequest {
+    pub family: FontFamily,
+    pub baseline_ratio: f32,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct TextProperties {
     pub show_missing: bool,
@@ -21,6 +53,7 @@ pub struct TextProperties {
 pub struct FontResources {
     /// Use calibrated Latin outlines with the resident condensed spacing.
     pub calibrated_latin: bool,
+    pub family: Option<FamilyRequest>,
     pub primary: Option<std::sync::Arc<[u8]>>,
     pub fallbacks: Vec<std::sync::Arc<[u8]>>,
     pub properties: TextProperties,

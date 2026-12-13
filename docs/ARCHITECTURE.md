@@ -124,6 +124,14 @@ and bidirectional settings still apply. The strict check runs on retained
 lines after wrapping. PDF output uses the actual font runs and logical text
 order independently of the selected locale.
 
+The parser resolves [international font aliases](LANGUAGES.md#labelary-international-fonts)
+to a neutral `FamilyRequest`, including the baseline ratio, and keeps a
+resident substitute in `FontInfo.face`. Both modes resolve explicit family
+defaults before that substitute. Unicode mode also ranks regional entries
+before the family default and considers general fallbacks afterwards.
+This keeps regional variants local to the requesting field. The renderer
+never needs the printer's font identifier.
+
 To extend glyph coverage, register an outline font with suitable language
 tags and test mixed fields, wrapping, rotation and PDF text extraction.
 Check regional glyph variants using distinct fonts for the same code point.

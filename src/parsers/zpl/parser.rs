@@ -1012,6 +1012,16 @@ impl ZplParser {
             font.width = v as f64;
         }
 
+        // Each omitted scalable dimension inherits its last explicit ^CF
+        // value. The sizing pass derives any remaining zero proportionally.
+        if zebra_fonts::international_family(&font.name).is_some() {
+            if font.height == 0.0 {
+                font.height = self.printer.default_font.height;
+            }
+            if font.width == 0.0 {
+                font.width = self.printer.default_font.width;
+            }
+        }
         zebra_fonts::apply_face(&mut font);
         self.printer.next_font = Some(font);
     }
@@ -1086,6 +1096,15 @@ impl ZplParser {
             name: single.to_uppercase().to_string(),
             ..Default::default()
         };
+        // Do not reinterpret a missing downloaded file like R:J.TTF as
+        // an international font. Only the alias itself or its resident
+        // name can request that family.
+        if zebra_fonts::international_family(&probe.name).is_some()
+            && name.len() != 1
+            && !name.eq_ignore_ascii_case(&format!("Z:{}.FNT", probe.name))
+        {
+            return self.printer.default_font.name.clone();
+        }
         if zebra_fonts::is_standard_font(&probe) {
             probe.name
         } else if single.is_ascii_digit() {

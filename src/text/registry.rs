@@ -1,4 +1,4 @@
-use super::locale;
+use super::{locale, FontFamily};
 use crate::{elements::font_face::FontFace, LabelizeError};
 use ab_glyph::{Font, FontRef};
 use rustybuzz::ttf_parser::{name_id, Face, PlatformId};
@@ -8,6 +8,7 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct FontEntry {
     id: String,
+    family: Option<FontFamily>,
     locales: Vec<String>,
     pub(crate) bytes: Arc<[u8]>,
     coverage: Arc<[u64]>,
@@ -30,6 +31,10 @@ impl FontEntry {
     pub fn id(&self) -> &str {
         &self.id
     }
+    /// `None` denotes a general fallback, independent of the selected family.
+    pub fn family(&self) -> Option<FontFamily> {
+        self.family
+    }
     pub fn locales(&self) -> &[String] {
         &self.locales
     }
@@ -39,6 +44,7 @@ impl std::fmt::Debug for FontEntry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("FontEntry")
             .field("id", &self.id)
+            .field("family", &self.family)
             .field("locales", &self.locales)
             .field("byte_count", &self.bytes.len())
             .finish()
@@ -85,6 +91,13 @@ impl FontRegistry {
         &self.entries
     }
 
+    /// Whether a field can select a family without a locale or Unicode fallback.
+    pub fn has_family_defaults(&self) -> bool {
+        self.entries
+            .iter()
+            .any(|entry| entry.family.is_some() && entry.locales.is_empty())
+    }
+
     pub(crate) fn helvetica_neue_condensed_bold(&self) -> Option<&Arc<[u8]>> {
         self.helvetica.as_ref().map(|face| &face.0)
     }
@@ -97,11 +110,28 @@ impl FontRegistry {
         }
     }
 
-    pub(crate) fn candidates(&self, tag: Option<&str>) -> Vec<&FontEntry> {
+    pub(crate) fn candidates(
+        &self,
+        family: Option<FontFamily>,
+        tag: Option<&str>,
+        include_general: bool,
+    ) -> Vec<&FontEntry> {
         let mut candidates: Vec<_> = self
             .entries
             .iter()
-            .filter_map(|entry| Some((locale::rank(tag, &entry.locales)?, entry)))
+            .filter_map(|entry| {
+                // Family variants precede general fallbacks. Without a locale,
+                // select only a family's untagged default, preserving Auto's
+                // registration order for ordinary, unscoped entries.
+                match entry.family {
+                    Some(requested) if Some(requested) != family => return None,
+                    Some(_) if tag.is_none() && !entry.locales.is_empty() => return None,
+                    None if !include_general => return None,
+                    _ => {}
+                }
+                let rank = locale::rank(tag, &entry.locales)?;
+                Some(((entry.family.is_none(), rank), entry))
+            })
             .collect();
         candidates.sort_by_key(|(rank, _)| *rank);
         candidates.into_iter().map(|(_, entry)| entry).collect()
@@ -109,7 +139,8 @@ impl FontRegistry {
 }
 
 /// Register fonts in priority order. Tagged entries match a requested locale
-/// or its parents. If no locale is requested, all entries are considered.
+/// or its parents. Without a locale all general fallbacks are considered,
+/// along with the untagged default of the requested family.
 #[derive(Clone, Debug, Default)]
 pub struct FontRegistryBuilder {
     entries: Vec<FontEntry>,
@@ -186,9 +217,33 @@ impl FontRegistryBuilder {
     /// Add one TTF or OpenType face, up to 16 MiB. Collections, bitmap-only
     /// fonts and fonts without a usable Unicode character map are unsupported.
     pub fn register_bytes(
-        mut self,
+        self,
         id: &str,
         bytes: impl Into<Arc<[u8]>>,
+        locales: &[&str],
+    ) -> Result<Self, LabelizeError> {
+        self.register(None, id, bytes.into(), locales)
+    }
+
+    /// Register an outline font only for fields requesting this family.
+    /// Use no locale tags for the default face, or supply BCP 47 tags to
+    /// override it for specific locales. The same font limits apply as
+    /// for [`Self::register_bytes`].
+    pub fn register_family_bytes(
+        self,
+        family: FontFamily,
+        id: &str,
+        bytes: impl Into<Arc<[u8]>>,
+        locales: &[&str],
+    ) -> Result<Self, LabelizeError> {
+        self.register(Some(family), id, bytes.into(), locales)
+    }
+
+    fn register(
+        mut self,
+        family: Option<FontFamily>,
+        id: &str,
+        bytes: Arc<[u8]>,
         locales: &[&str],
     ) -> Result<Self, LabelizeError> {
         if id.trim().is_empty() || self.entries.iter().any(|entry| entry.id == id) {
@@ -200,7 +255,6 @@ impl FontRegistryBuilder {
             .iter()
             .map(|tag| locale::normalize(tag))
             .collect::<Result<_, _>>()?;
-        let bytes = bytes.into();
         let invalid = || LabelizeError::Parse(format!("invalid or unsupported font: {id}"));
         let (font, face) = parse_outline_font(id, &bytes)?;
         let tables = face.tables();
@@ -232,6 +286,7 @@ impl FontRegistryBuilder {
         let units_per_em = face.units_per_em();
         self.entries.push(FontEntry {
             id: id.into(),
+            family,
             locales,
             bytes,
             coverage: coverage.into(),

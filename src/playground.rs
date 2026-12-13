@@ -320,7 +320,9 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
         <option value="" data-i18n="text.auto" selected>Auto</option>
         <option value="zh-Hans" data-i18n="text.hans">Simplified Chinese</option>
         <option value="zh-Hant" data-i18n="text.hant">Traditional Chinese</option>
+        <option value="zh-HK" data-i18n="text.hk">Chinese (HK)</option>
         <option value="ja" data-i18n="text.ja">Japanese</option>
+        <option value="ko" data-i18n="text.ko">Korean</option>
         <option value="custom" data-i18n="text.custom">Custom…</option>
       </select>
     </div>
@@ -655,7 +657,9 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
       "text.auto": "Auto",
       "text.hans": "Simplified Chinese",
       "text.hant": "Traditional Chinese",
+      "text.hk": "Chinese (HK)",
       "text.ja": "Japanese",
+      "text.ko": "Korean",
       "text.custom": "Custom…",
       "text.tag": "Language tag (BCP 47)",
       "text.strict": "Require all glyphs",
@@ -806,7 +810,9 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
       "text.auto": "自动",
       "text.hans": "简体中文",
       "text.hant": "繁体中文",
+      "text.hk": "繁体中文（香港）",
       "text.ja": "日语",
+      "text.ko": "韩语",
       "text.custom": "自定义…",
       "text.tag": "语言标签（BCP 47）",
       "text.strict": "缺字时报错",
@@ -1265,7 +1271,7 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
   function restoreTextSettings(mode, locale, strict) {
     textMode.value = mode === "unicode" ? "unicode" : "printer";
     var tag = textMode.value === "unicode" && locale ? locale : "";
-    textLocale.value = ["", "zh-Hans", "zh-Hant", "ja"].includes(tag) ? tag : "custom";
+    textLocale.value = ["", "zh-Hans", "zh-Hant", "zh-HK", "ja", "ko"].includes(tag) ? tag : "custom";
     customLocale.value = textLocale.value === "custom" ? tag : "";
     strictGlyphs.checked = textMode.value === "unicode" && !!strict;
     updateTextControls();

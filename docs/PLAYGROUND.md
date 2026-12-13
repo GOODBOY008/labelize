@@ -30,10 +30,14 @@ Navigation between docs and the editor preserves your work within the page;
 reloading the page does not save an unsaved draft. A **Share** link restores
 source and render settings.
 
-**Text mode** defaults to **Printer**. Select **Unicode** for multilingual
-previews and downloads. Leave **Text locale** set to **Auto**, choose a
-Chinese or Japanese preset, or select **Custom…** and enter a BCP 47 tag
-such as `ja-JP`. Enable **Require all glyphs** to report missing characters.
+**Text mode** defaults to **Printer**. For Chinese ZPL, use `^CI28` and
+`^AJN,36,36` directly in the editor. The server uses the configured J family
+or its built-in substitute. Select **Unicode** for regional overrides and
+multilingual fallback. Leave **Text locale** set to **Auto**, choose a
+Chinese, Japanese or Korean preset, or select **Custom…** and enter a BCP 47 tag
+such as `ja-JP`. Available glyphs depend on the server's
+[installed fonts](LANGUAGES.md#labelary-international-fonts). Enable
+**Require all glyphs** to report missing characters.
 The browser remembers these settings and **Share** includes them in the link.
 [Try Chinese and Japanese labels](LANGUAGES.md#chinese-and-japanese-examples).
 

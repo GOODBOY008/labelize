@@ -5,10 +5,13 @@ use wasm_bindgen::{convert::TryFromJsValue, prelude::*};
 
 #[wasm_bindgen(typescript_custom_section)]
 const TEXT_OPTIONS: &str = r#"
+export type FontFamily = "sans" | "cjk" | "arabic";
+
 export interface TextOptions {
     textMode?: "printer" | "unicode";
     locale?: string;
     strictGlyphs?: boolean;
+    /** Printer mode only uses untagged defaults for explicitly requested families. */
     fonts?: FontRegistry;
 }
 "#;
@@ -19,6 +22,8 @@ extern "C" {
     pub type JsTextOptions;
     #[wasm_bindgen(typescript_type = "readonly string[]")]
     pub type LocaleList;
+    #[wasm_bindgen(typescript_type = "FontFamily")]
+    pub type JsFontFamily;
 }
 
 fn invalid(error: labelize::LabelizeError) -> String {
@@ -54,21 +59,20 @@ impl FontRegistry {
         bytes: &Uint8Array,
         locales: &LocaleList,
     ) -> Result<(), String> {
-        if !bytes.is_instance_of::<Uint8Array>() {
-            return Err("1:font bytes must be a Uint8Array".into());
-        }
-        if bytes.length() > 16 * 1024 * 1024 {
-            return Err(format!("1:font {id} exceeds 16 MiB"));
-        }
-        let locales = Vec::<String>::try_from_js_value_ref(locales.as_ref())
-            .ok_or("1:locales must be an array of strings")?;
-        let tags: Vec<_> = locales.iter().map(String::as_str).collect();
-        self.builder = self
-            .builder
-            .clone()
-            .register_bytes(id, bytes.to_vec(), &tags)
-            .map_err(invalid)?;
-        Ok(())
+        self.register(None, id, bytes, locales)
+    }
+
+    /// Register a face for a specific family without changing general fallback.
+    #[wasm_bindgen(js_name = registerFamilyBytes)]
+    pub fn register_family_bytes(
+        &mut self,
+        family: &JsFontFamily,
+        id: &str,
+        bytes: &Uint8Array,
+        locales: &LocaleList,
+    ) -> Result<(), String> {
+        let family = family.as_string().ok_or("1:font family must be a string")?;
+        self.register(Some(family.parse().map_err(invalid)?), id, bytes, locales)
     }
 
     #[wasm_bindgen(getter, js_name = __fontSnapshot, skip_typescript)]
@@ -78,6 +82,34 @@ impl FontRegistry {
             .build()
             .map(FontSnapshot)
             .map_err(invalid)
+    }
+}
+
+impl FontRegistry {
+    fn register(
+        &mut self,
+        family: Option<labelize::FontFamily>,
+        id: &str,
+        bytes: &Uint8Array,
+        locales: &LocaleList,
+    ) -> Result<(), String> {
+        if !bytes.is_instance_of::<Uint8Array>() {
+            return Err("1:font bytes must be a Uint8Array".into());
+        }
+        if bytes.length() > 16 * 1024 * 1024 {
+            return Err(format!("1:font {id} exceeds 16 MiB"));
+        }
+        let locales = Vec::<String>::try_from_js_value_ref(locales.as_ref())
+            .ok_or("1:locales must be an array of strings")?;
+        let tags: Vec<_> = locales.iter().map(String::as_str).collect();
+        let builder = self.builder.clone();
+        let data = bytes.to_vec();
+        self.builder = match family {
+            Some(family) => builder.register_family_bytes(family, id, data, &tags),
+            None => builder.register_bytes(id, data, &tags),
+        }
+        .map_err(invalid)?;
+        Ok(())
     }
 }
 
@@ -109,13 +141,13 @@ pub fn options(value: &JsTextOptions) -> Result<labelize::TextOptions, String> {
     .map_err(invalid)?;
     let fonts = property(value, "fonts")?;
     if !fonts.is_undefined() {
-        if !options.is_unicode() {
-            return Err("1:fonts require Unicode mode".into());
-        }
         let snapshot =
             property(&fonts, "__fontSnapshot").map_err(|_| "1:invalid or released FontRegistry")?;
         let registry = FontSnapshot::try_from_js_value(snapshot)
             .map_err(|_| "1:fonts must be a FontRegistry")?;
+        if !options.is_unicode() && !registry.0.has_family_defaults() {
+            return Err("1:fonts require Unicode mode".into());
+        }
         options = options.with_font_registry(registry.0);
     }
     Ok(options)

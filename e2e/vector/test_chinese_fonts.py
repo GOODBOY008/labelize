@@ -13,6 +13,16 @@ from verify_pdf import OUTPUT, check_searchable
 
 
 class ChineseFontPdf(unittest.TestCase):
+    def test_international_families(self):
+        path = OUTPUT / "international-families.pdf"
+        page = inspect_pdf(path)["pages"][0]
+        self.assertEqual(page["image_draws"], 0)
+        self.assertEqual(page["nonpainting_text_runs"], 0)
+        self.assertGreater(page["painted_text_runs"], 0)
+        # Poppler adds directional isolates around Arabic. Search the actual
+        # logical words with both readers, ignoring the surrounding controls.
+        check_searchable(path, ["Москва Αθήνα ABC", "東京 A123", "مرحبا بالعالم"])
+
     def test_mixed_script_line(self):
         directory = Path(__file__).resolve().parents[2] / "output/vector-golden"
         for font in ("GBUNSG16.CPF", "GBUNSG24.CPF", "TSS16.BF2", "TSS24.BF2"):
