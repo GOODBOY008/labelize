@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Support Labelary's ZPL font aliases `N`, `J` and `L`. The
+  [optional Noto pack](docs/LANGUAGES.md#labelary-international-fonts)
+  supplies sans, CJK and Arabic outlines. ZPL selects the family directly
+  in the default Printer mode. Unicode mode selects regional
+  glyphs for Simplified Chinese, Traditional Chinese, Hong Kong, Japanese
+  and Korean text without changing ordinary font 0 fields.
+
 ### Changed
 
 - PNG previews now smooth text, circles, ellipses, rounded corners and

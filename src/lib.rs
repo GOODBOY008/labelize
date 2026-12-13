@@ -22,7 +22,9 @@ pub mod render;
 pub mod reverse;
 pub mod template;
 pub mod text;
-pub use text::{FontEntry, FontRegistry, FontRegistryBuilder, MissingGlyphPolicy, TextMode};
+pub use text::{
+    FontEntry, FontFamily, FontRegistry, FontRegistryBuilder, MissingGlyphPolicy, TextMode,
+};
 pub(crate) mod tuning;
 
 /// Font-0 characters Labelary blanks even though the substitute subset has

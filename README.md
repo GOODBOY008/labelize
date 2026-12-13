@@ -62,6 +62,7 @@ Previewing thermal labels today usually means one of three compromises: send you
 - 🔄 **Reverse rendering (image → code)** — turn any raster (PNG/JPEG/GIF/BMP) into ZPL `^GFA` or TSPL `BITMAP` printer code; pixel-faithful, round-trip tested
 - **[ZPL font 0](docs/LANGUAGES.md#zpl-font-0)** uses calibrated Roboto Flex for ASCII letters and digits. If you have a suitable commercial license, you can supply Helvetica Neue Condensed Bold for the closest match in our Labelary text comparison.
 - 🔤 **Embedded fonts** — no runtime font dependencies. [Unicode mode](docs/LANGUAGES.md#unicode-text) adds multilingual fallback, [custom fonts](docs/USAGE.md#custom-fonts) and strict glyph checks across all five languages.
+- **International ZPL fonts** — [load the optional Noto pack](docs/LANGUAGES.md#labelary-international-fonts) for Labelary's `N`, `J` and `L` aliases and regional CJK glyphs.
 - ⚡ **~5 ms per render** — no network, no interpreter, no printer
 - 🧪 **Golden-file E2E tests** against reference renders on every push, including eight image-to-code cases
 
@@ -382,12 +383,12 @@ Convert Options:
   --text-mode <MODE>    printer (default) or unicode
   --locale <TAG>        Prefer fonts for a BCP 47 tag in Unicode mode
   --strict-glyphs       Fail on missing glyphs in Unicode mode
-  --font-config <PATH>  Local font manifest for Unicode mode
+  --font-config <PATH>  Local font families and Unicode fallbacks
 
 Serve Options:
   --host <HOST>         Bind address [default: 0.0.0.0]
   -p, --port <PORT>     Listen port [default: 8080]
-  --font-config <PATH>  Load fonts for Unicode requests at startup
+  --font-config <PATH>  Load local font families and fallbacks at startup
 ```
 
 </details>

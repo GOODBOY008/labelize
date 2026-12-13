@@ -71,9 +71,39 @@ Registration copies and validates a single TTF or OpenType face of up to
 general fallback. Fonts of equal priority are tried in registration order.
 The registry is local to your app instance. Each render reads a snapshot.
 
-Omit `locale` for automatic selection. Set `strictGlyphs = true` to raise a
-parse-stage `LabelizeException` for missing glyphs. Locale, strict checks
-and custom fonts require Unicode mode.
+For ZPL, `registerFamilyBytes` scopes a face to the
+Labelary designator `N` (`"sans"`), `J` (`"cjk"`) or `L` (`"arabic"`).
+In default Printer mode, `^CI28` decodes UTF-8 and an explicit `^AJN`
+selects the untagged CJK face. With no pack, the embedded bitmap subset
+covers common Chinese characters. If you supply a registry in Printer mode,
+include at least one untagged family default. Tagged entries and general
+fallback fonts are ignored. Use Unicode mode to select a regional variant.
+
+The optional
+[regional Noto pack](https://github.com/GOODBOY008/labelize/blob/main/docs/LANGUAGES.md#labelary-international-fonts)
+is available separately. Keep its license notices when distributing fonts.
+
+For a Japanese default and a Simplified Chinese override, copy both fonts
+to your app's assets and use the imports from the previous example.
+
+```kotlin
+fun font(name: String) = context.assets.open(name).use { it.readBytes() }
+val regional = FontRegistry()
+    .registerFamilyBytes("cjk", "jp", font("NotoSansCJKjp-Regular.otf"))
+    .registerFamilyBytes("cjk", "sc", font("NotoSansCJKsc-Regular.otf"), listOf("zh-CN", "zh-Hans"))
+val chinese = Labelize.renderOutputWithTextOptions(
+    src = "^XA\n^CI28\n^FO20,20^AJN,36,36\n^FD商品：保温杯^FS\n^XZ".toByteArray(),
+    widthMm = 60.0, heightMm = 25.0, dpmm = 8,
+    antialias = true, pdf = false, lang = "zpl", mode = "raster",
+    scale = 1.0, allPages = false,
+    textOptions = TextOptions(fonts = regional),
+)
+```
+
+To use the SC face, pass
+`TextOptions(textMode = "unicode", locale = "zh-CN", fonts = regional)`.
+Set `strictGlyphs = true` to raise a parse-stage `LabelizeException` for
+missing glyphs. Locale and strict checks require Unicode mode.
 
 ## Build from source
 

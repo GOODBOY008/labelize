@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use crate::elements::font::FontInfo;
+use crate::elements::font::{FamilyRequest, FontFamily, FontInfo};
 use crate::elements::font_face::FontFace;
 
 fn bitmap_font_sizes() -> &'static HashMap<&'static str, [f64; 2]> {
@@ -57,9 +57,27 @@ fn pqrs_font_matrices() -> &'static HashMap<&'static str, [f64; 2]> {
 
 pub use crate::elements::font::is_pv_font;
 
+/// Labelary's extra scalable designators, after any explicit ^CW remap.
+/// https://labelary.com/faq.html#i18n
+pub(super) fn international_family(name: &str) -> Option<FamilyRequest> {
+    let family = match name {
+        "N" => FontFamily::Sans,
+        "J" => FontFamily::Cjk,
+        "L" => FontFamily::Arabic,
+        _ => return None,
+    };
+    // At 8 dpmm, ^FO and ^FT coincide when the latter is 3/4 of a
+    // cell lower for all three families (24, 32, 47, 64 and 100 dots).
+    Some(FamilyRequest {
+        family,
+        baseline_ratio: 0.75,
+    })
+}
+
 pub fn is_standard_font(font: &FontInfo) -> bool {
     font.name == "0"
         || font.name == "1"
+        || international_family(&font.name).is_some()
         || bitmap_font_sizes().contains_key(font.name.as_str())
         // Zebra resident scalable fonts (not bitmap, not font-0)
         || matches!(
@@ -77,6 +95,13 @@ pub fn is_bitmap_font(font: &FontInfo) -> bool {
 /// per-designator bitmap knobs the renderer consumes (`advance_mult`,
 /// `dedot_zero`). Unmapped designators log once and fall back to plain mono.
 pub fn resolve_designator(name: &str) -> (FontFace, f64, bool) {
+    if let Some(request) = international_family(name) {
+        let substitute = match request.family {
+            FontFamily::Cjk => FontFace::BitmapSquare,
+            FontFamily::Sans | FontFamily::Arabic => FontFace::Mono,
+        };
+        return (substitute, 1.0, false);
+    }
     let face = match name {
         "0" => FontFace::CondensedBold,
         "1" => FontFace::ScalableMono,
@@ -332,6 +357,9 @@ mod tests {
         assert_eq!(face_of("A"), FontFace::BitmapMono);
         assert_eq!(face_of("H"), FontFace::BitmapMono);
         assert_eq!(face_of("W"), FontFace::Mono);
+        assert_eq!(face_of("N"), FontFace::Mono);
+        assert_eq!(face_of("J"), FontFace::BitmapSquare);
+        assert_eq!(face_of("L"), FontFace::Mono);
     }
 
     #[test]

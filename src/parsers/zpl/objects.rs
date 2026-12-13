@@ -116,8 +116,13 @@ impl Fonts {
         }
     }
     pub fn bind(&self, mut font: FontInfo) -> FontInfo {
+        let family = super::zebra_fonts::international_family(&font.name);
         let calibrated_latin = font.face == crate::elements::font_face::FontFace::CondensedBold;
-        if self.files.is_empty() && self.links.is_empty() && self.properties.is_none() {
+        if family.is_none()
+            && self.files.is_empty()
+            && self.links.is_empty()
+            && self.properties.is_none()
+        {
             if calibrated_latin {
                 static LATIN: std::sync::LazyLock<Arc<FontResources>> =
                     std::sync::LazyLock::new(|| {
@@ -144,12 +149,14 @@ impl Fonts {
             .take(5)
             .collect();
         if calibrated_latin
+            || family.is_some()
             || primary.is_some()
             || !fallbacks.is_empty()
             || self.properties.is_some()
         {
             font.resources = Some(Arc::new(FontResources {
                 calibrated_latin: calibrated_latin && primary.is_none(),
+                family: family.filter(|_| primary.is_none()),
                 primary: primary.map(|f| f.bytes.clone()),
                 native_cell: primary.and_then(|f| f.cell),
                 fallbacks,

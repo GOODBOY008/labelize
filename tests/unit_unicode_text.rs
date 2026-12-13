@@ -1,8 +1,8 @@
 //! Per-instance font lookup, including real glyph and priority checks.
 //! Generate two small test fonts in memory from distinct bitmap outlines.
 use labelize::{
-    elements::LabelElement, parse_labels, render_png_with_text_options, FontRegistry, Language,
-    MissingGlyphPolicy, RenderOptions, TextMode, TextOptions,
+    elements::LabelElement, parse_labels, render_png_with_text_options, FontFamily, FontRegistry,
+    Language, MissingGlyphPolicy, RenderOptions, TextMode, TextOptions,
 };
 use std::sync::Arc;
 
@@ -47,6 +47,141 @@ fn strict() -> TextOptions {
 const SAMPLE: &str = "^XA^FO10,10^A0N,32,32^FD中^FS^XZ";
 const A: &str = "F090F09090";
 const B: &str = "90909090F0";
+
+#[test]
+fn international_j_has_an_embedded_chinese_substitute_without_a_manifest() {
+    let job = "^XA\n^CI28\n^FO20,20^AJN,36,36\n^FD商品：保温杯^FS\n^XZ";
+    for options in [TextOptions::default(), strict()] {
+        let png = draw(job, options.clone()).unwrap();
+        let pixels = image::load_from_memory(&png).unwrap().to_luma8();
+        assert!(pixels.contains(&0));
+        let default_j = job.replace("^FO20,20^AJN,36,36", "^CFJ,36,36^FO20,20");
+        assert_eq!(png, draw(&default_j, options.clone()).unwrap());
+        let named = job.replace("^AJN,36,36", "^A@N,36,36,Z:J.FNT");
+        assert_eq!(png, draw(&named, options).unwrap());
+    }
+}
+
+#[test]
+fn international_designators_use_their_own_family_and_scalable_metrics() {
+    for (id, family, ch) in [
+        ("N", FontFamily::Sans, 'Ж'),
+        ("J", FontFamily::Cjk, '中'),
+        ("L", FontFamily::Arabic, 'ب'),
+    ] {
+        let registry = FontRegistry::builder()
+            .register_bytes("generic", character_font(ch, A), &[])
+            .unwrap()
+            .register_family_bytes(family, "specific", character_font(ch, B), &[])
+            .unwrap()
+            .build()
+            .unwrap();
+        assert_eq!(registry.entries()[1].family(), Some(family));
+        assert!(registry.has_family_defaults());
+        let printer = TextOptions::default().with_font_registry(registry.clone());
+        let options = strict().with_font_registry(registry);
+        let render =
+            |cmd: &str| draw(&format!("^XA^CI28{cmd}^FD{ch}^FS^XZ"), options.clone()).unwrap();
+        let field = format!("^FO20,20^A{id}N,40,28");
+        let expected = render(&field);
+        let raw = format!("^XA^CI28{field}^FD{ch}^FS^XZ");
+        assert_eq!(expected, draw(&raw, printer.clone()).unwrap());
+        let default_font = format!("^XA^CI28^CF{id},40,28^FO20,20^FD{ch}^FS^XZ");
+        assert_eq!(expected, draw(&default_font, printer).unwrap());
+        assert_ne!(expected, render(&format!("^FO20,20^A{id}N,40,40")));
+        assert_eq!(expected, render(&format!("^CF{id},40,28^FO20,20")));
+        assert_eq!(expected, render(&format!("^FO20,20^A@N,40,28,Z:{id}.FNT")));
+        for size in ["", ",0,0", ",40", ",,28"] {
+            assert_eq!(
+                expected,
+                render(&format!("^CF0,40,28^FO20,20^A{id}N{size}"))
+            );
+        }
+        // Labelary uses a common baseline 3/4 of the requested height down
+        // from the field origin, independent of the font's own ascender.
+        assert_eq!(expected, render(&format!("^FT20,50^A{id}N,40,28")));
+        let other = if id == "J" { "N" } else { "J" };
+        assert_ne!(expected, render(&format!("^FO20,20^A{other}N,40,28")));
+        assert_ne!(
+            expected,
+            draw(&format!("^XA^CI28{field}^FD{ch}^FS^XZ"), strict()).unwrap()
+        );
+    }
+}
+
+#[test]
+fn explicit_family_in_printer_mode_does_not_enable_global_fallback() {
+    let generic = FontRegistry::builder()
+        .register_bytes("general", test_font(A), &[])
+        .unwrap()
+        .register_family_bytes(FontFamily::Cjk, "tagged", test_font(B), &["zh-CN"])
+        .unwrap()
+        .build()
+        .unwrap();
+    assert!(!generic.has_family_defaults());
+    let printer = TextOptions::default().with_font_registry(generic.clone());
+    let unicode = strict().with_font_registry(generic);
+    for id in ["J", "0", "N"] {
+        let field = format!("^XA^CI28^FO10,10^A{id}N,32,32^FD中^FS^XZ");
+        let ordinary = draw(&field, TextOptions::default()).unwrap();
+        assert_eq!(draw(&field, printer.clone()).unwrap(), ordinary, "{id}");
+        assert_ne!(draw(&field, unicode.clone()).unwrap(), ordinary, "{id}");
+    }
+}
+
+#[test]
+fn family_locale_selection_is_per_cluster_and_preserves_explicit_overrides() {
+    let registry = FontRegistry::builder()
+        .register_family_bytes(FontFamily::Cjk, "tw", test_font(A), &["zh-Hant"])
+        .unwrap()
+        .register_family_bytes(FontFamily::Cjk, "hk", test_font(B), &["zh-Hant-HK"])
+        .unwrap()
+        .register_family_bytes(FontFamily::Cjk, "jp", test_font(B), &[])
+        .unwrap()
+        .register_family_bytes(FontFamily::Cjk, "another", test_font(A), &[])
+        .unwrap()
+        .register_family_bytes(FontFamily::Cjk, "kana", character_font('あ', B), &[])
+        .unwrap()
+        .build()
+        .unwrap();
+    let options = strict().with_font_registry(registry);
+    let job = "^XA^CI28^FO10,20^AJN,32,32^FD中あ^FS^XZ";
+    let render = |tag: &str| draw(job, options.clone().with_locale(tag).unwrap()).unwrap();
+    let auto = draw(job, options.clone()).unwrap();
+    assert_eq!(auto, render("ja-JP"));
+    assert_eq!(auto, render("zh-Hant-HK-u-nu-latn"));
+    assert_ne!(auto, render("zh-Hant-TW"));
+    assert_eq!(render("zh-Hant"), render("zh-Hant-TW"));
+    assert_eq!(
+        auto,
+        draw(&job.replace("^AJN", "^CWX,Z:J.FNT^AXN"), options.clone()).unwrap()
+    );
+    for cmd in [
+        "^CWJ,R:T.FNT^AJN,32,32",
+        "^CWJ,R:T.FNT^CFJ,32,32",
+        "^FLR:T.FNT,Z:J.FNT,1^AJN,32,32",
+    ] {
+        let linked = format!(
+            "~DBR:T.FNT,N,5,4,4,4,1,TEST,#4E2D.5.4.0.4.4.{A}^XA^CI28^FO10,20{cmd}^FD中^FS^XZ"
+        );
+        assert_eq!(
+            draw(&linked, options.clone()).unwrap(),
+            draw(&linked, strict()).unwrap(),
+            "{cmd}"
+        );
+    }
+    // A missing named file is still a request for the current default font.
+    let named = job.replace("^AJN,32,32", "^CF0,32,32^A@N,32,32,R:J.TTF");
+    let default = job.replace("^AJN,32,32", "^A0N,32,32");
+    assert_eq!(
+        draw(&named, strict()).unwrap(),
+        draw(&default, strict()).unwrap()
+    );
+    assert!(draw(&job.replace("中あ", "𠀀"), options)
+        .unwrap_err()
+        .to_string()
+        .contains("U+20000"));
+}
 
 #[test]
 fn locale_lookup_follows_exact_parent_untagged_and_registration_order() {

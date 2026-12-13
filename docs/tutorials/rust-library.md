@@ -96,6 +96,22 @@ let text = TextOptions::unicode()
     .with_missing_glyph_policy(MissingGlyphPolicy::Error);
 ```
 
+For a [family-specific override](../LANGUAGES.md#labelary-international-fonts),
+register the default and regional variants in the same registry.
+
+```rust
+use labelize::{FontFamily, FontRegistry, TextOptions};
+
+let fonts = FontRegistry::builder()
+    .with_embedded_fonts()
+    .register_family_bytes(FontFamily::Cjk, "jp",
+        std::fs::read("output/noto/NotoSansCJKjp-Regular.otf")?, &[])?
+    .register_family_bytes(FontFamily::Cjk, "sc",
+        std::fs::read("output/noto/NotoSansCJKsc-Regular.otf")?, &["zh-CN", "zh-Hans"])?
+    .build()?;
+let text = TextOptions::unicode().with_font_registry(fonts).with_locale("zh-CN")?;
+```
+
 ### Render a filled printer template
 
 Load a Studio export with `PrintTemplate::load`, then call `fill` with

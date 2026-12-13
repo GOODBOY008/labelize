@@ -57,10 +57,13 @@ export function lz_render_output(
   scale: number, all_pages: boolean,
 ): Uint8Array;
 
+export type FontFamily = "sans" | "cjk" | "arabic";
+
 /** Registration validates and copies each font. Release the registry after its last render. */
 export class FontRegistry {
   constructor();
   registerBytes(id: string, bytes: Uint8Array, locales: readonly string[]): void;
+  registerFamilyBytes(family: FontFamily, id: string, bytes: Uint8Array, locales: readonly string[]): void;
   free(): void;
 }
 
@@ -68,6 +71,7 @@ export interface TextOptions {
   textMode?: "printer" | "unicode";
   locale?: string;
   strictGlyphs?: boolean;
+  /** Printer mode only uses untagged defaults for explicitly requested families. */
   fonts?: FontRegistry;
 }
 

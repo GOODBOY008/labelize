@@ -2,7 +2,8 @@
 
 `AndroidSmoke.java` exercises the Kotlin/JNI boundary on a host JVM. It checks
 Unicode mode, strict missing-glyph errors, custom font order, locale matching,
-registry isolation, vector PNG dimensions, PDF output and a multipage request.
+family routing for ZPL `N`, `J` and `L`, registry isolation, vector PNG dimensions,
+PDF output and a multipage request.
 Run from the repository root so the test can read the bundled DejaVu fixtures.
 
 Build `android/Cargo.toml` for the host and assemble the Android library as

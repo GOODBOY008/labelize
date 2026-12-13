@@ -29,10 +29,12 @@ impl TextArgs {
         let mut options =
             TextOptions::from_params(&self.text_mode, self.locale.as_deref(), self.strict_glyphs)
                 .map_err(|e| e.to_string())?;
-        if self.fonts.font_config.is_some() && !options.is_unicode() {
-            return Err("--font-config requires --text-mode unicode".into());
-        }
         if let Some(registry) = self.fonts.load()? {
+            if !options.is_unicode() && !registry.has_family_defaults() {
+                return Err(
+                    "--font-config requires a default font family or --text-mode unicode".into(),
+                );
+            }
             options = options.with_font_registry(registry);
         }
         Ok(options)
@@ -41,7 +43,7 @@ impl TextArgs {
 
 #[derive(Args)]
 pub(super) struct FontArgs {
-    /// JSON manifest of local fonts for Unicode mode (paths relative to the manifest)
+    /// Local font families and Unicode fallbacks (paths relative to the JSON manifest)
     #[arg(long)]
     font_config: Option<PathBuf>,
 }
@@ -67,6 +69,7 @@ struct Manifest {
 struct FontEntry {
     id: String,
     path: PathBuf,
+    family: Option<String>,
     #[serde(default)]
     locales: Vec<String>,
 }
@@ -87,9 +90,18 @@ fn load_manifest(path: &Path) -> Result<FontRegistry, String> {
         let path = directory.join(&entry.path);
         let bytes = read_font(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let locales: Vec<_> = entry.locales.iter().map(String::as_str).collect();
-        builder = builder
-            .register_bytes(&entry.id, bytes, &locales)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
+        builder = match entry.family {
+            Some(family) => builder.register_family_bytes(
+                family
+                    .parse()
+                    .map_err(|e: labelize::LabelizeError| e.to_string())?,
+                &entry.id,
+                bytes,
+                &locales,
+            ),
+            None => builder.register_bytes(&entry.id, bytes, &locales),
+        }
+        .map_err(|e| format!("{}: {e}", path.display()))?;
     }
     builder.build().map_err(|e| e.to_string())
 }

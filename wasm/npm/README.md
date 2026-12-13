@@ -69,9 +69,40 @@ BCP 47 locale tags, or an empty array for a general fallback. Fonts of
 equal priority are tried in registration order. Each registry belongs to
 its caller and can be reused across renders.
 
-Omit `locale` for automatic selection. Set `strictGlyphs: true` to throw a
-`1:` error for missing glyphs. Locale, strict checks and registered fonts
-require Unicode mode. The setting leaves printer job bytes intact.
+For ZPL, `registerFamilyBytes` scopes a face to the
+Labelary designator `N` (`"sans"`), `J` (`"cjk"`) or `L` (`"arabic"`).
+In default Printer mode, `^CI28` decodes UTF-8 and an explicit `^AJN`
+selects the untagged CJK face. With no pack, the embedded bitmap subset
+covers common Chinese characters. If you supply a registry in Printer mode,
+include at least one untagged family default. Tagged entries and general
+fallback fonts are ignored. Use Unicode mode to select a regional variant.
+
+The optional
+[regional Noto pack](https://github.com/GOODBOY008/labelize/blob/main/docs/LANGUAGES.md#labelary-international-fonts)
+is available separately. Keep its license notices when distributing fonts.
+
+With the imports from the previous example and the optional pack under
+`output/noto/`, use the JP font by default and the SC font for `zh-CN`.
+
+```js
+const regional = new FontRegistry();
+try {
+  regional.registerFamilyBytes("cjk", "jp", readFileSync("output/noto/NotoSansCJKjp-Regular.otf"), []);
+  regional.registerFamilyBytes("cjk", "sc", readFileSync("output/noto/NotoSansCJKsc-Regular.otf"), ["zh-CN", "zh-Hans"]);
+  const src = new TextEncoder().encode("^XA\n^CI28\n^FO20,20^AJN,36,36\n^FD商品：保温杯^FS\n^XZ");
+  const png = lz_render_output_with_text_options(
+    src, 60, 25, 8, true, false, "zpl", "raster", 1, false,
+    { fonts: regional },
+  );
+} finally {
+  regional.free();
+}
+```
+
+To use the SC face, pass
+`{ textMode: "unicode", locale: "zh-CN", fonts: regional }`.
+Set `strictGlyphs: true` to throw a `1:` error for missing glyphs. Locale
+and strict checks require Unicode mode. The printer job bytes stay intact.
 
 ### Fill a printer template
 

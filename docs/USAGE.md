@@ -97,9 +97,11 @@ labelize convert label.zpl --width 100 --height 150 --dpmm 12
 | `--strict-glyphs` | off | Fail if a required glyph is unavailable |
 | `--font-config` | none | Load local fonts from a [JSON manifest](#custom-fonts) |
 
-The last three options require `--text-mode unicode` on `convert` and
-`template render`. Text mode works independently of `--mode raster` or
-`--mode vector`.
+The default Printer mode accepts `--font-config` for explicit font families
+such as [ZPL font J](LANGUAGES.md#labelary-international-fonts). Supply at
+least one untagged family entry. General fallback, `--locale` and
+`--strict-glyphs` require `--text-mode unicode` on `convert` and `template render`.
+Text mode works independently of `--mode raster` or `--mode vector`.
 
 ### Multi-label files
 
@@ -134,8 +136,12 @@ own font files at the indicated paths, relative to that manifest.
 ```
 
 Use unique nonempty IDs and single-face TTF or OpenType outline fonts with
-a Unicode character map, up to 16 MiB each. Omit `locales` for a general
-fallback. The array order sets priority within each
+a Unicode character map, up to 16 MiB each. Omit `family` for a general
+fallback. Set `family` to `sans`, `cjk` or `arabic` to target a
+[Labelary international font](LANGUAGES.md#labelary-international-fonts).
+For example, `{"id":"sc","family":"cjk","path":"sc.otf","locales":["zh-Hans","zh-CN"]}`
+overrides the untagged `cjk` face for the specified locales. Omit `locales`
+for the family default. The array order sets priority within each
 [matching locale](LANGUAGES.md#how-fonts-are-chosen).
 
 ```sh
@@ -143,8 +149,10 @@ labelize convert product.zpl --text-mode unicode --locale ja-JP --strict-glyphs 
 labelize serve --font-config fonts.json
 ```
 
-The native server loads and validates the manifest once at startup. Its fonts
-are available to Unicode requests only. Restart it after changing the fonts.
+The native server loads and validates the manifest once at startup. An
+ordinary `POST /convert` can select a configured family directly through ZPL.
+Unicode requests can also select regional variants and general fallbacks.
+Restart the server after changing the fonts.
 HTTP clients cannot supply local font paths or upload additional fonts.
 
 ---

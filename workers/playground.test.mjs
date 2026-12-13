@@ -234,10 +234,13 @@ test('Unicode settings follow PNG/PDF requests and shared links, independently o
   assert.equal(customLocale.parentElement.hidden, true);
   assert.equal(query().get('text_mode'), 'unicode');
   assert.equal(query().has('locale'), false);
-  for (const locale of ['zh-Hans', 'zh-Hant', 'ja']) {
+  for (const locale of ['zh-Hans', 'zh-Hant', 'zh-HK', 'ja', 'ko']) {
     textLocale.value = locale;
     textLocale.listeners.change();
     assert.equal(query().get('locale'), locale);
+    context.restoreTextSettings('unicode', locale, false);
+    assert.equal(textLocale.value, locale);
+    assert.equal(customLocale.parentElement.hidden, true);
   }
   textLocale.value = 'custom';
   textLocale.listeners.change();
@@ -340,7 +343,9 @@ test('bundled documentation is self-contained, with resolvable routes and runnab
     }
   }
   const examples = pages.flatMap(page => [...page.html.matchAll(/class="doc-try" data-language="([^"]+)" data-width="([^"]+)" data-height="([^"]+)" data-dpmm="([^"]+)"/g)]);
-  assert.deepEqual(examples.map(match => match[1]), ['zpl', 'epl', 'tspl', 'cpcl']);
+  assert.deepEqual(examples.map(match => match[1]), ['zpl', 'epl', 'tspl', 'cpcl', 'zpl']);
+  const chinese = pages.find(page => page.html.includes('^XA\n^CI28\n^FO20,20^AJN,36,36\n^FD商品：保温杯^FS\n^XZ'));
+  assert.ok(chinese?.html.includes('data-language="zpl" data-width="60" data-height="25" data-dpmm="8"'));
   for (const [, , width, height, dpmm] of examples) {
     assert.ok(Number(width) > 0 && Number(height) > 0);
     assert.ok([6, 8, 12, 24].includes(Number(dpmm)));

@@ -44,11 +44,17 @@ impl FontResolver {
         resources: &FontResources,
         options: &TextOptions,
     ) -> Result<Vec<FontSource>, LabelizeError> {
-        let mut sources = vec![resources
-            .primary
-            .clone()
-            .map(FontSource::Supplied)
-            .unwrap_or(FontSource::Resident(text.font.face))];
+        // An international face denotes a family request. Its resident
+        // substitute must not hide a registered regional variant, even for
+        // characters present in both fonts. Actual downloaded fonts and
+        // their explicit links always retain priority.
+        let family = resources.family.map(|request| request.family);
+        let mut sources = Vec::new();
+        if let Some(bytes) = &resources.primary {
+            sources.push(FontSource::Supplied(bytes.clone()));
+        } else if family.is_none() {
+            sources.push(FontSource::Resident(text.font.face));
+        }
         sources.extend(
             resources
                 .fallbacks
@@ -56,7 +62,7 @@ impl FontResolver {
                 .cloned()
                 .map(FontSource::Supplied),
         );
-        if !options.is_unicode() {
+        if family.is_none() && !options.is_unicode() {
             if !resources.fallbacks.is_empty() {
                 sources.push(FontSource::Resident(FontFace::CondensedBold));
             }
@@ -87,15 +93,26 @@ impl FontResolver {
                 return Ok(sources);
             }
         }
-        for entry in options.fonts.candidates(options.locale()) {
+        // An explicit family is part of the field, independent of automatic
+        // fallback. Printer mode may use only that family's untagged faces.
+        for entry in options
+            .fonts
+            .candidates(family, options.locale(), options.is_unicode())
+        {
             let before = pending.len();
             pending.retain(|cluster| !covers_cluster(cluster, |c| entry.covers(c)));
             if pending.len() < before {
                 sources.push(FontSource::Supplied(entry.bytes.clone()));
             }
-            if pending.is_empty() {
+            if pending.is_empty() && !sources.is_empty() {
                 return Ok(sources);
             }
+        }
+        if family.is_some() {
+            sources.push(FontSource::Resident(text.font.face));
+        }
+        if !options.is_unicode() {
+            return Ok(sources);
         }
         for &face in options.fonts.embedded_faces() {
             if !sources.contains(&FontSource::Resident(face)) {
