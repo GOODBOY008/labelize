@@ -81,11 +81,12 @@ fn diff_report_labels() {
 
 #[test]
 fn diff_report_unit() {
+    let report = Report::new("unit", "Unit fixtures");
     let dir = common::render_helpers::unit_dir();
     for &(ext, name, _) in language_goldens::FIXED_REFERENCES {
         language_goldens::require_fixture(&dir, ext, name);
     }
-    forward(Report::new("unit", "Unit fixtures"), unit());
+    forward(report, unit());
 }
 
 #[test]
