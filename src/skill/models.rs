@@ -60,7 +60,7 @@ pub struct DiffReportEntry {
     pub actual_dims: (u32, u32),
     pub expected_dims: (u32, u32),
     pub status: DiffStatus,
-    /// Tolerance from DIFF_THRESHOLDS.md (if available).
+    /// Golden limit from the report, or from legacy threshold documentation.
     pub tolerance: Option<f64>,
 }
 

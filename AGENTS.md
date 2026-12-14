@@ -169,16 +169,20 @@ cargo test --test e2e_golden
 git status --short -- testdata/
 ```
 
-Review **all four reports** in `testdata/diffs/` and the changed comparisons.
-The reference is on the left and Labelize output on the right. Inspect
-`*_diff.png` masks for the locations of differences.
+Review [all four reports](testdata/diffs/README.md) and the changed comparisons.
+Each suite groups rows by printer language. Under
+`testdata/diffs/<suite>/<language>/`, `<name>.png` shows the reference on
+the left and Labelize on the right. In `<name>_diff.png`, red marks differences.
+Use the reported limits to assess regressions. `REPORT ONLY` means the case
+has no golden threshold. Open `output/diffs/<suite>.html` locally for search,
+filtering, sorting, zoom and mask inspection.
 
 | Report | Inputs and comparison policy |
 | --- | --- |
-| `diff_report_labels.txt` | Carrier and real-world fixtures from `testdata/labels/`. Compare ZPL previews against Labelary. |
-| `diff_report_unit.txt` | Focused fixtures from `testdata/unit/`. Check the canvas and reference selected by the test for each language. |
-| `diff_report_labelary_i18n.txt` | [Labelary FAQ](testdata/labelary_i18n/README.md) captures with original canvas sizes, page differences and foreground overlap. |
-| `diff_report_reverse.txt` | Fixed output bytes and exact round-trip pixels from `testdata/reverse/`. |
+| [Carrier labels](testdata/diffs/labels/README.md) | Carrier examples from `testdata/labels/`. Compare ZPL previews against Labelary. |
+| [Unit fixtures](testdata/diffs/unit/README.md) | Focused fixtures from `testdata/unit/`. Check the canvas and reference for each language. |
+| [International text](testdata/diffs/labelary_i18n/README.md) | [Labelary FAQ](testdata/labelary_i18n/README.md) captures with original canvas sizes, page differences and foreground overlap. |
+| [Reverse encoding](testdata/diffs/reverse/README.md) | Fixed output bytes and exact round-trip pixels from `testdata/reverse/`. |
 
 - For ordinary ZPL comparisons in **both** directories, use
   `default_options()` at 8 dpmm (813 × 1626 dots). The Labelary request
@@ -191,8 +195,9 @@ The reference is on the left and Labelize output on the right. Inspect
   [language goldens](tests/common/language_goldens.rs).
 - The ordinary forward diff counts pixels with a channel difference above
   32. Exact comparisons have separate rules. Check the enforced tolerances
-  in [e2e_golden](tests/e2e_golden.rs) and keep
-  [documented thresholds](docs/DIFF_THRESHOLDS.md) in sync. Do not relax
+  in the [label](tests/golden/labels.rs) and [unit](tests/golden/unit.rs)
+  registries and [fixed reference list](tests/common/language_goldens.rs).
+  Document the [comparison policy](docs/DIFF_THRESHOLDS.md). Do not relax
   tolerances or replace a reference just to pass a test.
 - **Commit changed comparison PNGs and reports with the rendering change.**
   CI regenerates them and rejects a dirty `testdata/`.
@@ -205,11 +210,12 @@ from Labelary. Existing PNGs and fixed independent references are preserved.
 cargo test --test e2e_labelary bootstrap_golden_pngs -- --ignored --nocapture
 ```
 
-Add the golden case, document its [provenance](docs/TEST_CORPUS.md) and
-tolerance, then run the workflow above. Include the source and reference
-PNG. Check bootstrap logs because missing references can trigger network
-requests or local renderer baselines during regular tests. Identify those
-baselines explicitly. See [TSPL baselines](docs/TSPL_BASELINES.md) and
+Register the case and its tolerance in the appropriate suite. Document its
+[provenance](docs/TEST_CORPUS.md), then run the workflow above. Include the
+source and reference PNG. Check bootstrap logs because missing references
+can trigger network requests or local renderer baselines during regular
+tests. Identify those baselines explicitly. See
+[TSPL baselines](docs/TSPL_BASELINES.md) and
 [CPCL and DPL references](docs/TEST_CORPUS.md#cpcl-and-dpl).
 
 ## Checks by change

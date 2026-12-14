@@ -40,14 +40,14 @@ this file defines what changes per language.
 
 ### Phase 1: Scan
 
-1. `cargo test --test e2e_diff_report -- --nocapture` — CPCL rows live in
-   `testdata/diffs/diff_report_unit.txt` with ext `cpcl`.
-2. Cross-reference tolerances in `docs/DIFF_THRESHOLDS.md`; corpus
-   provenance in `docs/TEST_CORPUS.md#cpcl-and-dpl` (real corpus = the
-   Labelixa/thermal-printer-examples MIT collection).
-3. Highest diff first; `cpcl_shipping` (16.12%) and
-   `cpcl_real_asset_tag` (17.76%) are dominated by font-substitute width
-   — measure before touching code (Phase 2 step 6).
+1. Run `cargo test --test e2e_diff_report -- --nocapture` and review the
+   [CPCL rows](../../../testdata/diffs/unit/README.md#cpcl) for measured
+   differences and limits. Masks are in `testdata/diffs/unit/cpcl/`.
+2. Check [comparison rules](../../../docs/DIFF_THRESHOLDS.md) and
+   [fixture provenance](../../../docs/TEST_CORPUS.md#cpcl-and-dpl).
+3. Start with the highest difference. For `cpcl_shipping` and
+   `cpcl_real_asset_tag`, measure substitute font widths before changing
+   the renderer (Phase 2 step 6).
 
 ### Phase 2: Analyze
 
@@ -91,14 +91,16 @@ this file defines what changes per language.
 11. Verify loop: `cargo build` → snippet render →
     `cargo test --test e2e_golden -- golden_cpcl` → full
     `cargo test --all-features` → `cargo test --test e2e_diff_report`.
-    **Other languages' goldens must stay byte-identical** (`git status
-    testdata/` may show only cpcl_* changes).
+    Verify that other languages' goldens stay byte-identical. Review
+    `testdata/diffs/unit/cpcl/` and the CPCL rows in the unit report.
 12. Regressions → revert, next approach. Improvement → keep, re-measure,
     record before/after in the commit message.
 
 ### Phase 5: Finalize
 
-13. Update `docs/DIFF_THRESHOLDS.md` (new diff%, tolerance slightly above).
+13. Review the regenerated report. Tighten a limit only after a verified
+    improvement. Use `tests/golden/unit.rs` or the fixed reference list in
+    `tests/common/language_goldens.rs` and regenerate the report after edits.
 14. Full suite + fmt + clippy. Commit with before/after numbers.
 
 ## CPCL-specific gotchas

@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Labelize · Golden comparisons</title>
+<style>
+* { box-sizing:border-box }
+:root { font:14px/1.45 system-ui,sans-serif; color:#18243a; --line:#dbe1ea; --muted:#546479; --blue:#184bbf }
+body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:column }
+h1,h2,p { margin:0 }
+header,nav,.row,footer,.tools,.fixture { display:flex; align-items:center; gap:10px }
+header { padding:14px 22px; border-bottom:1px solid var(--line); flex-wrap:wrap; justify-content:space-between }
+h1 { font-size:17px; letter-spacing:-.4px }
+h1 span { font-weight:500; color:var(--muted) }
+nav { gap:4px; flex-wrap:wrap }
+button,select,input { font:inherit; color:inherit; background:white; border:1px solid #cbd4df; border-radius:6px; padding:7px 9px; min-width:0 }
+button,select,label { cursor:pointer }
+button { border-color:transparent }
+button:hover,select:hover { background:#f3f6fa }
+:focus-visible { outline:2px solid var(--blue); outline-offset:-2px }
+nav button { color:var(--muted); font-size:13px; font-weight:550 }
+nav [aria-pressed=true] { background:#192842; color:white }
+main { display:grid; grid-template-columns:clamp(307px,25%,390px) 1fr; flex:1; min-height:0 }
+aside,article { min-width:0; min-height:0; display:flex; flex-direction:column }
+aside { border-right:1px solid var(--line) }
+.filters { padding:16px; display:grid; grid-template-columns:1fr 1fr; gap:10px }
+#search { grid-column:1/-1 }
+select { font-size:13px }
+.list-head { justify-content:space-between; font-size:12px; font-weight:600; padding:0 17px 9px; color:var(--muted) }
+#fixtures { overflow:auto; border-top:1px solid var(--line); padding:4px 7px }
+.fixture { width:100%; gap:7px; padding:10px 9px; font-size:13px; text-align:left; font-variant-numeric:tabular-nums }
+.fixture[aria-current=true] { background:#e7efff; color:#113d9b; font-weight:600 }
+.name { margin-right:auto; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+small { font-size:10px; color:var(--muted); font-weight:600 }
+.pass { color:#007553; background:#e1f6ec }
+.fail { color:#b32234; background:#ffe4e7 }
+.only { color:#74511a; background:#fff1d1 }
+.fixture span:first-child { background:none; font-weight:700 }
+.details { padding:18px 22px 14px }
+h2 { font:600 18px/1.4 ui-monospace,monospace; overflow-wrap:anywhere }
+#status { font-size:11px; font-weight:700; padding:3px 8px; border-radius:5px; white-space:nowrap; margin-left:auto }
+#metrics { flex-wrap:wrap; gap:6px 24px; margin-top:10px; font-size:13px; color:var(--muted); font-variant-numeric:tabular-nums }
+strong { font-weight:650; color:#192842 }
+.tools,footer { border-top:1px solid var(--line); padding:10px 22px; flex-wrap:wrap; color:var(--muted); font-size:13px }
+.tools { gap:8px 14px }
+.tools small { font-size:12px }
+label { display:flex; align-items:center; gap:6px; margin-left:auto }
+#overlay { margin:0; accent-color:#d82134; width:15px; height:15px }
+#stage { container-type:size; display:flex; flex:1; padding:18px; overflow:auto; background:#ebeff5; border-top:1px solid var(--line) }
+#sheet { margin:auto; position:relative; flex:none; background:white; box-shadow:0 2px 9px #18243a26,0 0 0 1px #18243a18 }
+#pair { display:block; width:100% }
+#mark { position:absolute; top:0; opacity:.85; pointer-events:none }
+footer { gap:8px 20px }
+a { color:var(--blue); text-underline-offset:3px }
+a:hover { text-decoration-thickness:2px }
+[hidden] { display:none }
+#empty { padding:28px; color:var(--muted) }
+@media (max-width:760px) {
+  body { height:auto }
+  main { display:block }
+  aside { border:0; border-bottom:1px solid var(--line) }
+  header,.details,.tools,footer,.filters { padding:10px 12px }
+  nav { gap:0 }
+  nav button { font-size:12px; padding:6px }
+  .list-head { display:none }
+  #fixtures { display:flex; gap:4px }
+  .fixture { width:auto; max-width:90vw; flex:none }
+  article { height:76vh; min-height:510px }
+  #stage { padding:10px }
+  .tools .dims { width:100% }
+  label { margin-left:0 }
+  #zoom { margin-left:auto }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Labelize <span id="title"></span></h1>
+  <nav id="statuses" aria-label="Filter by result"></nav>
+</header>
+<main>
+  <aside aria-label="Fixtures">
+    <div class="filters">
+      <input id="search" type="search" placeholder="Find a fixture…" aria-label="Find a fixture">
+      <select id="language" aria-label="Language"><option value="">All languages</option></select>
+      <select id="order" aria-label="Sort fixtures">
+        <option value="diff">Largest diff</option>
+        <option value="margin">Closest to limit</option>
+        <option value="name">Name A–Z</option>
+      </select>
+    </div>
+    <div class="row list-head"><span id="count" aria-live="polite"></span>Page diff</div>
+    <div id="fixtures"></div>
+  </aside>
+  <p id="empty" hidden>No matching fixtures. Try a different name or filter.</p>
+  <article aria-label="Comparison">
+    <div class="details" aria-live="polite">
+      <div class="row"><small id="lang"></small><h2></h2><span id="status"></span></div>
+      <div class="row" id="metrics"></div>
+    </div>
+    <div class="tools">
+      <div class="dims">Left · Reference <small id="expected"></small>　Right · Labelize <small id="actual"></small></div>
+      <label><input type="checkbox" id="overlay">Mark changes in red</label>
+      <select id="zoom" aria-label="Zoom"><option value="0">Fit</option><option value="1">100%</option><option value="2">200%</option></select>
+    </div>
+    <div id="stage" tabindex="0" aria-label="Scrollable comparison">
+      <div id="sheet"><img id="pair" alt="Reference and Labelize output"><img id="mark" alt="Changed pixels" hidden></div>
+    </div>
+    <footer>
+      <a id="source">Source</a><a id="reference">Reference PNG</a>
+      <a id="comparison">Comparison PNG</a><a id="mask">Mask PNG</a>
+    </footer>
+  </article>
+</main>
+<script type="application/json" id="report-data">__REPORT_JSON__</script>
+<script>
+const $ = id => document.getElementById(id);
+const {title, rows} = JSON.parse($('report-data').textContent);
+document.title = title + ' · Labelize';
+$('title').textContent = ' / ' + title;
+const percent = n => n === 0 ? '0%' : n < 0.0001 ? '<0.0001%' : n.toFixed(4) + '%';
+const margin = r => r.limit === null ? Infinity : Math.min(r.limit - r.diff, r.minInk === null ? Infinity : r.ink - r.minInk);
+const byName = (a,b) => a.name.localeCompare(b.name) || a.language.localeCompare(b.language);
+const sorters = { name:byName, diff:(a,b) => b.diff-a.diff || byName(a,b), margin:(a,b) => margin(a)-margin(b) || byName(a,b) };
+const styles = {'PASS':'pass', 'FAIL':'fail', 'REPORT ONLY':'only'};
+const symbols = {'PASS':'✓', 'FAIL':'✕', 'REPORT ONLY':'–'};
+let current, statusFilter = '';
+for (const lang of [...new Set(rows.map(r => r.language))].sort()) $('language').add(new Option(lang,lang));
+for (const [value,label] of [['','All'],['PASS','Passed'],['FAIL','Failed'],['REPORT ONLY','Report only']]) {
+  const count = rows.filter(r => !value || r.status === value).length;
+  if (!count && value === 'REPORT ONLY') continue;
+  const button = document.createElement('button');
+  button.textContent = label + ' ' + count;
+  button.value = value;
+  button.onclick = () => { statusFilter = value; filter(); };
+  $('statuses').append(button);
+}
+function filter() {
+  for (const b of $('statuses').children) b.setAttribute('aria-pressed', b.value === statusFilter);
+  const q = $('search').value.trim().toLowerCase(), lang = $('language').value;
+  const matches = rows.filter(r => r.name.toLowerCase().includes(q) && (!lang || r.language === lang)
+    && (!statusFilter || r.status === statusFilter)).sort(sorters[$('order').value]);
+  $('count').textContent = 'Fixtures · ' + matches.length;
+  $('empty').hidden = !!matches.length;
+  document.querySelector('article').hidden = !matches.length;
+  $('fixtures').replaceChildren();
+  if (!matches.includes(current)) current = matches[0];
+  for (const r of matches) {
+    const b = document.createElement('button');
+    b.className = 'fixture';
+    b.tabIndex = -1;
+    b.title = r.name + ' · ' + r.status;
+    b.setAttribute('aria-label', r.name + ' ' + r.language + ' ' + r.status + ' ' + percent(r.diff));
+    b.innerHTML = '<span></span><span class="name"></span><small></small>';
+    b.firstChild.className = styles[r.status];
+    b.firstChild.textContent = symbols[r.status];
+    b.children[1].textContent = r.name;
+    b.lastChild.textContent = r.language;
+    b.append(percent(r.diff));
+    b.onclick = () => show(r,b);
+    $('fixtures').append(b);
+    if (r === current) show(r,b);
+  }
+}
+function show(r,button) {
+  current = r;
+  const previous = $('fixtures').querySelector('[aria-current]');
+  if (previous) { previous.removeAttribute('aria-current'); previous.tabIndex = -1; }
+  button.tabIndex = 0;
+  button.setAttribute('aria-current','true');
+  button.scrollIntoView({block:'nearest',inline:'nearest'});
+  document.querySelector('h2').textContent = r.name;
+  $('lang').textContent = r.language;
+  $('status').className = styles[r.status];
+  $('status').textContent = r.status;
+  $('metrics').replaceChildren();
+  function metric(name,value,limit='') {
+    const el = document.createElement('span'), bold = document.createElement('strong');
+    bold.textContent = value;
+    el.append(name + ' ',bold,limit);
+    $('metrics').append(el);
+  }
+  metric('Page diff',percent(r.diff),r.limit === null ? ' · no limit' : ' / ' + r.limit + '% max');
+  if (r.ink !== null) metric('Ink IoU',percent(r.ink),' / ' + r.minInk + '% min');
+  if (r.font !== null) metric('Font',r.font);
+  metric('Channel delta',r.exact ? 'any change' : '> 32');
+  $('expected').textContent = r.expectedWidth + '×' + r.expectedHeight;
+  $('actual').textContent = r.width + '×' + r.height;
+  for (const key of ['source','reference','comparison','mask']) $(key).href = r[key];
+  $('pair').src = r.comparison;
+  $('mark').src = r.mask;
+  // The mask covers the common extent, starting at the top left of the rendered half.
+  const width = r.expectedWidth + 4 + r.width;
+  $('mark').style.left = (r.expectedWidth + 4) / width * 100 + '%';
+  $('mark').style.width = Math.min(r.width,r.expectedWidth) / width * 100 + '%';
+  zoom();
+}
+function zoom() {
+  const w = current.expectedWidth + 4 + current.width, h = Math.max(current.height,current.expectedHeight);
+  const scale = Number($('zoom').value);
+  $('sheet').style.width = scale ? w * scale + 'px' : 'min(100%, ' + w/h * 100 + 'cqh, ' + w + 'px)';
+  $('stage').scrollTo(0,0);
+}
+$('fixtures').onkeydown = event => {
+  const previous = ['ArrowUp','ArrowLeft'].includes(event.key);
+  if (!previous && !['ArrowDown','ArrowRight'].includes(event.key)) return;
+  event.preventDefault();
+  const next = previous ? event.target.previousElementSibling : event.target.nextElementSibling;
+  if (next) { next.focus(); next.click(); }
+};
+$('zoom').onchange = zoom;
+$('overlay').onchange = () => { $('mark').hidden = !$('overlay').checked; };
+$('search').oninput = $('language').onchange = $('order').onchange = filter;
+filter();
+</script>
+</body>
+</html>

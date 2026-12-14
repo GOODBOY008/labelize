@@ -33,9 +33,9 @@ rendering accuracy, not to weaken the test harness.
 - Renderer / drawing: `src/drawers/`
 - Font handling: `src/assets/`
 
-Threshold updates in `docs/DIFF_THRESHOLDS.md` are only allowed **after** a rendering fix
-genuinely lowers the diff percentage — set the new tolerance slightly above the new measured
-diff, never raise it to paper over a regression.
+Tighten a limit only after a verified improvement. Use the case registry in
+`tests/golden/labels.rs` or `tests/golden/unit.rs`. Fixed unit limits live in
+`tests/common/language_goldens.rs`. Never raise a limit to hide a regression.
 
 ## When to Use
 
@@ -55,9 +55,9 @@ Before starting, ensure:
 
 ### Phase 1: Scan — Identify High-Diff Labels
 
-1. **Read the diff report** from [label report](../../../testdata/diffs/diff_report_labels.txt) and [unit report](../../../testdata/diffs/diff_report_unit.txt)
+1. **Read the differences and limits** in the [carrier report](../../../testdata/diffs/labels/README.md#zpl) and [unit report](../../../testdata/diffs/unit/README.md#zpl). A `REPORT ONLY` case has no golden limit.
 
-2. **Read the tolerance thresholds** from [docs/DIFF_THRESHOLDS.md](../../../docs/DIFF_THRESHOLDS.md)
+2. **Check comparison rules and fixture notes** in [docs/DIFF_THRESHOLDS.md](../../../docs/DIFF_THRESHOLDS.md)
 
 3. **Identify target labels** — either a specific label from the user's request, or all labels with diff > 1%:
    - List labels sorted by diff percentage (highest first)
@@ -75,7 +75,7 @@ Before starting, ensure:
    Use src/skill/snippet_extractor.rs → group_commands_into_spans() to group into element spans
    ```
 
-7. **Inspect the diff image** at `testdata/diffs/<name>_diff.png` — red pixels show where rendering differs from Labelary
+7. **Inspect the diff image** at `testdata/diffs/<suite>/zpl/<name>_diff.png`. Choose `labels` or `unit` to match the source directory. Red pixels mark differences.
 
 8. **Correlate diff regions with elements** using `src/skill/element_analyzer.rs`:
    - Parse the ZPL to get `LabelInfo`
@@ -202,9 +202,9 @@ For each high-diff element, starting with the highest contributor:
 
 ### Phase 5: Finalize — Update Thresholds and Report
 
-23. **Update diff thresholds** in [docs/DIFF_THRESHOLDS.md](../../../docs/DIFF_THRESHOLDS.md):
-    - Set new diff% values for improved labels
-    - Set new tolerance ceilings slightly above the new diff%
+23. **Review limits** in the case registry. After a verified improvement,
+    leave some headroom above the new measurement when tightening a limit.
+    Document any new explanation in [fixture notes](../../../docs/DIFF_THRESHOLDS.md).
 
 24. **Regenerate diff images:**
     ```bash
@@ -218,8 +218,8 @@ For each high-diff element, starting with the highest contributor:
 
 26. **Commit all changes** including:
     - Source code fixes
-    - Updated `docs/DIFF_THRESHOLDS.md`
-    - Updated diff images in `testdata/diffs/`
+    - Changes to limits and fixture notes, if applicable
+    - Regenerated reports and images in `testdata/diffs/`
     - New snippet files in `testdata/unit/` (if useful for ongoing debugging)
 
 ## Auto-Fix Loop Strategy
@@ -288,12 +288,12 @@ The skill uses Rust utilities in `src/skill/`:
     Changes:
     - src/parsers/zpl_parser.rs: correct ^FO y-offset calculation for rotated fields
     - src/barcodes/code128.rs: remove extra quiet zone module on right side
-    - docs/DIFF_THRESHOLDS.md: update tolerances for amazon (1.0%), dhl (0.8%)
+    - tests/golden/labels.rs: tighten the carrier limits after verification
     ```
 
 ## References
 
 - [Fix ZPL Render Skill](../fix-zpl-render/SKILL.md) — Detailed diagnostic procedures
 - [ZPL Reference Skill](../zpl-reference/SKILL.md) — Official Zebra documentation lookup
-- [Diff Thresholds](../../../docs/DIFF_THRESHOLDS.md) — Per-label tolerance configuration
+- [Diff Thresholds](../../../docs/DIFF_THRESHOLDS.md) — Comparison rules and fixture notes
 - [Rendering behavior and evidence](../../../docs/RENDERING_NOTES.md) — Previously applied fixes

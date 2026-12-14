@@ -108,9 +108,9 @@ they do not fit or realign an erroneous rendered field to the reference.
 
 
 `testdata/labels/` contains captured labels, adapted production templates and
-synthetic carrier demos. The tables below distinguish those origins. Current
-differences are regenerated in `testdata/diffs/diff_report_labels.txt`; limits
-are maintained in [Diff thresholds](DIFF_THRESHOLDS.md).
+synthetic carrier demos. The tables below distinguish those origins. The
+[carrier report](../testdata/diffs/labels/README.md) shows current differences
+and enforced limits. See [comparison rules](DIFF_THRESHOLDS.md) for details.
 
 ### Provenance kinds
 
@@ -174,8 +174,7 @@ A number of older golden fixtures in `testdata/labels/` (e.g. `auspost`,
 because they exercise rendering paths (QR/DataMatrix/PDF417 placement, rotated
 text, `^GFA` logos) against Labelary with tight tolerances. They are *not*
 real captures and are listed here so nobody mistakes them for carrier
-artifacts. `DIFF_THRESHOLDS.md` marks them implicitly; this note is the
-authoritative provenance statement.
+artifacts.
 
 ## TSPL
 
@@ -201,7 +200,8 @@ and barcode checks, see [offline checks against the TSC programming manual](TSPL
 
 `tspl_real_*.png` references were fetched from the Labelixa API on
 2026-10-12. The golden suite and diff report require those committed
-captures and apply the per-label tolerances in [Diff thresholds](DIFF_THRESHOLDS.md).
+captures and apply the limits shown in the
+[TSPL report](../testdata/diffs/unit/README.md#tspl).
 
 ## CPCL and DPL
 
@@ -328,8 +328,9 @@ elements of 6 and 2 dots. The Evolabel captures show 6 and 3 dots.
 Labelize keeps the requested widths. The previews are useful for checking
 position and height, but their widths are not a printer measurement.
 
-Current per-fixture tolerances are in [Diff thresholds](DIFF_THRESHOLDS.md);
-regenerated measurements are in `testdata/diffs/diff_report_unit.txt`. External
-font substitutions and barcode geometry can differ substantially. A renderer
+The unit report shows measurements and limits for
+[CPCL](../testdata/diffs/unit/README.md#cpcl) and
+[DPL](../testdata/diffs/unit/README.md#dpl). External font substitutions
+and barcode geometry can differ substantially. A renderer
 baseline protects regressions but does not independently establish printer
 accuracy.

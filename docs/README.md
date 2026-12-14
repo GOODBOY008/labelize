@@ -32,7 +32,8 @@ links, copyable code and examples that load directly into the editor.
 | [Architecture](ARCHITECTURE.md) | Parser/IR/renderer boundaries and the new-language checklist |
 | [Testing](TESTING.md) | Unit/E2E commands, golden policy and independent PDF verification |
 | [Test corpus](TEST_CORPUS.md) | Fixture sources, adaptations and reference provenance |
-| [Diff thresholds](DIFF_THRESHOLDS.md) | Per-fixture visual tolerances and known rendering differences |
+| [Rendering reports](../testdata/diffs/README.md) | Measured differences, enforced limits, comparisons and pixel masks by suite and language |
+| [Diff thresholds](DIFF_THRESHOLDS.md) | Comparison rules, fixture notes and known rendering differences |
 | [DataMatrix](DATAMATRIX.md) | ECC 200 and Legacy behavior, dimensions, field data and evidence |
 | [Rendering notes](RENDERING_NOTES.md) | Print-mirror semantics and QR mask selection |
 | [TSPL baselines](TSPL_BASELINES.md) | Calibration policy, reference coverage and unresolved differences |
@@ -49,8 +50,9 @@ details stay beside their code: [Android](../android/README.md),
   and maintained reference documents at the root, linked from this index.
 - Give each topic one canonical document. Link to it from tutorials and the
   repository README instead of copying implementation or test details.
-- Keep test fixtures and golden provenance under `testdata/`, runnable checks
-  under `e2e/`, and generated reports under ignored `output/` or CI artifacts.
+- Keep test fixtures and golden provenance under `testdata/`, committed
+  rendering reports under `testdata/diffs/` and runnable checks under `e2e/`.
+  Put temporary reports under ignored `output/` or in CI artifacts.
 - Keep completed plans, task checklists and one-off investigation results in
   Git/PR history. Preserve lasting semantics, source attribution and evidence
   limitations in the appropriate reference document.

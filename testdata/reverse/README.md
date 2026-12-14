@@ -43,10 +43,11 @@ renders it through both reverse targets. It covers all four orientations,
 `^FO`/`^FT` positioning, and monochrome/antialiased inputs, so changes to the
 forward renderer are exercised without updating the fixed references.
 
-`tests/e2e_diff_report.rs` also writes `../diffs/diff_report_reverse.txt` and
-`../diffs/reverse_{case}_{language}.png` comparisons (reference left, current
-Labelize output right), plus `_diff.png` pixel masks. CI's existing stale
-artifact check covers this directory and those outputs.
+The [reverse report](../diffs/reverse/README.md) groups comparisons by
+language. In `../diffs/reverse/<language>/`, `<case>.png` shows the reference
+on the left and Labelize output on the right. The `<case>_diff.png` mask is
+transparent for an exact match. CI checks that the committed artifacts
+are up to date.
 
 To intentionally update fixtures, review the encoder change, then run:
 

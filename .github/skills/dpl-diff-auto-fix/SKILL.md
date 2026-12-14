@@ -42,12 +42,11 @@ Sibling of `zpl-diff-auto-fix` / `tspl-diff-auto-fix` for DPL
 
 ### Phase 1: Scan
 
-1. `cargo test --test e2e_diff_report -- --nocapture` — DPL rows in
-   `testdata/diffs/diff_report_unit.txt`, ext `dpl`; real-corpus rows
-   show the honest evolabel distance, synthetic rows are 0.00%
-   renderer-baseline.
-2. Cross-reference `docs/DIFF_THRESHOLDS.md`; provenance in
-   `docs/TEST_CORPUS.md#cpcl-and-dpl`.
+1. Run `cargo test --test e2e_diff_report -- --nocapture` and review the
+   [DPL rows](../../../testdata/diffs/unit/README.md#dpl) for measured
+   differences and limits. Masks are in `testdata/diffs/unit/dpl/`.
+2. Check [comparison rules](../../../docs/DIFF_THRESHOLDS.md) and
+   [fixture provenance](../../../docs/TEST_CORPUS.md#cpcl-and-dpl).
 3. Highest diff first. The dominant component is font-substitute width
    (~20% narrow vs evolabel on the Appendix B component label) — measure
    before touching code (Phase 2 step 6).
@@ -97,14 +96,16 @@ Sibling of `zpl-diff-auto-fix` / `tspl-diff-auto-fix` for DPL
 11. Verify loop: `cargo build` → snippet render →
     `cargo test --test e2e_golden -- golden_dpl` → full
     `cargo test --all-features` → `cargo test --test e2e_diff_report`.
-    **Other languages' goldens must stay byte-identical** (`git status
-    testdata/` may show only dpl_* changes).
+    Verify that other languages' goldens stay byte-identical. Review
+    `testdata/diffs/unit/dpl/` and the DPL rows in the unit report.
 12. Regressions → revert, next approach. Improvement → keep, re-measure,
     record before/after in the commit message.
 
 ### Phase 5: Finalize
 
-13. Update `docs/DIFF_THRESHOLDS.md` (new diff%, tolerance slightly above).
+13. Review the regenerated report. Tighten a limit only after a verified
+    improvement. Use `tests/golden/unit.rs` or the fixed reference list in
+    `tests/common/language_goldens.rs` and regenerate the report after edits.
 14. Full suite + fmt + clippy. Commit with before/after numbers.
 
 ## DPL-specific gotchas

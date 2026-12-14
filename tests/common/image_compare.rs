@@ -7,14 +7,14 @@ pub struct CompareResult {
     pub dimensions_match: bool,
     pub actual_dims: (u32, u32),
     pub expected_dims: (u32, u32),
-    pub diff_image: Option<RgbaImage>,
-    pub actual_image: Option<RgbaImage>,
-    pub expected_image: Option<RgbaImage>,
+    pub diff_image: RgbaImage,
+    pub actual_image: RgbaImage,
+    pub expected_image: RgbaImage,
 }
 
-/// Compare two PNG byte slices. Generates a diff image when pixels differ.
+/// Compare two PNG byte slices. Always provide a mask, including for a zero-diff page.
 /// Uses per-channel threshold of 32 (matching existing implementation).
-pub fn compare_images(actual: &[u8], expected: &[u8], _tolerance: f64) -> CompareResult {
+pub fn compare_images(actual: &[u8], expected: &[u8]) -> CompareResult {
     compare_with_channel_threshold(actual, expected, 32)
 }
 
@@ -38,17 +38,7 @@ fn compare_with_channel_threshold(actual: &[u8], expected: &[u8], threshold: u8)
     let w = actual_img.width().min(expected_img.width());
     let h = actual_img.height().min(expected_img.height());
     let total = (w as u64) * (h as u64);
-    if total == 0 {
-        return CompareResult {
-            diff_percent: 100.0,
-            dimensions_match,
-            actual_dims,
-            expected_dims,
-            diff_image: None,
-            actual_image: None,
-            expected_image: None,
-        };
-    }
+    assert!(total > 0, "cannot compare empty images");
 
     let mut diff_count: u64 = 0;
     let mut diff_img = RgbaImage::new(w, h);
@@ -80,72 +70,16 @@ fn compare_with_channel_threshold(actual: &[u8], expected: &[u8], threshold: u8)
         dimensions_match,
         actual_dims,
         expected_dims,
-        // Always save the diff image — even for a perfect match — so every label has a
-        // `_diff.png` artifact at the current canvas size (a fully transparent one when
-        // there are no differing pixels). This also prevents stale diff images from an
-        // older canvas from lingering: each run rewrites every label's diff image.
-        diff_image: Some(diff_img),
-        actual_image: Some(actual_img),
-        expected_image: Some(expected_img),
+        diff_image: diff_img,
+        actual_image: actual_img,
+        expected_image: expected_img,
     }
 }
 
-/// Save a diff image highlighting differing pixels to testdata/diffs/.
+/// Ad hoc network and property-test failures do not belong in committed reports.
 pub fn save_diff_image(name: &str, diff: &RgbaImage) {
-    let dir = Path::new("testdata/diffs");
-    std::fs::create_dir_all(dir).ok();
-    let path = dir.join(format!("{}_diff.png", name));
-    diff.save(&path).ok();
-}
-
-/// Save a side-by-side comparison image: left=Labelary (expected), right=Labelize (actual).
-pub fn save_comparison_image(name: &str, expected: &RgbaImage, actual: &RgbaImage) {
-    let dir = Path::new("testdata/diffs");
-    std::fs::create_dir_all(dir).ok();
-
-    let w1 = expected.width();
-    let h1 = expected.height();
-    let w2 = actual.width();
-    let h2 = actual.height();
-
-    // Add a separator line width
-    let separator_width = 4u32;
-
-    // Create combined image with separator
-    let combined_width = w1 + separator_width + w2;
-    let combined_height = h1.max(h2);
-    let mut combined = RgbaImage::new(combined_width, combined_height);
-
-    // Fill with white background
-    for y in 0..combined_height {
-        for x in 0..combined_width {
-            combined.put_pixel(x, y, image::Rgba([255, 255, 255, 255]));
-        }
-    }
-
-    // Copy expected (Labelary) image to left side
-    for y in 0..h1 {
-        for x in 0..w1 {
-            let pixel = expected.get_pixel(x, y);
-            combined.put_pixel(x, y, *pixel);
-        }
-    }
-
-    // Draw separator line (blue)
-    for y in 0..combined_height {
-        for x in w1..(w1 + separator_width) {
-            combined.put_pixel(x, y, image::Rgba([0, 100, 200, 255]));
-        }
-    }
-
-    // Copy actual (Labelize) image to right side
-    for y in 0..h2 {
-        for x in 0..w2 {
-            let pixel = actual.get_pixel(x, y);
-            combined.put_pixel(w1 + separator_width + x, y, *pixel);
-        }
-    }
-
-    let path = dir.join(format!("{}.png", name));
-    combined.save(&path).ok();
+    let dir = Path::new("output/diffs/failures");
+    std::fs::create_dir_all(dir).expect("create diagnostics directory");
+    diff.save(dir.join(format!("{name}_diff.png")))
+        .expect("save diagnostic mask");
 }

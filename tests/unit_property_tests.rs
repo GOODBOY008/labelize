@@ -142,12 +142,10 @@ mod text_orientation_tests {
         let actual_png =
             render_helpers::render_zpl_to_png(&content, render_helpers::unit_options());
         let expected_png = std::fs::read(&expected).expect("read golden");
-        let result = image_compare::compare_images(&actual_png, &expected_png, tolerance);
+        let result = image_compare::compare_images(&actual_png, &expected_png);
 
         if result.diff_percent > tolerance {
-            if let Some(ref diff_img) = result.diff_image {
-                image_compare::save_diff_image(name, diff_img);
-            }
+            image_compare::save_diff_image(name, &result.diff_image);
         }
 
         assert!(
@@ -238,8 +236,7 @@ mod preservation_tests {
         let content = std::fs::read_to_string(&input).expect("read input");
         let actual_png = render_helpers::render_zpl_to_png(&content, options);
         let expected_png = std::fs::read(&expected).expect("read golden");
-        let result =
-            image_compare::compare_images(&actual_png, &expected_png, PRESERVATION_TOLERANCE);
+        let result = image_compare::compare_images(&actual_png, &expected_png);
 
         assert!(
             result.diff_percent <= PRESERVATION_TOLERANCE,

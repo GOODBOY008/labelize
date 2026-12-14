@@ -218,7 +218,7 @@ std::fs::write("label.zpl", zpl)?;
 
 Image encoding applies EXIF orientation and accepts up to 16 Mi pixels, 32000 dots per dimension and 128 MiB of decoded data. Large ZPL images are split into graphic fields within Zebra’s 99999-byte limit. Generated ZPL leaves the canvas size to the printer or render options; use image dimensions divided by `dpmm` in millimetres for an exact preview. TSPL declares its own size.
 
-The [reverse golden fixtures](testdata/reverse/README.md) include committed ZPL/TSPL snapshots, independently checked Labelary PNGs, and [visual comparisons](testdata/diffs/diff_report_reverse.txt). Both languages must reproduce the expected raster with zero pixel differences.
+The [reverse golden fixtures](testdata/reverse/README.md) include committed ZPL/TSPL snapshots, independently checked Labelary PNGs, and [visual comparisons](testdata/diffs/reverse/README.md). Both languages must reproduce the expected raster with zero pixel differences.
 
 A complete runnable example lives at [`examples/render_label.rs`](examples/render_label.rs)
 (`cargo run --example render_label -- label.zpl`), with a walkthrough in the
@@ -319,27 +319,30 @@ labelize serve --port 8080     # or: docker run -p 8080:8080 goodboy008/labelize
 
 ## 🖼️ Render Quality
 
-Labelize is calibrated against reference renderers with per-label pixel-diff
-tolerance thresholds — 151 real-world carrier and synthetic labels are compared
-on every push. ZPL/EPL labels are calibrated against Labelary (left = reference,
-right = Labelize); TSPL labels against the labelixa renderer with real-world
-captures (see [docs/TSPL_BASELINES.md](docs/TSPL_BASELINES.md)); CPCL labels
-against labelixa's CPCL renderer where it covers the commands, renderer
-baseline otherwise.
+The [rendering reports](testdata/diffs/README.md) group comparisons by
+suite and printer language. Each row links to the fixture, reference PNG,
+side-by-side preview and difference mask. The reports show the measured
+difference alongside the limit enforced by the golden test. Cases marked
+**REPORT ONLY** have no per-case limit.
 
-| Label | Diff | Preview |
-|-------|------|---------|
-| amazon | 1.08% | <img src="testdata/diffs/amazon.png" height="140"> |
-| dhlpaket | 1.48% | <img src="testdata/diffs/dhlpaket.png" height="140"> |
-| ups | 2.98% | <img src="testdata/diffs/ups.png" height="140"> |
-| fedex | 4.85% | <img src="testdata/diffs/fedex.png" height="140"> |
+These ZPL previews show Labelary on the left and Labelize on the right.
+Open a mask to see the differing pixels in red.
 
-Browse the [side-by-side comparisons](testdata/diffs/) and
-[per-fixture thresholds](docs/DIFF_THRESHOLDS.md). Reports cover
-[carrier labels](testdata/diffs/diff_report_labels.txt),
-[unit fixtures](testdata/diffs/diff_report_unit.txt),
-[Labelary's international text examples](testdata/diffs/diff_report_labelary_i18n.txt)
-and [reverse encoding](testdata/diffs/diff_report_reverse.txt).
+| Label | Comparison | Pixel mask |
+| --- | --- | --- |
+| [Amazon](testdata/labels/amazon.zpl) | <img src="testdata/diffs/labels/zpl/amazon.png" height="140" alt="Amazon comparison"> | [Mask](testdata/diffs/labels/zpl/amazon_diff.png) |
+| [DHL Paket](testdata/labels/dhlpaket.zpl) | <img src="testdata/diffs/labels/zpl/dhlpaket.png" height="140" alt="DHL Paket comparison"> | [Mask](testdata/diffs/labels/zpl/dhlpaket_diff.png) |
+| [UPS](testdata/labels/ups.zpl) | <img src="testdata/diffs/labels/zpl/ups.png" height="140" alt="UPS comparison"> | [Mask](testdata/diffs/labels/zpl/ups_diff.png) |
+| [FedEx](testdata/labels/fedex.zpl) | <img src="testdata/diffs/labels/zpl/fedex.png" height="140" alt="FedEx comparison"> | [Mask](testdata/diffs/labels/zpl/fedex_diff.png) |
+
+[Carrier labels](testdata/diffs/labels/README.md) ·
+[Unit fixtures](testdata/diffs/unit/README.md) ·
+[Labelary international text](testdata/diffs/labelary_i18n/README.md) ·
+[Reverse encoding](testdata/diffs/reverse/README.md)
+
+See [reference sources](docs/TEST_CORPUS.md) and
+[comparison rules](docs/DIFF_THRESHOLDS.md) for differences between external
+captures, independently constructed masks and local renderer snapshots.
 
 ## 📚 Documentation
 
@@ -518,16 +521,18 @@ details: [CPCL/DPL corpus](docs/TEST_CORPUS.md#cpcl-and-dpl).
 
 ```bash
 cargo build --release                 # binary: target/release/labelize
-cargo test                            # all tests (124 golden E2E + unit)
-cargo test --test 'e2e_*'             # golden-file tests vs Labelary references
+cargo test                            # default-feature tests
+cargo test --test 'e2e_*'             # end-to-end suites
+cargo test --test e2e_golden          # per-fixture regression checks
 cargo test --test 'unit_*'            # unit tests
 PATH="$PATH:target/debug" bash e2e/http/test_http.sh   # HTTP integration
 PATH="$PATH:target/debug" bash e2e/cli/test_cli.sh     # CLI integration
 ```
 
-After any rendering change, regenerate and commit the diff artifacts
-(`cargo test --test e2e_diff_report -- --nocapture`) — CI enforces this via the
-golden-staleness check. See [AGENTS.md](AGENTS.md) for the full workflow.
+After rendering changes, run `cargo test --test e2e_diff_report -- --nocapture`
+and `cargo test --test e2e_golden`. Open the local viewers in `output/diffs/`
+and commit the changed Markdown and PNGs in `testdata/diffs/`. CI checks for
+stale artifacts. See the [testing guide](docs/TESTING.md#raster-goldens).
 
 Building a Windows binary without a Windows toolchain:
 
