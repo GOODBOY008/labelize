@@ -26,6 +26,8 @@ fn save_png(path: &Path, image: &RgbaImage) {
 pub struct Report {
     pub suite: &'static str,
     title: &'static str,
+    markdown_path: PathBuf,
+    viewer_path: PathBuf,
     rows: Vec<Row>,
     artifacts: BTreeSet<PathBuf>,
 }
@@ -39,6 +41,18 @@ struct Row {
     limit: Option<f64>,
     exact: bool,
     text: Option<(&'static str, Metrics)>,
+}
+
+// Keep the usual display precision unless rounding would move a measurement
+// onto or across its limit. A limit must round-trip through the Markdown
+// scanner, so compare it to itself when formatting it.
+fn percent(value: f64, digits: usize, boundary: f64) -> String {
+    let rounded = format!("{value:.digits$}");
+    if rounded.parse::<f64>().unwrap().total_cmp(&boundary) == value.total_cmp(&boundary) {
+        format!("{rounded}%")
+    } else {
+        format!("{value}%")
+    }
 }
 
 impl Row {
@@ -57,17 +71,19 @@ impl Row {
         let (name, ext) = (self.name, self.ext);
         let limit = self
             .limit
-            .map_or_else(|| "—".to_owned(), |n| format!("{n:.2}%"));
+            .map_or_else(|| "—".to_owned(), |max| percent(max, 2, max));
+        let diff = percent(self.diff, 6, self.limit.unwrap_or(0.0));
         let (w, h) = self.actual;
         let (rw, rh) = self.expected;
         let mut row = format!(
-            "| [{name}.{ext}](../../{suite}/{name}.{ext}) | {} | {:.6}% | {limit} | \
+            "| [{name}.{ext}](../../{suite}/{name}.{ext}) | {} | {diff} | {limit} | \
              {w}x{h} | [{rw}x{rh}](../../{suite}/{name}.png) |",
             self.status(),
-            self.diff,
         );
         if let Some((font, m)) = &self.text {
-            write!(row, " {font} | {:.4}% | {:.2}% |", m.ink_iou, m.min_ink_iou).unwrap();
+            let ink = percent(m.ink_iou, 4, m.min_ink_iou);
+            let min = percent(m.min_ink_iou, 2, m.min_ink_iou);
+            write!(row, " {font} | {ink} | {min} |").unwrap();
         }
         write!(
             row,
@@ -97,9 +113,22 @@ impl Row {
 
 impl Report {
     pub fn new(suite: &'static str, title: &'static str) -> Self {
+        // The PNGs are updated one at a time. Invalidate both summaries
+        // before the first write so a failed render cannot leave a stale PASS.
+        let dir = testdata_dir().join("diffs").join(suite);
+        let viewers = Path::new("output/diffs");
+        fs::create_dir_all(&dir).expect("create report directory");
+        fs::create_dir_all(viewers).expect("create viewer directory");
+        let markdown_path = dir.join("README.md");
+        let viewer_path = viewers.join(format!("{suite}.html"));
+        let notice = format!("Incomplete report for {title}. Rerun cargo test --test e2e_diff_report diff_report_{suite}.");
+        fs::write(&markdown_path, &notice).expect("mark Markdown report incomplete");
+        fs::write(&viewer_path, &notice).expect("mark viewer incomplete");
         Self {
             suite,
             title,
+            markdown_path,
+            viewer_path,
             rows: Vec::new(),
             artifacts: BTreeSet::new(),
         }
@@ -171,21 +200,13 @@ impl Report {
             failed.len(),
             only
         );
-        let path = testdata_dir()
-            .join("diffs")
-            .join(self.suite)
-            .join("README.md");
-        fs::write(&path, self.markdown(&summary)).expect("write Markdown report");
-
-        let dir = Path::new("output/diffs");
-        fs::create_dir_all(dir).expect("create viewer directory");
-        let viewer = dir.join(format!("{}.html", self.suite));
-        fs::write(&viewer, self.viewer()).expect("write offline viewer");
+        fs::write(&self.markdown_path, self.markdown(&summary)).expect("write Markdown report");
+        fs::write(&self.viewer_path, self.viewer()).expect("write offline viewer");
         println!(
             "{} · {summary}\n{} · {}",
             self.title,
-            path.display(),
-            viewer.display()
+            self.markdown_path.display(),
+            self.viewer_path.display()
         );
         assert!(
             failed.is_empty(),
