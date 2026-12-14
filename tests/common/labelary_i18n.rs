@@ -43,9 +43,13 @@ pub struct Metrics {
 }
 
 impl Metrics {
+    pub fn passes(&self) -> bool {
+        self.page_diff <= self.max_diff && self.ink_iou >= self.min_ink_iou
+    }
+
     pub fn check(&self, name: &str) {
         assert!(
-            self.page_diff <= self.max_diff && self.ink_iou >= self.min_ink_iou,
+            self.passes(),
             "{name}: {:.4}% page diff (max {}%), {:.2}% ink IoU (min {}%)",
             self.page_diff,
             self.max_diff,
@@ -109,15 +113,15 @@ pub fn compare(name: &str) -> (Metrics, CompareResult) {
     let actual = render_png_with_text_options(&source, options, Default::default(), text)
         .unwrap_or_else(|e| panic!("{name}: {e}"));
     assert_eq!(actual.labels, 1, "{name}: expected one label");
-    let image = compare_images(&actual.bytes, &reference, 0.0);
+    let image = compare_images(&actual.bytes, &reference);
     assert_eq!(image.expected_dims, (width, height), "{name}");
     assert!(image.dimensions_match, "{name}: unexpected canvas size");
     // Whitespace dominates these small text samples. The page threshold alone
     // could accept an empty label, so independently compare foreground masks.
     let mut intersection = 0u32;
     let mut union = 0u32;
-    let expected = image.expected_image.as_ref().unwrap();
-    let rendered = image.actual_image.as_ref().unwrap();
+    let expected = &image.expected_image;
+    let rendered = &image.actual_image;
     for (a, b) in expected.pixels().zip(rendered.pixels()) {
         let (a, b) = (a[0] < 128, b[0] < 128);
         intersection += u32::from(a && b);

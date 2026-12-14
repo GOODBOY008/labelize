@@ -4,72 +4,42 @@ use std::path::Path;
 use super::error::ScanError;
 use super::models::{DiffReport, DiffReportEntry, DiffStatus};
 
-/// Parse the diff report text file into a structured DiffReport.
+/// Parse a forward Markdown report or a legacy box-drawing table.
 pub fn parse_diff_report(report_text: &str) -> Result<DiffReport, ScanError> {
+    parse_entries(report_text).map(summarize)
+}
+
+fn parse_entries(report_text: &str) -> Result<Vec<DiffReportEntry>, ScanError> {
     let mut entries = Vec::new();
-    let mut perfect = 0usize;
-    let mut good = 0usize;
-    let mut minor = 0usize;
-    let mut moderate = 0usize;
-    let mut high = 0usize;
-    let mut skip = 0usize;
-    let mut errored = 0usize;
-
-    for line in report_text.lines() {
-        let line = line.trim();
-        // Skip header, separator, summary, and border lines
-        if !line.starts_with('║') || line.contains("Name") || line.contains("Summary") {
-            continue;
+    for line in report_text.lines().map(str::trim) {
+        if line.starts_with('|') {
+            let fields: Vec<_> = line.trim_matches('|').split('|').map(str::trim).collect();
+            if matches!(fields.as_slice(), [_, "PASS" | "FAIL" | "REPORT ONLY", ..]) {
+                entries.push(
+                    parse_markdown_row(&fields).ok_or_else(|| ScanError::ParseError {
+                        reason: format!("invalid fixture row: {line}"),
+                    })?,
+                );
+            }
+        } else if line.starts_with('║') && !line.contains("Name") && !line.contains("Summary") {
+            let parts: Vec<_> = line.trim_matches('║').split('│').map(str::trim).collect();
+            if parts.len() < 6 || parts[0].is_empty() {
+                continue;
+            }
+            entries.push(DiffReportEntry {
+                label_name: parts[0].to_owned(),
+                extension: parts[1].to_owned(),
+                diff_percent: parts[2]
+                    .trim_end_matches('%')
+                    .trim()
+                    .parse()
+                    .unwrap_or(-1.0),
+                actual_dims: parse_dims(parts[3]).unwrap_or_default(),
+                expected_dims: parse_dims(parts[4]).unwrap_or_default(),
+                status: DiffStatus::from_report_str(parts[5]),
+                tolerance: None,
+            });
         }
-
-        // Parse data rows: ║ name │ ext │ diff% │ actual │ expected │ status ║
-        let parts: Vec<&str> = line
-            .trim_start_matches('║')
-            .trim_end_matches('║')
-            .split('│')
-            .map(|s| s.trim())
-            .collect();
-
-        if parts.len() < 6 {
-            continue;
-        }
-
-        let name = parts[0].to_string();
-        let ext = parts[1].to_string();
-
-        if name.is_empty() {
-            continue;
-        }
-
-        let diff_percent = parts[2]
-            .trim_end_matches('%')
-            .trim()
-            .parse::<f64>()
-            .unwrap_or(-1.0);
-
-        let actual_dims = parse_dims(parts[3]);
-        let expected_dims = parse_dims(parts[4]);
-        let status = DiffStatus::from_report_str(parts[5]);
-
-        match &status {
-            DiffStatus::Perfect => perfect += 1,
-            DiffStatus::Good => good += 1,
-            DiffStatus::Minor => minor += 1,
-            DiffStatus::Moderate => moderate += 1,
-            DiffStatus::High => high += 1,
-            DiffStatus::Skip => skip += 1,
-            DiffStatus::Error => errored += 1,
-        }
-
-        entries.push(DiffReportEntry {
-            label_name: name,
-            extension: ext,
-            diff_percent,
-            actual_dims,
-            expected_dims,
-            status,
-            tolerance: None,
-        });
     }
 
     if entries.is_empty() {
@@ -77,52 +47,103 @@ pub fn parse_diff_report(report_text: &str) -> Result<DiffReport, ScanError> {
             reason: "no entries found in diff report".to_string(),
         });
     }
+    Ok(entries)
+}
 
-    let total = entries.len();
-    Ok(DiffReport {
-        entries,
-        total_labels: total,
-        perfect_count: perfect,
-        good_count: good,
-        minor_count: minor,
-        moderate_count: moderate,
-        high_count: high,
-        skip_count: skip,
-        error_count: errored,
+// Fixture and reference are Markdown links. The result is a test verdict,
+// while the scanner's severity category describes the measured difference.
+fn parse_markdown_row(fields: &[&str]) -> Option<DiffReportEntry> {
+    let [fixture, result, diff, limit, rendered, reference, _images] = fields else {
+        return None;
+    };
+    fn link_text(cell: &str) -> Option<&str> {
+        Some(cell.strip_prefix('[')?.split_once("](")?.0)
+    }
+    fn percentage(cell: &str) -> Option<f64> {
+        cell.strip_suffix('%')?
+            .parse()
+            .ok()
+            .filter(|p| (0.0..=100.0).contains(p))
+    }
+    let (name, ext) = link_text(fixture)?.rsplit_once('.')?;
+    let diff_percent = percentage(diff)?;
+    let tolerance = match (*result, *limit) {
+        ("REPORT ONLY", "—") => None,
+        ("PASS" | "FAIL", limit) => Some(percentage(limit)?),
+        _ => return None,
+    };
+    Some(DiffReportEntry {
+        label_name: name.to_owned(),
+        extension: ext.to_owned(),
+        diff_percent,
+        actual_dims: parse_dims(rendered)?,
+        expected_dims: parse_dims(link_text(reference)?)?,
+        status: DiffStatus::from_percent(diff_percent),
+        tolerance,
     })
 }
 
-/// Parse dimension string like "813x1626" into (u32, u32).
-fn parse_dims(s: &str) -> (u32, u32) {
-    let s = s.trim();
-    if s == "N/A" {
-        return (0, 0);
+fn summarize(entries: Vec<DiffReportEntry>) -> DiffReport {
+    let mut report = DiffReport {
+        total_labels: entries.len(),
+        entries,
+        perfect_count: 0,
+        good_count: 0,
+        minor_count: 0,
+        moderate_count: 0,
+        high_count: 0,
+        skip_count: 0,
+        error_count: 0,
+    };
+    for entry in &report.entries {
+        match entry.status {
+            DiffStatus::Perfect => report.perfect_count += 1,
+            DiffStatus::Good => report.good_count += 1,
+            DiffStatus::Minor => report.minor_count += 1,
+            DiffStatus::Moderate => report.moderate_count += 1,
+            DiffStatus::High => report.high_count += 1,
+            DiffStatus::Skip => report.skip_count += 1,
+            DiffStatus::Error => report.error_count += 1,
+        }
     }
-    let parts: Vec<&str> = s.split('x').collect();
-    if parts.len() == 2 {
-        let w = parts[0].trim().parse::<u32>().unwrap_or(0);
-        let h = parts[1].trim().parse::<u32>().unwrap_or(0);
-        (w, h)
-    } else {
-        (0, 0)
-    }
+    report
 }
 
-/// Load and parse the diff report from the standard path.
+fn parse_dims(s: &str) -> Option<(u32, u32)> {
+    let (w, h) = s.split_once('x')?;
+    Some((w.trim().parse().ok()?, h.trim().parse().ok()?))
+}
+
+/// Load both forward suites. Never mix new and old reports during a migration.
 pub fn load_diff_report(testdata_dir: &Path) -> Result<DiffReport, ScanError> {
-    let report_path = testdata_dir.join("diffs").join("diff_report.txt");
-    if !report_path.exists() {
-        return Err(ScanError::ReportNotFound {
-            path: report_path.display().to_string(),
-        });
+    let dir = testdata_dir.join("diffs");
+    let markdown = ["labels/README.md", "unit/README.md"];
+    let text = ["diff_report_labels.txt", "diff_report_unit.txt"];
+    let files: &[&str] = if markdown.iter().any(|file| dir.join(file).exists()) {
+        &markdown
+    } else if text.iter().any(|file| dir.join(file).exists()) {
+        &text
+    } else {
+        &["diff_report.txt"]
+    };
+
+    let mut entries = Vec::new();
+    for file in files {
+        let path = dir.join(file);
+        let content = std::fs::read_to_string(&path).map_err(|err| match err.kind() {
+            std::io::ErrorKind::NotFound => ScanError::ReportNotFound {
+                path: path.display().to_string(),
+            },
+            _ => ScanError::ParseError {
+                reason: format!("failed to read {}: {err}", path.display()),
+            },
+        })?;
+        entries.extend(parse_entries(&content)?);
     }
-    let content = std::fs::read_to_string(&report_path).map_err(|e| ScanError::ParseError {
-        reason: format!("failed to read report: {}", e),
-    })?;
-    parse_diff_report(&content)
+    Ok(summarize(entries))
 }
 
-/// Enrich report entries with tolerance values from DIFF_THRESHOLDS.md.
+/// Fill missing legacy tolerances. Generated limits are authoritative.
 pub fn enrich_with_tolerances(report: &mut DiffReport, thresholds_text: &str) {
     // Parse the markdown table in DIFF_THRESHOLDS.md
     // | Label | Ext | Diff % | Tolerance | Primary diff source |
@@ -140,7 +161,10 @@ pub fn enrich_with_tolerances(report: &mut DiffReport, thresholds_text: &str) {
 
         if let Some(tol) = tolerance {
             for entry in &mut report.entries {
-                if entry.label_name == name {
+                if entry.label_name == name
+                    && entry.extension == parts[2]
+                    && entry.tolerance.is_none()
+                {
                     entry.tolerance = Some(tol);
                 }
             }
@@ -235,9 +259,9 @@ mod tests {
 
     #[test]
     fn test_parse_dims() {
-        assert_eq!(parse_dims("813x1626"), (813, 1626));
-        assert_eq!(parse_dims("N/A"), (0, 0));
-        assert_eq!(parse_dims(""), (0, 0));
+        assert_eq!(parse_dims("813x1626"), Some((813, 1626)));
+        assert_eq!(parse_dims("N/A"), None);
+        assert_eq!(parse_dims(""), None);
     }
 
     #[test]
@@ -265,6 +289,30 @@ mod tests {
         let available = vec!["amazon".to_string(), "fedex".to_string(), "ups".to_string()];
         assert_eq!(suggest_closest_label("amazn", &available), "amazon");
         assert_eq!(suggest_closest_label("fedx", &available), "fedex");
+    }
+
+    #[test]
+    fn markdown_limits_and_severity_are_independent() {
+        let sample = "
+| Fixture | Result | Diff | Limit | Rendered | Reference | Images |
+| --- | --- | --- | --- | --- | --- | --- |
+| [one.cpcl](one.cpcl) | PASS | 15.123456% | 17.50% | 812x1624 | [812x1624](one.png) | [Pair](one.png) |
+| [two.zpl](two.zpl) | FAIL | 0.0001% | 0.00% | 813x1626 | [812x1624](two.png) | [Pair](two.png) |
+| [three.zpl](three.zpl) | REPORT ONLY | 0.00% | — | 813x1626 | [813x1626](three.png) | [Pair](three.png) |";
+        let mut report = parse_diff_report(sample).unwrap();
+        enrich_with_tolerances(&mut report, "| one | cpcl | 15.12 | 10.0 | legacy |");
+        let one = &report.entries[0];
+        assert_eq!(one.extension, "cpcl");
+        assert_eq!(one.diff_percent, 15.123456);
+        assert_eq!(one.tolerance, Some(17.5));
+        assert_eq!(one.status, DiffStatus::High);
+        let failed = find_high_diff_labels(&report);
+        assert_eq!(failed.len(), 1);
+        assert_eq!(failed[0].label_name, "two");
+        assert_eq!(failed[0].actual_dims, (813, 1626));
+        assert_eq!(failed[0].expected_dims, (812, 1624));
+        assert_eq!(report.entries[2].tolerance, None);
+        assert!(parse_diff_report(&sample.replace("17.50%", "bogus")).is_err());
     }
 
     #[test]

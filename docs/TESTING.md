@@ -24,16 +24,16 @@ are explicit operations, not part of the ordinary passing-test count.
 
 ## Raster goldens
 
-| Fixture directory | Canvas at 8 dpmm | Purpose |
+| Fixture directory | Canvas | Purpose |
 | --- | --- | --- |
 | `testdata/labels/` | 813 × 1626 px (101.625 × 203.25 mm) | Carrier captures, templates and synthetic carrier demos |
-| `testdata/unit/` | 812 × 1624 px (101.5 × 203 mm) | Focused fixtures; language-declared dimensions can override the canvas |
+| `testdata/unit/` | 813 × 1626 px for standard ZPL, 812 × 1624 px for printer-dot tests | Focused fixtures, including language-declared sizes and 300 dpi DPL captures |
 | [`testdata/labelary_i18n/`](../testdata/labelary_i18n/README.md) | Original Labelary viewer sizes | International text examples with pinned inputs, PNGs and offline font subsets |
 | `testdata/reverse/` | Fixture-specific | Frozen generated ZPL/TSPL bytes and exact decoded pixels |
 
 [Test corpus](TEST_CORPUS.md) records input and reference provenance.
-ZPL references come from Labelary; other languages use documented external
-renderers or explicitly identified renderer baselines. A local baseline
+References include Labelary captures, other external renderers, analytically
+constructed masks and local renderer baselines. A local baseline
 detects regressions but cannot independently prove printer accuracy.
 [Diff thresholds](DIFF_THRESHOLDS.md) explains the per-fixture tolerances.
 
@@ -44,11 +44,28 @@ cargo test --test e2e_diff_report -- --nocapture
 cargo test --test e2e_golden
 ```
 
-Review the four reports in `testdata/diffs/` including `diff_report_labels.txt`,
-`diff_report_unit.txt`, `diff_report_labelary_i18n.txt` and
-`diff_report_reverse.txt`. Commit changed comparison
-PNGs and reports with the rendering change. CI regenerates these artifacts and
-rejects uncommitted differences under `testdata/`.
+Open the [report index](../testdata/diffs/README.md) and choose
+[carrier labels](../testdata/diffs/labels/README.md),
+[unit fixtures](../testdata/diffs/unit/README.md),
+[international text](../testdata/diffs/labelary_i18n/README.md) or
+[reverse encoding](../testdata/diffs/reverse/README.md).
+Each report groups cases by printer language and shows measured differences
+beside their limits. `REPORT ONLY` marks cases without a golden threshold.
+For example, run `cargo test --test e2e_golden golden_upce` to check UPC-E,
+then `cargo test --test e2e_diff_report diff_report_unit` to refresh the
+[unit report](../testdata/diffs/unit/README.md#zpl).
+
+Under `testdata/diffs/<suite>/<language>/`, `<name>.png` shows the reference
+on the left and Labelize on the right. The corresponding `<name>_diff.png`
+marks differing pixels in red. Keep source and reference files in their
+original fixture directory. Commit changed comparisons, masks and reports
+with the rendering change. CI regenerates them and rejects uncommitted
+differences under `testdata/`.
+
+For offline review, open `output/diffs/<suite>.html` in a browser, for example
+`output/diffs/unit.html`. You can search, filter and sort cases, zoom in and
+inspect masks. The viewer uses relative links to PNGs in `testdata/` so keep
+it in the checkout. Git ignores these local HTML files.
 
 For a new ZPL fixture, add its source to the appropriate directory, then fetch
 the missing reference:
@@ -58,9 +75,16 @@ cargo test --test e2e_labelary bootstrap_golden_pngs -- --ignored --nocapture
 ```
 
 This requires network access and does not overwrite existing references.
-Add the golden case and documented tolerance, record provenance, and run the
-diff/golden commands above. Do not regenerate a reference or relax a tolerance
-only to make a failing test pass. Reverse snapshots have their own
+Register the case in the [label](../tests/golden/labels.rs) or
+[unit](../tests/golden/unit.rs) registry in the appropriate language group.
+For example, `golden_foo: "foo" => 1.5,` gives `foo` a maximum difference
+of 1.5%. Use `=> Fixed` for an independent unit case whose limit comes from
+the [fixed reference list](../tests/common/language_goldens.rs).
+`_: "foo" => ReportOnly,` explicitly includes a comparison without a golden
+test. Some of these cases have separate checks, such as the isolated InPost
+QR test in `tests/unit_zpl_qr.rs`. Record provenance and run both suites.
+Do not replace a reference or relax a tolerance only to make a failing
+test pass. Reverse snapshots have their own
 [explicit update procedure](../testdata/reverse/README.md).
 
 Run `cargo test --test e2e_golden golden_labelary_i18n` to check the

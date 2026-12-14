@@ -28,9 +28,9 @@ rendering accuracy, not to weaken the test harness.
 - Renderer / drawing: `src/drawers/`
 - Font handling: `src/assets/`
 
-Threshold updates in `docs/DIFF_THRESHOLDS.md` are only allowed **after** a rendering fix
-genuinely lowers the diff percentage — set the new tolerance slightly above the new measured
-diff, never raise it to paper over a regression.
+Tighten a limit only after a verified improvement. Use the case registry in
+`tests/golden/labels.rs` or `tests/golden/unit.rs`. Fixed unit limits live in
+`tests/common/language_goldens.rs`. Never raise a limit to hide a regression.
 
 ## When to Use
 
@@ -44,12 +44,12 @@ diff, never raise it to paper over a regression.
 ### Phase 1: Identify the Problem
 
 1. **Get the label source** — Read the ZPL file from `testdata/labels/<name>.zpl` or `testdata/unit/<name>.zpl`
-2. **Check current diff** — Look up the label in [docs/DIFF_THRESHOLDS.md](../../../docs/DIFF_THRESHOLDS.md) for the current diff percentage and known cause
+2. **Check current diff** — Use the [reports](../../../testdata/diffs/README.md) for measurements and limits and [fixture notes](../../../docs/DIFF_THRESHOLDS.md) for known causes.
 3. **Run the golden test** for the specific label:
    ```bash
-   cargo test --test e2e -- <label_name> --nocapture
+   cargo test --test e2e_golden -- <label_name> --nocapture
    ```
-4. **Inspect the diff image** — Check `testdata/diffs/<name>.png` to see which pixels differ (red = mismatch)
+4. **Inspect the diff image** — Check `testdata/diffs/<suite>/zpl/<name>_diff.png` for red pixels. Choose `labels` or `unit` to match the source directory.
 5. **Parse the ZPL** — Read through the `.zpl` file and list every ZPL command used
 
 ### Phase 2: Learn from Official Docs
@@ -117,13 +117,13 @@ diff, never raise it to paper over a regression.
 14. **Implement the fix** — Edit the parser, element, renderer, or barcode encoder as needed
 15. **Run the specific test:**
     ```bash
-    cargo test --test e2e -- <label_name> --nocapture
+    cargo test --test e2e_golden -- <label_name> --nocapture
     ```
 16. **Run all tests** to check for regressions:
     ```bash
     cargo test
     ```
-17. **Update threshold** — If the diff improved, update `docs/DIFF_THRESHOLDS.md` with the new percentage
+17. **Refresh the reports** — Run `cargo test --test e2e_diff_report -- --nocapture` and review the new measurements and limits.
 
 ## Diagnostic Patterns
 

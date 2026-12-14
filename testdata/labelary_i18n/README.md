@@ -2,29 +2,29 @@
 
 These are the 17 viewer examples from [Labelary's international text FAQ](https://labelary.com/faq.html#i18n),
 captured on 2026-12-13. The ZPL and PNGs are external reference material.
-[Comparison results](../diffs/diff_report_labelary_i18n.txt) use the default
+[Comparison results](../diffs/labelary_i18n/README.md) use the default
 grayscale PNG preview. Open a comparison below to see Labelary on the left
 and Labelize on the right.
 
 | ZPL | Font | Viewer size (inches) | Comparison |
 | --- | --- | --- | --- |
-| [German](german.zpl) | 0 | 4 × 2 | [PNG](../diffs/labelary_i18n_german.png) |
-| [French](french.zpl) | 0 | 5 × 2 | [PNG](../diffs/labelary_i18n_french.png) |
-| [Italian](italian.zpl) | 0 | 6 × 2 | [PNG](../diffs/labelary_i18n_italian.png) |
-| [Spanish](spanish.zpl) | 0 | 4 × 2 | [PNG](../diffs/labelary_i18n_spanish.png) |
-| [Portuguese](portuguese.zpl) | 0 | 5 × 2 | [PNG](../diffs/labelary_i18n_portuguese.png) |
-| [Swedish](swedish.zpl) | 0 | 5 × 2 | [PNG](../diffs/labelary_i18n_swedish.png) |
-| [Danish](danish.zpl) | 0 | 5 × 2 | [PNG](../diffs/labelary_i18n_danish.png) |
-| [Polish](polish.zpl) | 0 | 6 × 2 | [PNG](../diffs/labelary_i18n_polish.png) |
-| [Hebrew](hebrew.zpl) | 0 | 3 × 2 | [PNG](../diffs/labelary_i18n_hebrew.png) |
-| [Turkish](turkish.zpl) | 0 | 3 × 1 | [PNG](../diffs/labelary_i18n_turkish.png) |
-| [Cyrillic](cyrillic.zpl) | N | 4 × 2 | [PNG](../diffs/labelary_i18n_cyrillic.png) |
-| [Greek](greek.zpl) | N | 7 × 2 | [PNG](../diffs/labelary_i18n_greek.png) |
-| [Vietnamese](vietnamese.zpl) | N | 6 × 2 | [PNG](../diffs/labelary_i18n_vietnamese.png) |
-| [Chinese](chinese.zpl) | J | 4 × 2 | [PNG](../diffs/labelary_i18n_chinese.png) |
-| [Japanese](japanese.zpl) | J | 4 × 2 | [PNG](../diffs/labelary_i18n_japanese.png) |
-| [Korean](korean.zpl) | J | 3 × 2 | [PNG](../diffs/labelary_i18n_korean.png) |
-| [Arabic](arabic.zpl) | L | 4 × 2 | [PNG](../diffs/labelary_i18n_arabic.png) |
+| [German](german.zpl) | 0 | 4 × 2 | [PNG](../diffs/labelary_i18n/zpl/german.png) |
+| [French](french.zpl) | 0 | 5 × 2 | [PNG](../diffs/labelary_i18n/zpl/french.png) |
+| [Italian](italian.zpl) | 0 | 6 × 2 | [PNG](../diffs/labelary_i18n/zpl/italian.png) |
+| [Spanish](spanish.zpl) | 0 | 4 × 2 | [PNG](../diffs/labelary_i18n/zpl/spanish.png) |
+| [Portuguese](portuguese.zpl) | 0 | 5 × 2 | [PNG](../diffs/labelary_i18n/zpl/portuguese.png) |
+| [Swedish](swedish.zpl) | 0 | 5 × 2 | [PNG](../diffs/labelary_i18n/zpl/swedish.png) |
+| [Danish](danish.zpl) | 0 | 5 × 2 | [PNG](../diffs/labelary_i18n/zpl/danish.png) |
+| [Polish](polish.zpl) | 0 | 6 × 2 | [PNG](../diffs/labelary_i18n/zpl/polish.png) |
+| [Hebrew](hebrew.zpl) | 0 | 3 × 2 | [PNG](../diffs/labelary_i18n/zpl/hebrew.png) |
+| [Turkish](turkish.zpl) | 0 | 3 × 1 | [PNG](../diffs/labelary_i18n/zpl/turkish.png) |
+| [Cyrillic](cyrillic.zpl) | N | 4 × 2 | [PNG](../diffs/labelary_i18n/zpl/cyrillic.png) |
+| [Greek](greek.zpl) | N | 7 × 2 | [PNG](../diffs/labelary_i18n/zpl/greek.png) |
+| [Vietnamese](vietnamese.zpl) | N | 6 × 2 | [PNG](../diffs/labelary_i18n/zpl/vietnamese.png) |
+| [Chinese](chinese.zpl) | J | 4 × 2 | [PNG](../diffs/labelary_i18n/zpl/chinese.png) |
+| [Japanese](japanese.zpl) | J | 4 × 2 | [PNG](../diffs/labelary_i18n/zpl/japanese.png) |
+| [Korean](korean.zpl) | J | 3 × 2 | [PNG](../diffs/labelary_i18n/zpl/korean.png) |
+| [Arabic](arabic.zpl) | L | 4 × 2 | [PNG](../diffs/labelary_i18n/zpl/arabic.png) |
 
 ## Run offline
 
@@ -45,7 +45,7 @@ The [four subset fonts](fonts/README.md) are for these tests only.
 Ordinary runs need no external font pack or internet access. Each test
 checks source and reference hashes, page dimensions, the percentage of
 pixels differing by more than 32 levels and the [ink overlap](../../docs/DIFF_THRESHOLDS.md#labelary-faq-international-text).
-The `labelary_i18n_*_diff.png` masks in `testdata/diffs/` mark differing
+The `<name>_diff.png` masks in `../diffs/labelary_i18n/zpl/` mark differing
 pixels in red. The Hebrew fallback currently renders about 11 dots lower
 than the reference. Its low ink overlap is a known limitation.
 

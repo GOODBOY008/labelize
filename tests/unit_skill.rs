@@ -7,199 +7,87 @@ use labelize::skill::diff_scanner;
 use labelize::skill::element_analyzer;
 use labelize::skill::models::DiffStatus;
 use labelize::skill::snippet_extractor;
+
+fn carrier_mask(name: &str) -> std::path::PathBuf {
+    render_helpers::testdata_dir()
+        .join("diffs/labels/zpl")
+        .join(format!("{name}_diff.png"))
+}
+
 #[test]
 fn test_load_and_parse_real_diff_report() {
     let testdata = render_helpers::testdata_dir();
-    let report = diff_scanner::load_diff_report(&testdata);
+    let report = diff_scanner::load_diff_report(&testdata).unwrap();
+    let mut expected = ["labels", "unit"]
+        .into_iter()
+        .flat_map(|suite| std::fs::read_dir(testdata.join(suite)).unwrap())
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            matches!(
+                path.extension().and_then(|s| s.to_str()),
+                Some("zpl" | "epl" | "tspl" | "cpcl" | "dpl")
+            )
+        })
+        .map(|path| path.file_name().unwrap().to_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    let mut actual = report
+        .entries
+        .iter()
+        .map(|entry| format!("{}.{}", entry.label_name, entry.extension))
+        .collect::<Vec<_>>();
+    actual.sort();
+    expected.sort();
+    assert_eq!(actual, expected);
 
-    match report {
-        Ok(report) => {
-            // Should have entries for all testdata labels
-            assert!(!report.entries.is_empty(), "report should have entries");
-            assert!(
-                report.entries.len() >= 50,
-                "expected at least 50 labels, got {}",
-                report.entries.len()
-            );
+    let sum = report.perfect_count
+        + report.good_count
+        + report.minor_count
+        + report.moderate_count
+        + report.high_count
+        + report.skip_count
+        + report.error_count;
+    assert_eq!(sum, report.total_labels);
 
-            // Check category counts sum to total
-            let sum = report.perfect_count
-                + report.good_count
-                + report.minor_count
-                + report.moderate_count
-                + report.high_count
-                + report.skip_count
-                + report.error_count;
-            assert_eq!(sum, report.total_labels);
-
-            // Verify known labels exist
-            let bstc = diff_scanner::scan_label(&report, "bstc").unwrap();
-            assert_eq!(bstc.status, DiffStatus::Perfect);
-            assert_eq!(bstc.diff_percent, 0.0);
-
-            // Check that scan_label works for a known moderate label
-            let ups = diff_scanner::scan_label(&report, "ups");
-            assert!(ups.is_ok(), "ups label should exist");
-            assert!(ups.unwrap().diff_percent > 1.0, "ups should have diff > 1%");
-
-            println!("Parsed {} labels from diff report", report.entries.len());
-            println!(
-                "  {} perfect, {} good, {} minor, {} moderate, {} high",
-                report.perfect_count,
-                report.good_count,
-                report.minor_count,
-                report.moderate_count,
-                report.high_count
-            );
-        }
-        Err(e) => {
-            eprintln!(
-                "Diff report not found (run `cargo test --test e2e_diff_report` first): {}",
-                e
-            );
-        }
-    }
+    let exact = diff_scanner::scan_label(&report, "zpl_spec_field_reverse").unwrap();
+    assert_eq!(exact.status, DiffStatus::Perfect);
+    assert_eq!(exact.diff_percent, 0.0);
 }
 
 #[test]
 fn test_load_report_with_tolerances() {
-    let testdata = render_helpers::testdata_dir();
-    let report = diff_scanner::load_diff_report(&testdata);
-
-    if let Ok(mut report) = report {
-        // Load DIFF_THRESHOLDS.md
-        let thresholds_path = std::path::Path::new("docs/DIFF_THRESHOLDS.md");
-        if thresholds_path.exists() {
-            let thresholds_text = std::fs::read_to_string(thresholds_path).unwrap();
-            diff_scanner::enrich_with_tolerances(&mut report, &thresholds_text);
-
-            // Check that tolerances were applied
-            let with_tol: Vec<_> = report
-                .entries
-                .iter()
-                .filter(|e| e.tolerance.is_some())
-                .collect();
-            assert!(
-                !with_tol.is_empty(),
-                "some entries should have tolerances from DIFF_THRESHOLDS.md"
-            );
-
-            // Find any labels exceeding tolerance
-            let high_diff = diff_scanner::find_high_diff_labels(&report);
-            println!("{} labels exceed their tolerance:", high_diff.len());
-            for entry in &high_diff {
-                println!(
-                    "  {} — diff: {:.2}%, tolerance: {:.1}%",
-                    entry.label_name,
-                    entry.diff_percent,
-                    entry.tolerance.unwrap_or(0.0)
-                );
-            }
-        }
-    }
+    let report = diff_scanner::load_diff_report(&render_helpers::testdata_dir()).unwrap();
+    let limit = |name| diff_scanner::scan_label(&report, name).unwrap().tolerance;
+    assert_eq!(limit("amazon"), Some(3.5));
+    assert_eq!(limit("zpl_spec_field_reverse"), Some(0.0));
+    assert_eq!(limit("upce"), Some(0.22));
+    assert_eq!(limit("dhl_home_delivery"), None);
 }
 
 #[test]
-fn test_analyze_bstc_label() {
-    // bstc is PERFECT — should have zero diff contributions
-    let testdata = render_helpers::testdata_dir();
-    let zpl_path = render_helpers::labels_dir().join("bstc.zpl");
-    let diff_path = testdata.join("diffs").join("bstc_diff.png");
-
-    if !zpl_path.exists() || !diff_path.exists() {
-        eprintln!("Skipping: bstc.zpl or diff image not found");
-        return;
-    }
-
-    let zpl = std::fs::read_to_string(&zpl_path).unwrap();
-    let labels = render_helpers::parse_zpl(zpl.as_bytes());
-    assert!(!labels.is_empty());
-
-    let result = element_analyzer::analyze_label(&labels[0], &diff_path);
-    match result {
-        Ok(contributions) => {
-            // bstc is PERFECT — all contributions should be zero
-            for c in &contributions {
-                assert_eq!(
-                    c.diff_pixels_in_bbox, 0,
-                    "bstc is perfect — no diff pixels expected"
-                );
-            }
-            println!(
-                "bstc analysis: {} elements, all with 0 diff pixels",
-                contributions.len()
-            );
-        }
-        Err(e) => {
-            // If the diff image doesn't exist (because bstc is perfect, no diff saved), that's ok
-            eprintln!("Analysis error (expected for PERFECT labels): {}", e);
-        }
-    }
+fn test_analyze_exact_reference() {
+    let dir = render_helpers::testdata_dir();
+    let zpl = std::fs::read(dir.join("unit/zpl_spec_field_reverse.zpl")).unwrap();
+    let labels = render_helpers::parse_zpl(&zpl);
+    let mask = dir.join("diffs/unit/zpl/zpl_spec_field_reverse_diff.png");
+    let contributions = element_analyzer::analyze_label(&labels[0], &mask).unwrap();
+    assert!(contributions.is_empty());
 }
 
 #[test]
 fn test_analyze_label_with_diff() {
-    // Pick a label with known moderate diff for analysis
-    let testdata = render_helpers::testdata_dir();
-    let zpl_path = render_helpers::labels_dir().join("amazon.zpl");
-    let diff_path = testdata.join("diffs").join("amazon_diff.png");
-
-    if !zpl_path.exists() || !diff_path.exists() {
-        eprintln!("Skipping: amazon.zpl or diff image not found");
-        return;
-    }
-
-    let zpl = std::fs::read_to_string(&zpl_path).unwrap();
-    let labels = render_helpers::parse_zpl(zpl.as_bytes());
-    assert!(!labels.is_empty());
-
-    let result = element_analyzer::analyze_label(&labels[0], &diff_path);
-    match result {
-        Ok(contributions) => {
-            assert!(
-                !contributions.is_empty(),
-                "should have element contributions"
-            );
-
-            // Print the analysis
-            let report = element_analyzer::format_analysis_report(&contributions);
-            println!("{}", report);
-
-            // Verify sorting: contributions should be descending
-            for w in contributions.windows(2) {
-                assert!(
-                    w[0].contribution_to_total >= w[1].contribution_to_total,
-                    "contributions should be sorted descending"
-                );
-            }
-
-            // At least one element should have nonzero contribution
-            let nonzero: Vec<_> = contributions
-                .iter()
-                .filter(|c| c.diff_pixels_in_bbox > 0)
-                .collect();
-            assert!(
-                !nonzero.is_empty(),
-                "amazon should have elements with diff pixels"
-            );
-        }
-        Err(e) => {
-            eprintln!("Analysis error: {}", e);
-        }
-    }
+    let zpl = std::fs::read(render_helpers::labels_dir().join("amazon.zpl")).unwrap();
+    let labels = render_helpers::parse_zpl(&zpl);
+    let contributions =
+        element_analyzer::analyze_label(&labels[0], &carrier_mask("amazon")).unwrap();
+    assert!(contributions.iter().any(|c| c.diff_pixels_in_bbox > 0));
+    assert!(contributions
+        .windows(2)
+        .all(|w| w[0].contribution_to_total >= w[1].contribution_to_total));
 }
 
 #[test]
 fn test_extract_snippets_from_real_label() {
-    let testdata = render_helpers::testdata_dir();
-    let zpl_path = render_helpers::labels_dir().join("amazon.zpl");
-
-    if !zpl_path.exists() {
-        eprintln!("Skipping: amazon.zpl not found");
-        return;
-    }
-
-    let zpl = std::fs::read_to_string(&zpl_path).unwrap();
+    let zpl = std::fs::read_to_string(render_helpers::labels_dir().join("amazon.zpl")).unwrap();
 
     // Split and group
     let commands = snippet_extractor::split_zpl_commands(&zpl);
@@ -237,77 +125,31 @@ fn test_full_analysis_pipeline() {
     // Run the full pipeline: scan → analyze → extract for a real label
     let testdata = render_helpers::testdata_dir();
 
-    // Step 1: Load diff report
-    let report = match diff_scanner::load_diff_report(&testdata) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("Skipping: {}", e);
-            return;
-        }
-    };
-
-    // Step 2: Find labels above 1%
-    let above_1pct = diff_scanner::find_labels_above_threshold(&report, 1.0);
-    println!("{} labels above 1% diff:", above_1pct.len());
-
-    // Step 3: For the first one, run analysis and extraction
-    if let Some(entry) = above_1pct.first() {
-        let zpl_path =
-            render_helpers::labels_dir().join(format!("{}.{}", entry.label_name, entry.extension));
-        let diff_path = testdata
-            .join("diffs")
-            .join(format!("{}_diff.png", entry.label_name));
-
-        if !zpl_path.exists() || !diff_path.exists() {
-            eprintln!(
-                "Skipping full pipeline: files not found for {}",
-                entry.label_name
-            );
-            return;
-        }
-
-        let zpl = std::fs::read_to_string(&zpl_path).unwrap();
-        let labels = render_helpers::parse_zpl(zpl.as_bytes());
-
-        if labels.is_empty() {
-            eprintln!("No labels parsed from {}", entry.label_name);
-            return;
-        }
-
-        // Analyze
-        let contributions = element_analyzer::analyze_label(&labels[0], &diff_path).unwrap();
-        println!(
-            "\nAnalysis for {} (diff: {:.2}%):",
-            entry.label_name, entry.diff_percent
-        );
-        println!(
-            "{}",
-            element_analyzer::format_analysis_report(&contributions)
-        );
-
-        // Extract top contributor as snippet
-        if let Some(top) = contributions.first() {
-            if top.diff_pixels_in_bbox > 0 {
-                let snippet = snippet_extractor::extract_element(
-                    &zpl,
-                    &entry.label_name,
-                    top.bbox.element_index,
-                    entry.diff_percent,
-                );
-                match snippet {
-                    Ok(s) => {
-                        println!(
-                            "Extracted snippet for element {} ({:?}):\n{}",
-                            top.bbox.element_index, top.bbox.element_type, s.zpl_content
-                        );
-                    }
-                    Err(e) => {
-                        eprintln!("Extract error: {}", e);
-                    }
-                }
-            }
-        }
-    }
+    let report = diff_scanner::load_diff_report(&testdata).unwrap();
+    let entry = diff_scanner::find_labels_above_threshold(&report, 1.0)
+        .into_iter()
+        .find(|entry| {
+            entry.extension == "zpl"
+                && render_helpers::labels_dir()
+                    .join(format!("{}.zpl", entry.label_name))
+                    .is_file()
+        })
+        .expect("a carrier with a measurable difference");
+    let zpl_path = render_helpers::labels_dir().join(format!("{}.zpl", entry.label_name));
+    let zpl = std::fs::read_to_string(&zpl_path).unwrap();
+    let labels = render_helpers::parse_zpl(zpl.as_bytes());
+    let contributions =
+        element_analyzer::analyze_label(&labels[0], &carrier_mask(&entry.label_name)).unwrap();
+    let top = contributions.first().expect("a labeled element");
+    let snippet = snippet_extractor::extract_element(
+        &zpl,
+        &entry.label_name,
+        top.bbox.element_index,
+        entry.diff_percent,
+    )
+    .unwrap();
+    assert!(snippet.zpl_content.starts_with("^XA"));
+    assert!(snippet.zpl_content.contains("^XZ"));
 }
 
 // ─── Task 11: Diff Classification Tests ──────────────────────────────────────
@@ -315,9 +157,7 @@ fn test_full_analysis_pipeline() {
 #[test]
 fn test_classify_no_diff_element() {
     // An element with zero diff pixels should get classification = None
-    use labelize::skill::models::{
-        DiffClassification, ElementBBox, ElementDiffContribution, ElementType,
-    };
+    use labelize::skill::models::{ElementBBox, ElementDiffContribution, ElementType};
 
     let contrib = ElementDiffContribution {
         bbox: ElementBBox {
@@ -510,27 +350,11 @@ fn test_classify_real_label_diffs_offline() {
     // Run classification on a real label in offline mode (no Labelary calls)
     use labelize::skill::diff_classifier::{classify_element_diffs, ClassifyOptions};
 
-    let testdata = render_helpers::testdata_dir();
     let zpl_path = render_helpers::labels_dir().join("amazon.zpl");
-    let diff_path = testdata.join("diffs").join("amazon_diff.png");
-
-    if !zpl_path.exists() || !diff_path.exists() {
-        eprintln!("Skipping test_classify_real_label_diffs_offline: files not found");
-        return;
-    }
-
+    let diff_path = carrier_mask("amazon");
     let zpl = std::fs::read_to_string(&zpl_path).unwrap();
     let labels = render_helpers::parse_zpl(zpl.as_bytes());
-    assert!(!labels.is_empty());
-
-    // Get base contributions
-    let mut contributions = match element_analyzer::analyze_label(&labels[0], &diff_path) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("Skipping: analyze_label error: {}", e);
-            return;
-        }
-    };
+    let mut contributions = element_analyzer::analyze_label(&labels[0], &diff_path).unwrap();
 
     let diff_img = image::open(&diff_path).unwrap().to_rgba8();
 

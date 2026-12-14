@@ -97,5 +97,5 @@ pub fn compare(case: &Case, language: ReverseLanguage) -> image_compare::Compare
     );
     let expected = std::fs::read(root.join("reverse").join(format!("{}.png", case.name)))
         .expect("read committed Labelary reference; run testdata/reverse/regenerate.py explicitly if missing");
-    image_compare::compare_images(&actual, &expected, 0.0)
+    image_compare::compare_images_exact(&actual, &expected)
 }

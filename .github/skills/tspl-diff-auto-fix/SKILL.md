@@ -42,10 +42,11 @@ this file defines what changes per language.
 
 ### Phase 1: Scan
 
-1. `cargo test --test e2e_diff_report -- --nocapture` — TSPL rows live in
-   `testdata/diffs/diff_report_unit.txt` with ext `tspl`.
-2. Cross-reference tolerances in `docs/DIFF_THRESHOLDS.md`; corpus
-   provenance in `docs/TEST_CORPUS.md#tspl`.
+1. Run `cargo test --test e2e_diff_report -- --nocapture` and review the
+   [TSPL rows](../../../testdata/diffs/unit/README.md#tspl) for measured
+   differences and limits. Masks are in `testdata/diffs/unit/tspl/`.
+2. Check [comparison rules](../../../docs/DIFF_THRESHOLDS.md) and
+   [fixture provenance](../../../docs/TEST_CORPUS.md#tspl).
 3. Target order: highest diff first, but discount known open questions
    (wide==narrow barcode ratios, REVERSE pre-fix) — check the PR comments
    for the current open-question list before burning cycles.
@@ -95,14 +96,16 @@ this file defines what changes per language.
 11. Verify loop (same as ZPL skill steps 18-21):
     `cargo build` → snippet render → `cargo test --test e2e_golden -- golden_tspl` →
     full `cargo test --all-features` → `cargo test --test e2e_diff_report`.
-    **ZPL/EPL goldens must stay byte-identical** (`git status testdata/` may
-    show only tspl_* changes).
+    Verify that other languages' goldens stay byte-identical. Review
+    `testdata/diffs/unit/tspl/` and the TSPL rows in the unit report.
 12. Regressions → revert, next approach. Improvement → keep, re-measure,
     record before/after in the commit message.
 
 ### Phase 5: Finalize
 
-13. Update `docs/DIFF_THRESHOLDS.md` (new diff%, tolerance slightly above).
+13. Review the regenerated report. Tighten a limit only after a verified
+    improvement. Use `tests/golden/unit.rs` or the fixed reference list in
+    `tests/common/language_goldens.rs` and regenerate the report after edits.
 14. Full suite + fmt + clippy. Commit with before/after numbers.
 
 ## TSPL-specific gotchas

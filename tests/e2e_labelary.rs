@@ -23,7 +23,7 @@ fn compare_against_labelary(zpl: &str, name: &str) {
         };
 
     let actual_png = render_helpers::render_zpl_to_png(zpl, opts);
-    let result = image_compare::compare_images(&actual_png, &labelary_png, LABELARY_TOLERANCE);
+    let result = image_compare::compare_images(&actual_png, &labelary_png);
 
     eprintln!(
         "Labelary comparison '{}': {:.2}% pixel diff, dims match: {}",
@@ -31,9 +31,7 @@ fn compare_against_labelary(zpl: &str, name: &str) {
     );
 
     if result.diff_percent > LABELARY_TOLERANCE {
-        if let Some(ref diff_img) = result.diff_image {
-            image_compare::save_diff_image(&format!("labelary_{}", name), diff_img);
-        }
+        image_compare::save_diff_image(&format!("labelary_{}", name), &result.diff_image);
     }
 
     assert!(

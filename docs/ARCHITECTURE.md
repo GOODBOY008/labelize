@@ -181,13 +181,15 @@ Example: TSPL (shipped — see `parsers/tspl/`).
    extension, HTTP Content-Type, wasm parameter. None of these need parser
    types.
 4. **Tests** —
-   - `tests/unit_tspl_parser.rs` (inline strings, no fixtures required);
-   - `tests/common/render_helpers.rs`: `parse_tspl` / `render_tspl_to_png`;
-   - golden tests in `tests/e2e_golden.rs` with documented reference provenance
-     (see [Test corpus](TEST_CORPUS.md) and [TSPL baselines](TSPL_BASELINES.md));
-     identify renderer baselines explicitly when external coverage is absent;
-   - `tests/e2e_diff_report.rs` `scan_dirs`: accept the `.tspl` extension;
-   - a row in `docs/DIFF_THRESHOLDS.md`.
+   - Parser tests in `tests/unit_tspl_parser.rs` with inline inputs.
+   - Shared render helpers in `tests/common/render_helpers.rs` for parsing
+     and rendering fixtures at the right dimensions.
+   - Cases in the [unit](../tests/golden/unit.rs) or
+     [label](../tests/golden/labels.rs) registry. Document reference
+     provenance in the [test corpus](TEST_CORPUS.md) and identify local
+     renderer baselines explicitly (see [TSPL baselines](TSPL_BASELINES.md)).
+   - Run `e2e_golden` and `e2e_diff_report` and review the new language
+     section in the [reports](../testdata/diffs/README.md).
 5. **Docs** — update language coverage, corpus provenance and relevant tutorials,
    plus the command table in `AGENTS.md` and a CHANGELOG entry. Add new reference
    documents to the [documentation index](README.md).
