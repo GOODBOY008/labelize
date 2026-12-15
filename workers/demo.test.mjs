@@ -49,7 +49,7 @@ test('all five homepage previews reproduce the shared Playground job', () => {
 
 test('the README opens the Chinese ZPL example in the Playground', () => {
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
-  const link = readme.match(/\[试用中文 ZPL 示例\]\(([^)]+)\)/);
+  const link = readme.match(/\[Try a Chinese ZPL label\]\(([^)]+)\)/);
   assert.ok(link, 'missing README example link');
   const url = new URL(link[1]);
   assert.equal(url.pathname, '/playground/');

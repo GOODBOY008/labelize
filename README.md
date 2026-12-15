@@ -8,8 +8,6 @@
 
 Preview ZPL, EPL, TSPL, CPCL and DPL labels online or offline. Export PNG or PDF without a printer.
 
-在线预览斑马打印机和 TSC 打印机的标签指令，检查中文、条码和二维码，导出 PNG 或 PDF。[试用中文 ZPL 示例](https://labelize.764629910.workers.dev/playground/#f=zpl&w=4&h=2&u=in&m=raster&s=1&p=first&d=8&a=1&c=bXlhBCl5DSTI4Cl5GTzIwLDIwXkFKTiwzNiwzNgpeRkTllYblk4HvvJrkv53muKnmna9eRlMKXlha)
-
 [![CI](https://img.shields.io/github/actions/workflow/status/GOODBOY008/labelize/ci.yml?branch=main&label=CI)](https://github.com/GOODBOY008/labelize/actions/workflows/ci.yml)
 [![Crates.io](https://img.shields.io/crates/v/labelize)](https://crates.io/crates/labelize)
 [![npm](https://img.shields.io/npm/v/@goodboy008/labelize-wasm)](https://www.npmjs.com/package/@goodboy008/labelize-wasm)
@@ -32,10 +30,10 @@ For offline use, [install the CLI](#-quick-start) or embed the Rust engine with 
 
 | Printer family | Label language | What to look for in the print job |
 | --- | --- | --- |
-| Zebra (斑马) | [ZPL](docs/LANGUAGES.md#zpl) (Zebra Programming Language) | A label starts with `^XA` and ends with `^XZ`. |
+| Zebra | [ZPL](docs/LANGUAGES.md#zpl) (Zebra Programming Language) | A label starts with `^XA` and ends with `^XZ`. |
 | Zebra mobile | [CPCL](docs/LANGUAGES.md#cpcl) | A session starts with a `!` header and typically ends with `PRINT`. |
 | Eltron and Zebra printers with EPL support | [EPL](docs/LANGUAGES.md#epl) (Eltron Programming Language) | Commands such as `N`, `A` and `P1` appear on separate lines. |
-| TSC (台半) | [TSPL](docs/LANGUAGES.md#tspl--tsc) | Look for `SIZE`, `CLS` and `PRINT`. |
+| TSC | [TSPL](docs/LANGUAGES.md#tspl--tsc) | Look for `SIZE`, `CLS` and `PRINT`. |
 | Datamax-O'Neil | [DPL](docs/LANGUAGES.md#dpl) | A label format begins with an STX byte followed by `L`. |
 
 Choose the format your application sends. Supported commands vary by printer model and firmware. Check the [language examples](docs/LANGUAGES.md) for the subset Labelize renders and verify the result on your target printer.
@@ -74,7 +72,7 @@ Previewing thermal labels today usually means one of three compromises: send you
 - 🔄 **Reverse rendering (image → code)** — turn any raster (PNG/JPEG/GIF/BMP) into ZPL `^GFA` or TSPL `BITMAP` printer code; pixel-faithful, round-trip tested
 - **[ZPL font 0](docs/LANGUAGES.md#zpl-font-0)** uses calibrated Roboto Flex for ASCII letters and digits. If you have a suitable commercial license, you can supply Helvetica Neue Condensed Bold for the closest match in our Labelary text comparison.
 - 🔤 **Embedded fonts** — no runtime font dependencies. [Unicode mode](docs/LANGUAGES.md#unicode-text) adds multilingual fallback, [custom fonts](docs/USAGE.md#custom-fonts) and strict glyph checks across all five languages.
-- **International ZPL fonts** — [load the optional Noto pack](docs/LANGUAGES.md#labelary-international-fonts) for Labelary's `N`, `J` and `L` aliases and regional CJK glyphs.
+- **International ZPL fonts** — [Try a Chinese ZPL label](https://labelize.764629910.workers.dev/playground/#f=zpl&w=4&h=2&u=in&m=raster&s=1&p=first&d=8&a=1&c=bXlhBCl5DSTI4Cl5GTzIwLDIwXkFKTiwzNiwzNgpeRkTllYblk4HvvJrkv53muKnmna9eRlMKXlha) with UTF-8 and font J, or [load the optional Noto pack](docs/LANGUAGES.md#labelary-international-fonts) for regional CJK glyphs and the `N`, `J` and `L` font families.
 - ⚡ **~5 ms per render** — no network, no interpreter, no printer
 - 🧪 **Golden-file E2E tests** against reference renders on every push, including eight image-to-code cases
 
@@ -319,7 +317,7 @@ Open the [hosted Playground](https://labelize.764629910.workers.dev/playground/)
 
 - Paste ZPL/EPL/TSPL/CPCL/DPL or open a `.zpl` / `.epl` / `.tspl` / `.cpcl` / `.dpl` file, pick a label size (4×6, 4×4, …)
 - **Image → Code** — turn a PNG/JPEG into ZPL printer code (loaded into the editor with a matching canvas) or download it as TSPL
-- **Live preview** with debounced auto-render, zoom fit / percent, dark & light themes, English / 简体中文
+- **Live preview** with debounced auto-render, zoom fit / percent, dark & light themes, English and Simplified Chinese
 - One-click **PNG / PDF download**, copy-PNG to clipboard, `Ctrl+S`
 - **Compare with Labelary** (ZPL) — fetches the reference render and scores the diff on the same scale as CI
 - Shareable permalinks that encode the label + settings in the URL hash
