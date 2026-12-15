@@ -46,3 +46,17 @@ test('all five homepage previews reproduce the shared Playground job', () => {
     assert.deepEqual(rendered, readFileSync(snapshot), language);
   }
 });
+
+test('the README opens the Chinese ZPL example in the Playground', () => {
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const link = readme.match(/\[Try a Chinese ZPL label\]\(([^)]+)\)/);
+  assert.ok(link, 'missing README example link');
+  const url = new URL(link[1]);
+  assert.equal(url.pathname, '/playground/');
+  const params = new URLSearchParams(url.hash.slice(1));
+  assert.equal(params.get('f'), 'zpl');
+  const code = params.get('c');
+  assert.ok(code?.startsWith('b'), 'expected the Playground base64 marker');
+  const zpl = Buffer.from(code.slice(1), 'base64url').toString('utf8');
+  assert.equal(zpl, '^XA\n^CI28\n^FO20,20^AJN,36,36\n^FD商品：保温杯^FS\n^XZ');
+});

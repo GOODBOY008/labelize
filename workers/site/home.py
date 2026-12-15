@@ -2,7 +2,7 @@
 from html import escape
 import json
 
-from shell import icon, page, site_path
+from shell import PUBLIC_ORIGIN, REPOSITORY, icon, page, site_path
 
 STUDIO = "https://github.com/GOODBOY008/labelize-studio"
 CLI = """cargo install labelize --features cli
@@ -35,6 +35,10 @@ def excerpt(source):
 def demo_stage(locale, demos):
     zh = locale == "zh"
     initial = demos["zpl"]
+    caption = ("同一张订单标签有五种指令示例，分别对应 Zebra 斑马打印机（ZPL）、Eltron（EPL）、"
+               "TSC 台半（TSPL）、斑马移动打印机（CPCL）和 Datamax-O’Neil（DPL）。"
+               if zh else "Compare the same order label in Zebra ZPL, Eltron EPL, TSC TSPL, "
+               "Zebra mobile CPCL and Datamax-O’Neil DPL.")
     buttons = "".join(
         f'<button type="button" data-language="{key}" aria-pressed="{str(key == "zpl").lower()}">{key.upper()}</button>'
         for key in demos)
@@ -51,6 +55,7 @@ def demo_stage(locale, demos):
 <div class="demo-controls"><div class="language-options" role="group" aria-label="{"打印机语言" if zh else "Printer language"}" hidden>{buttons}</div>
 <a id="demo-open" href="{escape(initial["url"], quote=True)}">{icon("play")}{"打开此示例" if zh else "Open example"}</a></div>
 <script type="application/json" id="demo-content">{serialized}</script>
+<figcaption>{caption}</figcaption>
 </figure>'''
 
 
@@ -98,19 +103,35 @@ def studio(locale, image):
 
 def render_home(locale, demos):
     zh = locale == "zh"
-    tagline = "把打印指令变成看得见的标签。" if zh else "Turn printer code into a label you can see."
-    title = f"Labelize — {tagline}"
-    description = ("Labelize 是一款可离线运行、自托管的开源 Rust 引擎，将 ZPL、EPL、TSPL、CPCL 和 DPL 标签渲染为 PNG 或 PDF。"
-                   if zh else "Labelize is an open-source Rust engine that renders ZPL, EPL, TSPL, CPCL and DPL labels as PNG or PDF. Run it offline, embed it or self-host it.")
+    title = ("Labelize — 斑马打印机 ZPL 在线预览与标签转换工具" if zh else
+             "Labelize — Zebra ZPL Viewer & Thermal Label Converter")
+    description = ("免费在线预览斑马打印机、TSC 等热敏标签打印机的打印指令。支持 ZPL、EPL、TSPL、CPCL 和 DPL，"
+                   "可将中文标签、条码和二维码渲染为 PNG 或 PDF，支持离线运行、私有部署和应用集成。"
+                   if zh else "Free ZPL viewer for Zebra printer labels. Preview ZPL, EPL, TSPL, CPCL and DPL "
+                   "online and export PNG or PDF. Run the open-source Rust engine offline or self-host it.")
+    path = site_path(locale, "/")
+    metadata = json.dumps({
+        "@context": "https://schema.org",
+        "@type": "WebPage",
+        "name": title,
+        "description": description,
+        "url": PUBLIC_ORIGIN + path,
+        "inLanguage": "zh-CN" if zh else "en",
+        "about": {"@type": "SoftwareSourceCode", "name": "Labelize",
+                  "codeRepository": REPOSITORY, "programmingLanguage": "Rust"},
+    }, ensure_ascii=False).replace("<", "\\u003c")
     headline = ('<span>把打印指令变成</span> <span class="accent">看得见的标签。</span>' if zh else
                 '<span>Turn printer code</span> <span>into a label</span> <span class="accent">you can see.</span>')
-    intro = ("把五种打印机语言渲染为 PNG 或 PDF。Labelize 是一款开源 Rust 引擎，可离线运行、嵌入应用或自托管。"
-             if zh else "Render five printer languages to PNG or PDF with an open-source Rust engine. Run it offline, embed it in your app or host it yourself.")
+    intro = ("免费在线预览斑马打印机和 TSC 标签打印机的指令，将中文标签、条码和二维码导出为 PNG 或 PDF。"
+             "开源 Rust 引擎可离线运行、嵌入应用或私有部署。"
+             if zh else "Preview Zebra and TSC printer labels online and export them as PNG or PDF. "
+             "Run the open-source Rust engine offline, embed it in your app or host it yourself.")
     hero = f'''<section class="hero site-width" aria-labelledby="hero-title">
 <div class="hero-copy"><h1 id="hero-title">{headline}</h1><p>{intro}</p>
 <div class="hero-actions"><a class="site-button primary" href="{site_path(locale, "/docs/getting-started/")}">{"快速开始" if zh else "Get started"}</a>
 <a class="site-button secondary" href="/playground/">{icon("play")}{"打开 Playground" if zh else "Open Playground"}</a></div></div>
 {demo_stage(locale, demos)}</section>'''
-    return page(locale, title, description, site_path(locale, "/"),
+    return page(locale, title, description, path,
                 hero + integrations(locale) + studio(locale, demos["zpl"]["image"]),
-                extra_head='<script src="/assets/home.js" defer></script>')
+                extra_head=f'<script type="application/ld+json">{metadata}</script>'
+                           '<script src="/assets/home.js" defer></script>')
