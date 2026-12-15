@@ -146,6 +146,52 @@ test('merged playground markup has unique IDs and a visible upload entry point',
   }
 });
 
+test('Playground search and social metadata match the visible printer FAQs', () => {
+  const title = /<title>([^<]+)<\/title>/.exec(source)[1];
+  const description = /<meta name="description" content="([^"]+)">/.exec(source)[1];
+  assert.match(title, /ZPL Viewer.*Zebra Printers/i);
+  assert.match(description, /Zebra printer.*PNG.*PDF/);
+  for (const [attribute, network] of [['property', 'og'], ['name', 'twitter']]) {
+    assert.ok(source.includes(`<meta ${attribute}="${network}:title" content="${title}">`));
+    assert.ok(source.includes(`<meta ${attribute}="${network}:description" content="${description}">`));
+  }
+
+  const graph = JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(source)[1])['@graph'];
+  assert.equal(graph.find(node => node['@type'] === 'WebApplication').description, description);
+  const faq = graph.find(node => node['@type'] === 'FAQPage').mainEntity;
+  const visible = [...source.matchAll(/<d[td] data-i18n(?:-html)?="(about\.[qa]\d+)">(.*?)<\/d[td]>/g)];
+  const plain = text => text.replaceAll('<br>', ' ').replace(/<[^>]+>/g, '');
+  assert.deepEqual(faq.flatMap(q => [q.name, q.acceptedAnswer.text]), visible.map(([, , text]) => plain(text)));
+
+  const messages = source.slice(source.indexOf('  var I18N ='), source.indexOf('  function fmt('));
+  const apply = source.slice(source.indexOf('  function applyI18n()'), source.indexOf('  langSel.addEventListener("change"'));
+  const context = { store: { get: () => 'en' } };
+  runInNewContext(messages, context);
+  for (const [, key, text] of visible) {
+    assert.equal(context.I18N.en[key], text);
+    assert.ok(context.I18N.zh[key], `missing Chinese FAQ translation for ${key}`);
+  }
+  for (const locale of ['en', 'zh']) {
+    const answers = visible.map(([, key]) => context.I18N[locale][key]).join(' ');
+    for (const term of ['Zebra', 'TSC', 'Eltron', "Datamax-O'Neil", 'ZPL', 'EPL', 'TSPL', 'CPCL', 'DPL',
+      '^XA^CI28^FO20,20^AJN,36,36^FD商品：保温杯^FS^XZ']) assert.ok(answers.includes(term), term);
+  }
+  assert.match(context.I18N.zh['about.q3'], /斑马打印机.*ZPL/);
+  assert.match(context.I18N.zh['about.q4'], /中文标签/);
+
+  Object.assign(context, {
+    document: { documentElement: {}, getElementById: () => null, querySelectorAll: () => [] },
+    updateCompareState() {}, updateCaret() {}, applyZoom() {},
+  });
+  runInNewContext(apply, context);
+  context.lang = 'zh';
+  context.applyI18n();
+  assert.match(context.document.title, /斑马打印机.*ZPL/);
+  context.lang = 'en';
+  context.applyI18n();
+  assert.equal(context.document.title, title);
+});
+
 test('output controls keep source dpmm and omit PNG scaling from PDF requests', () => {
   const h = harness();
   runInNewContext(build, h.context);

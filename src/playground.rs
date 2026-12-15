@@ -23,19 +23,19 @@ pub const PLAYGROUND_HTML: &str = concat!(
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Free ZPL Viewer — ZPL, EPL, TSPL, CPCL &amp; DPL to PNG | Labelize</title>
-<meta name="description" content="Render ZPL, EPL, TSPL, CPCL and DPL label code to PNG or PDF right in your browser. Free online thermal-label preview with syntax validation, formatting and an optional Labelary diff — open source, no sign-up.">
+<title>Free ZPL Viewer for Zebra Printers | Labelize</title>
+<meta name="description" content="Preview Zebra printer labels online and download PNG or PDF files. Check text, barcodes and QR codes in ZPL, EPL, TSPL, CPCL and DPL without a printer.">
 <meta name="robots" content="index,follow">
 <link rel="canonical" href="https://labelize.764629910.workers.dev/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Labelize">
-<meta property="og:title" content="Free ZPL Viewer — ZPL, EPL, TSPL, CPCL &amp; DPL to PNG | Labelize">
-<meta property="og:description" content="Render ZPL, EPL, TSPL, CPCL and DPL label code to PNG or PDF in your browser — preview, validate and format thermal-label data for free.">
+<meta property="og:title" content="Free ZPL Viewer for Zebra Printers | Labelize">
+<meta property="og:description" content="Preview Zebra printer labels online and download PNG or PDF files. Check text, barcodes and QR codes in ZPL, EPL, TSPL, CPCL and DPL without a printer.">
 <meta property="og:url" content="https://labelize.764629910.workers.dev/">
 <meta property="og:image" content="https://raw.githubusercontent.com/GOODBOY008/labelize/main/docs/social-preview.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Free ZPL Viewer — ZPL, EPL, TSPL, CPCL &amp; DPL to PNG | Labelize">
-<meta name="twitter:description" content="Render ZPL, EPL, TSPL, CPCL and DPL label code to PNG or PDF in your browser — preview, validate and format thermal-label data for free.">
+<meta name="twitter:title" content="Free ZPL Viewer for Zebra Printers | Labelize">
+<meta name="twitter:description" content="Preview Zebra printer labels online and download PNG or PDF files. Check text, barcodes and QR codes in ZPL, EPL, TSPL, CPCL and DPL without a printer.">
 <meta name="twitter:image" content="https://raw.githubusercontent.com/GOODBOY008/labelize/main/docs/social-preview.png">
 <script type="application/ld+json">
 {
@@ -48,13 +48,14 @@ pub const PLAYGROUND_HTML: &str = concat!(
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Any",
       "isAccessibleForFree": true,
-      "description": "Free online ZPL, EPL, TSPL, CPCL and DPL label viewer. Render thermal-label code to PNG or PDF, validate syntax and format label data.",
+      "description": "Preview Zebra printer labels online and download PNG or PDF files. Check text, barcodes and QR codes in ZPL, EPL, TSPL, CPCL and DPL without a printer.",
       "featureList": [
-        "ZPL (Zebra) viewer and renderer",
+        "ZPL viewer for Zebra printers",
         "EPL (Eltron) label preview",
-        "TSPL/TSC label preview",
-        "CPCL (Zebra mobile) label preview",
+        "TSPL preview for TSC printers",
+        "CPCL preview for Zebra mobile printers",
         "DPL (Datamax-O'Neil) label preview",
+        "Chinese label preview with UTF-8 ZPL and font J",
         "Render label code to PNG or PDF",
         "Syntax validation and one-command-per-line formatting",
         "Convert images to ZPL or TSPL printer code",
@@ -74,12 +75,22 @@ pub const PLAYGROUND_HTML: &str = concat!(
         {
           "@type": "Question",
           "name": "Which label languages are supported?",
-          "acceptedAnswer": { "@type": "Answer", "text": "ZPL (Zebra), EPL (Eltron), TSPL/TSC, CPCL (Zebra mobile) and DPL (Datamax-O'Neil). Labels render to PNG or PDF at selectable sizes and resolutions." }
+          "acceptedAnswer": { "@type": "Answer", "text": "Labelize previews ZPL for Zebra printers, EPL for Eltron printers, TSPL for TSC printers, CPCL for Zebra mobile printers and DPL for Datamax-O'Neil printers." }
+        },
+        {
+          "@type": "Question",
+          "name": "How do I preview ZPL for a Zebra printer?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Select ZPL and paste the complete label, including ^XA and ^XZ. Match the label size and resolution to your printer, then select Render." }
+        },
+        {
+          "@type": "Question",
+          "name": "How do I preview Chinese text in ZPL?",
+          "acceptedAnswer": { "@type": "Answer", "text": "In Printer mode, use ^CI28 for UTF-8 and ^AJN,36,36 to select font J. Check that your printer also has the required Chinese glyphs before printing. Try this sample in the editor. ^XA^CI28^FO20,20^AJN,36,36^FD商品：保温杯^FS^XZ" }
         },
         {
           "@type": "Question",
           "name": "Is there an API?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Yes. The hosted service exposes POST /convert, /validate, /format and /encode endpoints, and the same engine ships as a CLI, Rust library, WebAssembly package and Docker image for self-hosting." }
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. The hosted service exposes POST /convert, /validate, /format and /encode. The same engine ships as a CLI, Rust library, WebAssembly package and Docker image for self-hosting." }
         },
         {
           "@type": "Question",
@@ -129,14 +140,11 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
 <noscript>
   <style>.app-header,main,.about{display:none!important}body{display:block;overflow:auto}</style>
   <div style="max-width:760px;margin:0 auto;padding:24px 20px;font-family:system-ui,sans-serif;line-height:1.6;color:var(--tblr-body-color)">
-    <h1 style="font-size:20px">Labelize — free online ZPL, EPL, TSPL, CPCL &amp; DPL label viewer</h1>
+    <h1 style="font-size:20px">Online ZPL viewer for Zebra printers</h1>
     <p>
-      Labelize renders thermal-printer label code — <strong>ZPL</strong> (Zebra),
-      <strong>EPL</strong> (Eltron), <strong>TSPL/TSC</strong>,
-      <strong>CPCL</strong> (Zebra mobile) and <strong>DPL</strong>
-      (Datamax-O'Neil) — to PNG images or PDF documents.
-      This playground needs JavaScript for the live editor and preview; for headless use,
-      call the free REST API instead:
+      Preview Zebra printer labels, including Chinese text and barcodes, and
+      export them as PNG or PDF. Labelize also renders EPL, TSPL, CPCL and DPL.
+      Enable JavaScript for the editor or call the free REST API.
     </p>
     <ul>
       <li><code>POST /convert</code> — label code in, PNG or PDF out</li>
@@ -517,19 +525,23 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
 <details class="about text-secondary">
   <summary data-i18n="about.summary">About Labelize · FAQ · Open source (MIT)</summary>
   <div class="about-body markdown">
-    <h1 data-i18n-html="about.h1">Labelize — free online ZPL, EPL, TSPL, CPCL &amp; DPL label viewer</h1>
-    <p data-i18n-html="about.pitch">Labelize renders thermal-printer label code — <strong>ZPL</strong> (Zebra), <strong>EPL</strong> (Eltron), <strong>TSPL/TSC</strong>, <strong>CPCL</strong> (Zebra mobile) and <strong>DPL</strong> (Datamax-O'Neil) — to PNG images or PDF documents. Paste your label code above, press <strong>Render</strong>, or explore the built-in samples.</p>
+    <h1 data-i18n-html="about.h1">Online ZPL viewer for Zebra printers</h1>
+    <p data-i18n-html="about.pitch">Preview a shipping label or product barcode before printing. Paste your printer code or load a sample, then select <strong>Render</strong> to check the layout and download a PNG or PDF.</p>
     <ul data-i18n-html="about.features"></ul>
     <h2 data-i18n="about.faq">Frequently asked questions</h2>
     <dl>
       <dt data-i18n="about.q1">Is this ZPL viewer free?</dt>
       <dd data-i18n-html="about.a1">Yes. Labelize is free to use, MIT-licensed open source, and requires no sign-up.</dd>
       <dt data-i18n="about.q2">Which label languages are supported?</dt>
-      <dd data-i18n-html="about.a2">ZPL (Zebra), EPL (Eltron), TSPL/TSC, CPCL (Zebra mobile) and DPL (Datamax-O'Neil). Labels render to PNG or PDF at selectable sizes and resolutions.</dd>
-      <dt data-i18n="about.q3">Is there an API?</dt>
-      <dd data-i18n-html="about.a3">Yes — <code>POST /convert</code>, <code>/validate</code> and <code>/format</code> on this host, or self-host the CLI, Rust crate, WebAssembly package or Docker image.</dd>
-      <dt data-i18n="about.q4">Does my label data leave my browser?</dt>
-      <dd data-i18n-html="about.a4">The hosted playground can preview and validate labels in your browser. During startup or if local rendering is unavailable, it sends label data to the server. PDF export, formatting and image conversion use the server. The optional <em>Compare with Labelary</em> feature sends your code to the external labelary.com service and can be disabled.</dd>
+      <dd data-i18n-html="about.a2">Labelize previews ZPL for Zebra printers, EPL for Eltron printers, TSPL for TSC printers, CPCL for Zebra mobile printers and DPL for Datamax-O'Neil printers.</dd>
+      <dt data-i18n="about.q3">How do I preview ZPL for a Zebra printer?</dt>
+      <dd data-i18n-html="about.a3">Select <strong>ZPL</strong> and paste the complete label, including <code>^XA</code> and <code>^XZ</code>. Match the label size and resolution to your printer, then select <strong>Render</strong>.</dd>
+      <dt data-i18n="about.q4">How do I preview Chinese text in ZPL?</dt>
+      <dd data-i18n-html="about.a4">In Printer mode, use <code>^CI28</code> for UTF-8 and <code>^AJN,36,36</code> to select font J. Check that your printer also has the required Chinese glyphs before printing. Try this sample in the editor.<br><code class='text-break'>^XA^CI28^FO20,20^AJN,36,36^FD商品：保温杯^FS^XZ</code></dd>
+      <dt data-i18n="about.q5">Is there an API?</dt>
+      <dd data-i18n-html="about.a5">Yes. The hosted service exposes <code>POST /convert</code>, <code>/validate</code>, <code>/format</code> and <code>/encode</code>. The same engine ships as a CLI, Rust library, WebAssembly package and Docker image for self-hosting.</dd>
+      <dt data-i18n="about.q6">Does my label data leave my browser?</dt>
+      <dd data-i18n-html="about.a6">The hosted playground can preview and validate labels in your browser. During startup or if local rendering is unavailable, it sends label data to the server. PDF export, formatting and image conversion use the server. The optional <em>Compare with Labelary</em> feature sends your code to the external labelary.com service and can be disabled.</dd>
     </dl>
     <details lang="en">
       <summary>GNU Unifont · SIL Open Font License 1.1</summary>
@@ -595,21 +607,25 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
       "field.resolution": "Resolution",
       "empty.heading": "Preview your label",
       "tip.format": "Reflow one command per line",
-      "app.title": "Free ZPL Viewer — ZPL, EPL, TSPL, CPCL & DPL to PNG | Labelize",
+      "app.title": "Free ZPL Viewer for Zebra Printers | Labelize",
       "app.tagline": "ZPL, EPL, TSPL, CPCL & DPL Label Playground",
       "about.summary": "About Labelize · FAQ · Open source (MIT)",
-      "about.h1": "Labelize — free online ZPL, EPL, TSPL, CPCL &amp; DPL label viewer",
-      "about.pitch": "Labelize renders thermal-printer label code — <strong>ZPL</strong> (Zebra), <strong>EPL</strong> (Eltron), <strong>TSPL/TSC</strong>, <strong>CPCL</strong> (Zebra mobile) and <strong>DPL</strong> (Datamax-O'Neil) — to PNG images or PDF documents. Paste your label code above, press <strong>Render</strong>, or explore the built-in samples.",
+      "about.h1": "Online ZPL viewer for Zebra printers",
+      "about.pitch": "Preview a shipping label or product barcode before printing. Paste your printer code or load a sample, then select <strong>Render</strong> to check the layout and download a PNG or PDF.",
       "about.features": "<li>Live preview with zoom, PNG/PDF download and shareable permalinks</li><li>Syntax validation and one-command-per-line formatting</li><li>Reverse rendering: turn a PNG/JPEG into ZPL or TSPL printer code</li><li>Optional pixel diff against the Labelary reference renderer</li><li>Free REST API: <code>POST /convert</code>, <code>/validate</code>, <code>/format</code>, <code>/encode</code></li><li>Same engine as CLI, HTTP microservice, Rust crate, WebAssembly package or Docker image</li>",
       "about.faq": "Frequently asked questions",
       "about.q1": "Is this ZPL viewer free?",
       "about.a1": "Yes. Labelize is free to use, MIT-licensed open source, and requires no sign-up.",
       "about.q2": "Which label languages are supported?",
-      "about.a2": "ZPL (Zebra), EPL (Eltron), TSPL/TSC, CPCL (Zebra mobile) and DPL (Datamax-O'Neil). Labels render to PNG or PDF at selectable sizes and resolutions.",
-      "about.q3": "Is there an API?",
-      "about.a3": "Yes — <code>POST /convert</code>, <code>/validate</code>, <code>/format</code> and <code>/encode</code> (image → ZPL/TSPL) on this host, or self-host the CLI, Rust crate, WebAssembly package or Docker image.",
-      "about.q4": "Does my label data leave my browser?",
-      "about.a4": "The hosted playground can preview and validate labels in your browser. During startup or if local rendering is unavailable, it sends label data to the server. PDF export, formatting and image conversion use the server. The optional <em>Compare with Labelary</em> feature sends your code to the external labelary.com service and can be disabled.",
+      "about.a2": "Labelize previews ZPL for Zebra printers, EPL for Eltron printers, TSPL for TSC printers, CPCL for Zebra mobile printers and DPL for Datamax-O'Neil printers.",
+      "about.q3": "How do I preview ZPL for a Zebra printer?",
+      "about.a3": "Select <strong>ZPL</strong> and paste the complete label, including <code>^XA</code> and <code>^XZ</code>. Match the label size and resolution to your printer, then select <strong>Render</strong>.",
+      "about.q4": "How do I preview Chinese text in ZPL?",
+      "about.a4": "In Printer mode, use <code>^CI28</code> for UTF-8 and <code>^AJN,36,36</code> to select font J. Check that your printer also has the required Chinese glyphs before printing. Try this sample in the editor.<br><code class='text-break'>^XA^CI28^FO20,20^AJN,36,36^FD商品：保温杯^FS^XZ</code>",
+      "about.q5": "Is there an API?",
+      "about.a5": "Yes. The hosted service exposes <code>POST /convert</code>, <code>/validate</code>, <code>/format</code> and <code>/encode</code>. The same engine ships as a CLI, Rust library, WebAssembly package and Docker image for self-hosting.",
+      "about.q6": "Does my label data leave my browser?",
+      "about.a6": "The hosted playground can preview and validate labels in your browser. During startup or if local rendering is unavailable, it sends label data to the server. PDF export, formatting and image conversion use the server. The optional <em>Compare with Labelary</em> feature sends your code to the external labelary.com service and can be disabled.",
       "about.gh": "GitHub source",
       "about.npm": "npm package",
       "about.crates": "crates.io",
@@ -748,21 +764,25 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
       "field.resolution": "分辨率",
       "empty.heading": "预览你的标签",
       "tip.format": "将每条指令整理为一行",
-      "app.title": "Labelize — 免费在线 ZPL/EPL/TSPL/CPCL/DPL 标签查看器",
+      "app.title": "斑马打印机 ZPL 在线预览与 PNG、PDF 导出 | Labelize",
       "app.tagline": "ZPL、EPL、TSPL、CPCL 与 DPL 标签在线预览",
       "about.summary": "关于 Labelize · FAQ · 开源（MIT）",
-      "about.h1": "Labelize — 免费在线 ZPL、EPL、TSPL、CPCL 与 DPL 标签查看器",
-      "about.pitch": "Labelize 将热敏打印机标签代码 —— <strong>ZPL</strong>（Zebra）、<strong>EPL</strong>（Eltron）、<strong>TSPL/TSC</strong>、<strong>CPCL</strong>（Zebra 移动打印机）与 <strong>DPL</strong>（Datamax-O'Neil）—— 渲染为 PNG 图片或 PDF 文档。把标签代码粘贴到上方，点击<strong>渲染</strong>，或直接试试内置示例。",
+      "about.h1": "斑马打印机 ZPL 在线预览",
+      "about.pitch": "无需连接热敏标签打印机，就能检查物流面单上的中文、条码和二维码。粘贴打印指令或加载示例，点击<strong>渲染</strong>即可预览排版并下载 PNG 或 PDF。",
       "about.features": "<li>实时预览：缩放、下载 PNG/PDF、可分享的固定链接</li><li>语法校验与一键格式化（每行一条指令）</li><li>反向渲染：把 PNG/JPEG 图片转换为 ZPL 或 TSPL 打印代码</li><li>可选：与 Labelary 参考渲染器逐像素对比</li><li>免费 REST API：<code>POST /convert</code>、<code>/validate</code>、<code>/format</code>、<code>/encode</code></li><li>同一引擎提供 CLI、HTTP 服务、Rust 库、WebAssembly 包与 Docker 镜像</li>",
       "about.faq": "常见问题",
       "about.q1": "这个 ZPL 查看器免费吗？",
       "about.a1": "免费。Labelize 是 MIT 许可的开源项目，无需注册。",
-      "about.q2": "支持哪些标签语言？",
-      "about.a2": "ZPL（Zebra）、EPL（Eltron）、TSPL/TSC、CPCL（Zebra 移动打印机）与 DPL（Datamax-O'Neil），可按选定尺寸和分辨率渲染为 PNG 或 PDF。",
-      "about.q3": "有 API 吗？",
-      "about.a3": "有 —— 在本站调用 <code>POST /convert</code>、<code>/validate</code>、<code>/format</code> 与 <code>/encode</code>（图片转 ZPL/TSPL），或自托管 CLI、Rust 库、WebAssembly 包或 Docker 镜像。",
-      "about.q4": "我的标签数据会离开浏览器吗？",
-      "about.a4": "官网可在浏览器中预览和校验标签。引擎加载期间或本地渲染不可用时，标签数据会发送到服务器。导出 PDF、格式化代码和图片转换也使用服务器。「与 Labelary 对比」还会将代码发送到 labelary.com。",
+      "about.q2": "支持哪些打印机的标签指令？",
+      "about.a2": "Labelize 支持预览 Zebra（斑马）打印机的 ZPL、Eltron 打印机的 EPL、TSC 打印机（台半）的 TSPL、斑马移动打印机的 CPCL 和 Datamax-O'Neil 打印机的 DPL。",
+      "about.q3": "如何预览斑马打印机的 ZPL 指令？",
+      "about.a3": "将格式设为 <strong>ZPL</strong>，粘贴从 <code>^XA</code> 到 <code>^XZ</code> 的完整指令。按实际标签尺寸和打印机分辨率设置参数，点击<strong>渲染</strong>。",
+      "about.q4": "如何用 ZPL 打印中文标签？",
+      "about.a4": "在「打印机」模式下，用 <code>^CI28</code> 指定 UTF-8 编码，用 <code>^AJN,36,36</code> 选择 J 字体。实际打印前，请确认打印机上的所选字体包含这些汉字。可先粘贴以下示例预览效果。<br><code class='text-break'>^XA^CI28^FO20,20^AJN,36,36^FD商品：保温杯^FS^XZ</code>",
+      "about.q5": "有 API 吗？",
+      "about.a5": "有。本站提供 <code>POST /convert</code>、<code>/validate</code>、<code>/format</code> 和 <code>/encode</code>。也可以使用 CLI、Rust 库、WebAssembly 包或 Docker 镜像自行部署。",
+      "about.q6": "我的标签数据会离开浏览器吗？",
+      "about.a6": "官网可在浏览器中预览和校验标签。引擎加载期间或本地渲染不可用时，标签数据会发送到服务器。导出 PDF、格式化代码和图片转换也使用服务器。「与 Labelary 对比」还会将代码发送到 labelary.com。",
       "about.gh": "GitHub 源码",
       "about.npm": "npm 包",
       "about.crates": "crates.io",

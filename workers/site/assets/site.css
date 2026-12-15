@@ -68,6 +68,7 @@ img { max-inline-size: 100%; }
 .site-button.secondary { border-color: #aebabe; color: var(--ink); background: #fff; }
 .site-button.secondary:hover { border-color: var(--ink); background: #f5f7fb; }
 .render-demo { margin: 0; border: 1px solid #aebcc6; border-radius: .65rem; overflow: hidden; background: #fff; box-shadow: 0 4px 0 -1px #e4e9e7; min-width: 0; }
+.render-demo figcaption { padding: .15rem 1rem .85rem; color: var(--muted); font-size: .88rem; text-wrap: pretty; }
 .demo-toolbar, .demo-controls { display: flex; gap: .75rem; align-items: center; justify-content: space-between; padding: .77rem 1.05rem; }
 .demo-toolbar { border-bottom: 1px solid #aebcc6; }
 .demo-heading, .source-file, .example-toolbar span, .flow-filename { display: inline-flex; align-items: center; gap: .6rem; }

@@ -4,7 +4,11 @@
 
 # Labelize
 
-**Parse and render ZPL / EPL / TSPL / CPCL / DPL labels to PNG & PDF — fast, offline, open source.**
+**Open-source ZPL viewer for Zebra printers and TSPL viewer for TSC printers**
+
+Preview ZPL, EPL, TSPL, CPCL and DPL labels online or offline. Export PNG or PDF without a printer.
+
+在线预览斑马打印机和 TSC 打印机的标签指令，检查中文、条码和二维码，导出 PNG 或 PDF。[试用中文 ZPL 示例](https://labelize.764629910.workers.dev/playground/#f=zpl&w=4&h=2&u=in&m=raster&s=1&p=first&d=8&a=1&c=bXlhBCl5DSTI4Cl5GTzIwLDIwXkFKTiwzNiwzNgpeRkTllYblk4HvvJrkv53muKnmna9eRlMKXlha)
 
 [![CI](https://img.shields.io/github/actions/workflow/status/GOODBOY008/labelize/ci.yml?branch=main&label=CI)](https://github.com/GOODBOY008/labelize/actions/workflows/ci.yml)
 [![Crates.io](https://img.shields.io/crates/v/labelize)](https://crates.io/crates/labelize)
@@ -20,13 +24,21 @@
 
 ---
 
-Labelize is a Rust engine that parses **ZPL** (Zebra Programming Language), **EPL** (Eltron Programming Language), **TSPL/TSC**, and **CPCL** (Zebra mobile printers), and **DPL** (Datamax-O'Neil) label data and renders it to **PNG** or **PDF** — no printer hardware required. The same engine ships as a **CLI tool**, an **HTTP microservice**, a **WebAssembly package**, an **Android library**, and a plain **Rust crate**, sharing the same rendering engine across these surfaces. Match input bytes, dimensions and output options when comparing results.
+To convert ZPL to PNG or PDF, paste your printer code into the [free Playground](https://labelize.764629910.workers.dev/playground/). Match your printer’s label size and resolution to check text, barcodes and layout before printing.
 
-A free public playground is hosted on Cloudflare Workers at **<https://labelize.764629910.workers.dev/playground/>** — paste a label, see it render, download PNG or PDF. No install, no signup, no data leaving the browser tab beyond the render call.
+For offline use, [install the CLI](#-quick-start) or embed the Rust engine with the [Rust SDK](docs/tutorials/rust-library.md), [WebAssembly](wasm/npm/README.md) or [Android library](android/README.md). You can also self-host the [HTTP API](docs/API.md) and try requests in the [API console](https://labelize.764629910.workers.dev/playground/#api).
 
-The **API** tab lets you test requests, inspect responses and copy cURL,
-JavaScript or Python examples. See the [public API guide](docs/API.md) for
-OpenAPI and scripts that convert a directory of labels through the API.
+## Which printer language should I choose?
+
+| Printer family | Label language | What to look for in the print job |
+| --- | --- | --- |
+| Zebra (斑马) | [ZPL](docs/LANGUAGES.md#zpl) (Zebra Programming Language) | A label starts with `^XA` and ends with `^XZ`. |
+| Zebra mobile | [CPCL](docs/LANGUAGES.md#cpcl) | A session starts with a `!` header and typically ends with `PRINT`. |
+| Eltron and Zebra printers with EPL support | [EPL](docs/LANGUAGES.md#epl) (Eltron Programming Language) | Commands such as `N`, `A` and `P1` appear on separate lines. |
+| TSC (台半) | [TSPL](docs/LANGUAGES.md#tspl--tsc) | Look for `SIZE`, `CLS` and `PRINT`. |
+| Datamax-O'Neil | [DPL](docs/LANGUAGES.md#dpl) | A label format begins with an STX byte followed by `L`. |
+
+Choose the format your application sends. Supported commands vary by printer model and firmware. Check the [language examples](docs/LANGUAGES.md) for the subset Labelize renders and verify the result on your target printer.
 
 ## Labelize Studio
 
@@ -303,8 +315,7 @@ size and output, then send the render request. [API console](https://labelize.76
 
 ## 🎨 Web Playground
 
-Every Labelize server serves an interactive UI at `GET /` — the same page running
-at the public instance:
+Open the [hosted Playground](https://labelize.764629910.workers.dev/playground/) or visit `/` on a self-hosted Labelize server. The hosted viewer uses a browser worker for PNG previews when available. Fallback rendering and PDF exports send the job to the server. For sensitive labels, use the local CLI or a private server.
 
 - Paste ZPL/EPL/TSPL/CPCL/DPL or open a `.zpl` / `.epl` / `.tspl` / `.cpcl` / `.dpl` file, pick a label size (4×6, 4×4, …)
 - **Image → Code** — turn a PNG/JPEG into ZPL printer code (loaded into the editor with a matching canvas) or download it as TSPL
@@ -563,7 +574,3 @@ or submit a pull request.
 ## 📄 License
 
 [MIT AND BSD-3-Clause](LICENSE) — see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for embedded assets.
-
----
-
-<sub>Looking for a <b>ZPL renderer</b>, <b>ZPL to PNG converter</b>, <b>ZPL to PDF</b>, <b>EPL parser</b>, <b>TSPL renderer</b>, <b>TSC label preview</b>, <b>CPCL converter</b>, <b>DPL preview</b>, <b>Zebra label preview</b>, <b>thermal label rendering</b>, or a <b>Labelary alternative</b>? Labelize covers all of these.</sub>

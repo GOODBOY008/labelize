@@ -59,6 +59,7 @@ def page(locale, title, description, path, body, *, section="home", extra_head="
 <meta property="og:title" content="{title}"><meta property="og:description" content="{description}">
 <meta property="og:url" content="{PUBLIC_ORIGIN}{path}"><meta property="og:image" content="{PUBLIC_ORIGIN}/assets/social-preview.png">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{title}"><meta name="twitter:description" content="{description}">
 <link rel="icon" href="/assets/logo-icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/site.css"><script src="/assets/site.js" defer></script>{extra_head}
 </head><body>
