@@ -273,7 +273,7 @@ version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d07810323774040b619dd63b07e5496fe9b82f954feb9c280dc6342a66e6fc07"
 dependencies = [
- "datamatrix",
+ "datamatrix 0.3.3",
  "image",
  "qrcode 0.14.1",
 ]
@@ -520,6 +520,16 @@ name = "datamatrix"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b2d3882a013aca40e2e24f0e454ef7a581a50c603d67eded130013ab641a289d"
+dependencies = [
+ "arrayvec",
+ "flagset",
+]
+
+[[package]]
+name = "datamatrix"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f14d845ef277a5433b63b957c9c299ed093ffa45fb56eb1cf2386ed5789898b8"
 dependencies = [
  "arrayvec",
  "flagset",
@@ -1046,7 +1056,7 @@ dependencies = [
  "base64 0.23.1",
  "bwipp-rs",
  "chrono",
- "datamatrix",
+ "datamatrix 0.4.0",
  "encoding_rs",
  "flate2",
  "image",
