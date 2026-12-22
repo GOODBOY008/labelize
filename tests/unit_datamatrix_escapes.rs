@@ -79,6 +79,19 @@ fn plain_data_uses_existing_auto_encoder_unchanged() {
     }
 }
 
+#[test]
+fn macro_envelopes_preserve_all_payload_bytes() {
+    for payload in [
+        "[)>\x1e05\x1d010950110153000310AB\x1e\x04",
+        "[)>\x1e06\x1dABC123\x1e\x04",
+        "[)>\x1e05\x1d010950110153000310AB",
+    ] {
+        let literal = datamatrix::encode(payload, 1, 0, 0).unwrap();
+        assert_eq!(decode_image(&literal, 1).getText(), payload);
+        assert_eq!(encode(payload.as_bytes(), b'_').getText(), payload);
+    }
+}
+
 fn render_zpl(source: &str) -> image::RgbaImage {
     let label = ZplParser::new().parse(source.as_bytes()).unwrap().remove(0);
     let mut png = Cursor::new(Vec::new());

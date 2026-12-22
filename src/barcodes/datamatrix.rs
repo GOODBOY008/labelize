@@ -1,7 +1,7 @@
 use super::datamatrix_field::{self, Token};
 use crate::elements::barcode_datamatrix::DatamatrixRatio;
 use datamatrix::placement::{Bitmap, MatrixMap};
-use datamatrix::{DataMatrix, DataMatrixBuilder, EncodationType, SymbolList};
+use datamatrix::{DataMatrix, DataMatrixBuilder, EncodationType, Segment, SymbolList};
 use image::{Rgba, RgbaImage};
 
 enum EncodeError {
@@ -131,9 +131,8 @@ fn zpl_c40_words(bytes: &[u8], auto: &DataMatrix) -> Option<Vec<u8>> {
         return None;
     }
     let (mut words, _) = datamatrix::data::encode_data(
-        bytes,
+        &[Segment::Data(bytes)],
         &auto.size.into(),
-        None,
         EncodationType::Ascii | EncodationType::C40,
         false,
     )
