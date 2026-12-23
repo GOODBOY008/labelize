@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Network printer · Labelize</title>
+<style>
+  :root { color-scheme: light dark; --bg: #eef0f3; --card: #fff; --text: #1f2933; --muted: #52606d; --line: #9aa5b1; --code: #f5f7fa; --error: #b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14181d; --card: #1f262e; --text: #e4e7eb; --muted: #9aa5b1; --line: #52606d; --code: #14181d; --error: #ff9b8f; }
+  }
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
+  header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; margin-bottom: 16px; }
+  h1 { font-size: 20px; margin: 0; }
+  #status, .meta { color: var(--muted); font-size: 13px; }
+  button { margin-left: auto; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: inherit; font: inherit; cursor: pointer; }
+  #labels { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 16px; }
+  article { background: var(--card); border-radius: 8px; padding: 12px; min-width: 0; box-shadow: 0 1px 3px rgb(0 0 0 / .15); }
+  .meta { margin-bottom: 8px; }
+  img { display: block; max-width: 100%; height: auto; background: #fff; border: 1px dashed var(--line); image-rendering: pixelated; }
+  .error { color: var(--error); white-space: pre-wrap; overflow-wrap: anywhere; }
+  summary { cursor: pointer; font-size: 13px; margin-top: 8px; }
+  pre { font-size: 12px; background: var(--code); padding: 8px; border-radius: 6px; overflow: auto; max-height: 320px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Network printer</h1>
+  <span id="status" role="status">Loading…</span>
+  <button id="clear" type="button">Clear</button>
+</header>
+<p id="empty" hidden>No labels received. Point your application at this host and the printer port, then print.</p>
+<main id="labels"></main>
+<script>
+  const list = document.getElementById('labels');
+  const status = document.getElementById('status');
+  const cards = new Map();
+
+  const element = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    return node;
+  };
+
+  // Text from jobs and senders only reaches the page through textContent.
+  function card(label) {
+    const node = element('article');
+    const position = label.labels > 1 ? ` (${label.label}/${label.labels})` : '';
+    const round = (mm) => Math.round(mm * 100) / 100;
+    const size = label.width_mm ? ` · ${round(label.width_mm)} × ${round(label.height_mm)} mm` : '';
+    node.append(element('div', 'meta', `#${label.id} · ${new Date(label.received_at).toLocaleTimeString()}`
+      + ` · job ${label.job}${position} · ${label.language.toUpperCase()}${size} · from ${label.sender}`));
+    if (label.error) {
+      node.append(element('div', 'error', `Not drawn: ${label.error}`));
+    } else {
+      const image = element('img');
+      image.src = `/printer/labels/${label.id}/image`;
+      image.alt = `Label ${label.id}`;
+      image.loading = 'lazy';
+      node.append(image);
+    }
+    const details = element('details');
+    const source = element('pre');
+    details.append(element('summary', '', 'Received job'), source);
+    details.addEventListener('toggle', async () => {
+      if (!details.open || source.textContent) return;
+      try {
+        const response = await fetch(`/printer/labels/${label.id}/source`);
+        source.textContent = response.ok ? await response.text() : 'No longer in memory';
+      } catch {
+        source.textContent = '';
+        details.open = false;
+      }
+    });
+    node.append(details);
+    return node;
+  }
+
+  async function refresh() {
+    try {
+      const response = await fetch('/printer/labels');
+      if (!response.ok) throw new Error(response.statusText);
+      const state = await response.json();
+      const current = new Set(state.labels.map((label) => label.id));
+      for (const [id, node] of cards) {
+        if (!current.has(id)) { node.remove(); cards.delete(id); }
+      }
+      // Oldest first, so that each new card goes on top of the ones before it.
+      for (const label of state.labels.toReversed()) {
+        if (cards.has(label.id)) continue;
+        cards.set(label.id, card(label));
+        list.prepend(cards.get(label.id));
+      }
+      document.getElementById('empty').hidden = state.labels.length > 0;
+      status.textContent = `TCP port ${state.port} · ${state.dpmm} dots/mm · last ${state.history} labels`;
+    } catch {
+      status.textContent = 'Server unreachable, retrying…';
+    }
+  }
+
+  async function poll() {
+    if (!document.hidden) await refresh();
+    setTimeout(poll, 2000);
+  }
+
+  document.getElementById('clear').addEventListener('click', async () => {
+    try { await fetch('/printer/labels', { method: 'DELETE' }); } catch { /* refresh reports it */ }
+    refresh();
+  });
+  poll();
+</script>
+</body>
+</html>

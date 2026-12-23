@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use clap::{Parser, Subcommand, ValueEnum};
 #[cfg(feature = "cli")]
 mod cli_text;
+#[cfg(feature = "serve")]
+mod printer;
 #[cfg(feature = "cli")]
 mod template_cli;
 #[cfg(feature = "serve")]
@@ -162,6 +164,9 @@ enum Commands {
 
         #[command(flatten)]
         fonts: cli_text::FontArgs,
+
+        #[command(flatten)]
+        printer: printer::PrinterArgs,
     },
 }
 
@@ -223,13 +228,19 @@ fn main() {
             }
         }
         #[cfg(feature = "serve")]
-        Commands::Serve { host, port, fonts } => {
+        Commands::Serve {
+            host,
+            port,
+            fonts,
+            printer,
+        } => {
             let registry = fonts.load().unwrap_or_else(|e| {
                 eprintln!("Error: {e}");
                 std::process::exit(1);
             });
             let rt = tokio::runtime::Runtime::new().expect("Failed to create runtime");
-            rt.block_on(serve(host, port, registry));
+            let printer = printer.into_printer(registry.clone());
+            rt.block_on(serve(host, port, registry, printer));
         }
     }
 }
@@ -447,7 +458,12 @@ fn convert_file(
 }
 
 #[cfg(feature = "serve")]
-async fn serve(host: String, port: u16, registry: Option<labelize::FontRegistry>) {
+async fn serve(
+    host: String,
+    port: u16,
+    registry: Option<labelize::FontRegistry>,
+    printer: Option<printer::Printer>,
+) {
     use axum::{
         body::Bytes,
         extract::{rejection::BytesRejection, DefaultBodyLimit, Query, State},
@@ -796,7 +812,7 @@ async fn serve(host: String, port: u16, registry: Option<labelize::FontRegistry>
         }
     }
 
-    let app = Router::new()
+    let mut app = Router::new()
         .route("/", get(root))
         .route("/health", get(health))
         .route(
@@ -838,5 +854,18 @@ async fn serve(host: String, port: u16, registry: Option<labelize::FontRegistry>
     let listener = tokio::net::TcpListener::bind(&addr)
         .await
         .expect("Failed to bind");
+    if let Some(printer) = printer {
+        let printer = std::sync::Arc::new(printer);
+        let jobs = printer.bind(&host).await.unwrap_or_else(|e| {
+            eprintln!("Error: failed to open the printer port: {e}");
+            std::process::exit(1);
+        });
+        println!(
+            "Network printer: raw jobs on {}, labels at /printer",
+            jobs.local_addr().map_or(host, |addr| addr.to_string())
+        );
+        app = app.merge(printer.clone().routes());
+        tokio::spawn(printer.listen(jobs));
+    }
     axum::serve(listener, app).await.expect("Server failed");
 }

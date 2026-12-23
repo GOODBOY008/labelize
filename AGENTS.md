@@ -200,7 +200,7 @@ cargo test --locked --lib --test 'unit_*' --features skill,vector,playground -- 
 cargo test --locked --test 'e2e_*' --features vector -- --test-threads=4
 cargo test --locked --features serve,vector --test e2e_cli_encode --test e2e_http_encode \
   --test e2e_vector_output --test e2e_templates --test e2e_text_interfaces \
-  --test e2e_png_quality -- --test-threads=4
+  --test e2e_png_quality --test e2e_printer -- --test-threads=4
 ```
 
 ### Vector output

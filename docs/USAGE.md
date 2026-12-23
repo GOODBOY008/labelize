@@ -228,6 +228,53 @@ curl -X POST "http://localhost:8080/convert?width=100&height=62&dpmm=12" \
 | `locale` | omitted | Optional BCP 47 tag in Unicode mode |
 | `strict_glyphs` | `false` | `true` in Unicode mode returns HTTP 400 for missing glyphs |
 
+### Network printer
+
+Let an application print to Labelize as it would to a label printer on port
+9100. Useful in development and tests, without a physical printer:
+
+```bash
+labelize serve --printer-port 9100
+```
+
+Send raw ZPL, EPL, TSPL, CPCL or DPL to that port and open
+<http://localhost:8080/printer>. The page shows each label as it arrives, in
+black and white, with the job that produced it.
+
+```bash
+printf '^XA^PW400^LL240^FO20,20^A0N,40,40^FDHello^FS^PQ2^XZ' | nc -w 1 localhost 9100
+```
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `--printer-port` | off | TCP port for raw printer jobs, on the same `--host` as the HTTP server |
+| `--printer-dpmm` | 8 | Resolution of the printer: 6, 8, 12 or 24 dots per mm |
+| `--printer-width` | 102 | Media width in mm for jobs that do not declare one |
+| `--printer-height` | 152 | Media height in mm for jobs that do not declare one |
+| `--printer-history` | 50 | Recent labels kept in memory, up to 500 |
+
+- The language is detected for each job. ZPL `^PW` and `^LL` set the label
+  size here, unlike in `/convert`.
+- A job ends when the sender closes the connection, or after 3 seconds of
+  silence. Jobs are limited to 8 MiB and 500 labels.
+- ZPL `^PQ` copies are shown one by one. Other languages show one image for
+  each label, whatever the number of copies.
+- A parse error rejects the whole job. The page shows the error and the
+  received source.
+- Jobs are independent: downloaded fonts, graphics and stored formats last
+  until the end of the job. The printer does not answer status queries.
+
+| Endpoint | Description |
+|----------|-------------|
+| `GET /printer/labels` | JSON list of the labels in memory, newest first |
+| `GET /printer/labels/{id}/image` | PNG of a label |
+| `GET /printer/labels/{id}/source` | Exact bytes of its job |
+| `DELETE /printer/labels` | Clear the list |
+
+These routes exist only with `--printer-port`. As with a real network
+printer, there is no authentication: anyone who reaches the ports can print
+and read the labels. Use `--host 127.0.0.1` or a private network.
+
 ### Validate label source via HTTP
 
 Syntax-check without rendering: auto-detects the language (or takes an
