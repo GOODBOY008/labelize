@@ -135,6 +135,18 @@ curl -X POST "http://localhost:8080/encode?dpmm=8" \
 
 Open `http://localhost:8080/` for the interactive playground. Tags: `latest`, `1.6.0` / `1.6` / `1`, `edge` (current `main`).
 
+#### Network printer
+
+Print from your application to Labelize instead of a physical label printer,
+then see every label at <http://localhost:8080/printer>:
+
+```bash
+docker run -p 127.0.0.1:8080:8080 -p 127.0.0.1:9100:9100 goodboy008/labelize \
+  serve --host 0.0.0.0 --port 8080 --printer-port 9100
+```
+
+[Options, limits and API](docs/USAGE.md#network-printer)
+
 #### Environment variables
 
 `serve` mode reads two optional flags; both default to `true`:
@@ -402,6 +414,11 @@ Serve Options:
   --host <HOST>         Bind address [default: 0.0.0.0]
   -p, --port <PORT>     Listen port [default: 8080]
   --font-config <PATH>  Load local font families and fallbacks at startup
+  --printer-port <PORT> Accept raw printer jobs and show them at /printer [default: off]
+  --printer-dpmm <N>    Network printer dots per mm: 6, 8, 12, or 24 [default: 8]
+  --printer-width <MM>  Media width for jobs that declare none [default: 102]
+  --printer-height <MM> Media height for jobs that declare none [default: 152]
+  --printer-history <N> Recent labels kept in memory [default: 50]
 ```
 
 </details>
