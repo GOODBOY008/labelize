@@ -65,13 +65,23 @@ impl TsplParser {
     /// physical dimensions from `SIZE` land on `LabelInfo::label_width_mm` /
     /// `label_height_mm`.
     pub fn parse(&self, tspl_data: &[u8]) -> Result<Vec<LabelInfo>, String> {
+        self.parse_with_policy(tspl_data, Default::default())
+    }
+
+    pub(crate) fn parse_with_policy(
+        &self,
+        tspl_data: &[u8],
+        policy: crate::parsers::ParsePolicy,
+    ) -> Result<Vec<LabelInfo>, String> {
         let commands = split_tspl_commands(tspl_data)?;
         let mut state = TsplState::new();
         let mut labels = Vec::new();
 
         for command in commands {
             match command {
-                TsplCommand::Line(line) => self.parse_line(&line, &mut state, &mut labels)?,
+                TsplCommand::Line(line) => {
+                    self.parse_line(&line, &mut state, &mut labels, policy)?
+                }
                 TsplCommand::Aztec { args, data } => {
                     let position = state.position(args[0], args[1]);
                     state.elements.push(aztec::element(&args, data, position)?);
@@ -86,6 +96,9 @@ impl TsplParser {
         }
 
         if !state.elements.is_empty() {
+            if policy.require_complete {
+                return Err("Incomplete TSPL label: missing PRINT".into());
+            }
             labels.push(state.to_label());
         }
 
@@ -97,6 +110,7 @@ impl TsplParser {
         line: &str,
         state: &mut TsplState,
         labels: &mut Vec<LabelInfo>,
+        policy: crate::parsers::ParsePolicy,
     ) -> Result<(), String> {
         let line = line.trim();
         if line.is_empty() {
@@ -115,6 +129,7 @@ impl TsplParser {
             }
             "PRINT" => {
                 if !state.elements.is_empty() {
+                    policy.check_count(labels.len() + 1)?;
                     labels.push(state.to_label());
                     state.elements.clear();
                 }

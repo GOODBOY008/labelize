@@ -307,3 +307,163 @@ fn invalid_printer_options_fail_at_startup() {
         assert!(stderr.contains(expected), "{options:?}: {stderr}");
     }
 }
+
+#[test]
+fn unfinished_second_label_fails_the_whole_job_in_each_language() {
+    let server = Server::start(true, &[]);
+    let cases: &[(&str, &[u8], &[u8])] = &[
+        (
+            "zpl",
+            include_bytes!("../testdata/page-order/two_pages.zpl"),
+            b"^XZ",
+        ),
+        (
+            "epl",
+            include_bytes!("../testdata/page-order/two_pages.epl"),
+            b"P1",
+        ),
+        (
+            "tspl",
+            include_bytes!("../testdata/page-order/two_pages.tspl"),
+            b"PRINT 1,1",
+        ),
+        (
+            "cpcl",
+            include_bytes!("../testdata/page-order/two_pages.cpcl"),
+            b"PRINT",
+        ),
+        (
+            "dpl",
+            include_bytes!("../testdata/page-order/two_pages.dpl"),
+            b"E",
+        ),
+    ];
+    let mut id = 0;
+    for &(language, whole, end) in cases {
+        let partial = whole.trim_ascii_end().strip_suffix(end).unwrap();
+        server.print(partial);
+        id += 1;
+        let failed = &server.wait_for(id)[0];
+        assert_eq!(failed["language"], language);
+        assert_eq!(failed["labels"], 0, "{failed}");
+        assert!(
+            failed["error"].as_str().unwrap().contains("missing"),
+            "{failed}"
+        );
+        assert_eq!(
+            server.get(&format!("/printer/labels/{id}/image")).status(),
+            404
+        );
+        assert_eq!(
+            server
+                .get(&format!("/printer/labels/{id}/source"))
+                .bytes()
+                .unwrap(),
+            partial
+        );
+
+        // File previews intentionally still allow an unfinished tail.
+        let response = server
+            .client
+            .post(format!("{}/convert", server.base))
+            .body(partial.to_vec())
+            .send()
+            .unwrap();
+        assert_eq!(response.status(), 200, "{language}");
+        server.print(whole);
+        id += 2;
+        let labels = server.wait_for(id);
+        assert_eq!(labels[0]["job"], labels[1]["job"]);
+        assert_eq!(labels[0]["labels"], 2, "{language}");
+        assert_eq!(labels[0]["error"], Value::Null);
+    }
+}
+
+#[test]
+fn idle_boundary_rejects_a_partial_format_and_accepts_the_next_job() {
+    let server = Server::start(true, &[]);
+    let mut connection = server.connect();
+    write!(connection, "{ZPL}^XA^FDunfinished^FS").unwrap();
+    let first = &server.wait_for(1)[0];
+    assert_eq!(first["labels"], 0, "{first}");
+    assert!(first["error"].as_str().unwrap().contains("missing ^XZ"));
+    connection.write_all(ZPL.as_bytes()).unwrap();
+    drop(connection);
+    let labels = server.wait_for(2);
+    assert_eq!(labels[0]["error"], Value::Null);
+    assert_eq!(labels[0]["job"], 2);
+}
+
+#[test]
+fn reset_does_not_commit_even_a_complete_looking_prefix() {
+    let server = Server::start(true, &[]);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .build()
+        .unwrap();
+    let mut connection = runtime.block_on(async {
+        let stream = tokio::net::TcpStream::connect(("127.0.0.1", server.printer))
+            .await
+            .unwrap();
+        stream.set_zero_linger().unwrap();
+        stream.into_std().unwrap()
+    });
+    connection.write_all(ZPL.as_bytes()).unwrap();
+    // Let the loopback write reach the receiver before aborting the connection.
+    std::thread::sleep(Duration::from_millis(100));
+    drop(connection);
+    let failed = &server.wait_for(1)[0];
+    assert_eq!(failed["labels"], 0, "{failed}");
+    assert!(failed["error"].as_str().unwrap().contains("interrupted"));
+    assert_eq!(
+        server.get("/printer/labels/1/source").bytes().unwrap(),
+        ZPL.as_bytes()
+    );
+    assert_eq!(server.get("/printer/labels/1/image").status(), 404);
+}
+
+#[test]
+fn binary_commands_cannot_supply_a_missing_print_terminator() {
+    let server = Server::start(true, &[]);
+    // All eight bytes, including the apparent PRINT line, belong to BITMAP.
+    let partial = b"SIZE 40 mm,20 mm\r\nCLS\r\nBITMAP 0,0,1,8,0,\nPRINT\r\n";
+    server.print(partial);
+    let failed = &server.wait_for(1)[0];
+    assert!(failed["error"].as_str().unwrap().contains("missing PRINT"));
+    server.print(&[&partial[..], b"\r\nPRINT 1,1\r\n"].concat());
+    let labels = server.wait_for(2);
+    assert_eq!(labels[0]["error"], Value::Null, "{labels:?}");
+    assert!(ink(&server.image(&labels[0])) > 0);
+}
+
+#[test]
+fn epl_accepts_an_optional_copy_count_but_rejects_a_cut_off_command() {
+    let server = Server::start(true, &[]);
+    server.print(b"N\nLO4,4,16,4\nP2,1\n");
+    assert_eq!(server.wait_for(1)[0]["labels"], 1);
+    server.print(b"N\nLO4,4,16,4\nP2,");
+    assert_eq!(server.wait_for(2)[0]["labels"], 0);
+}
+
+#[test]
+fn label_limit_also_applies_to_non_zpl_jobs() {
+    let server = Server::start(true, &[]);
+    let pages: &[&[u8]] = &[
+        b"N\nLO4,4,16,4\nP1\n",
+        b"CLS\nBAR 4,4,16,4\nPRINT 1,1\n",
+        b"! 0 203 203 40 1\nLINE 4 4 19 4 3\nEND\n",
+        b"\x02L\rD11\rm\r1X1100000400005L020005\rX\r",
+    ];
+    for (index, page) in pages.iter().enumerate() {
+        server.print(&page.repeat(501));
+        let failed = &server.wait_for(index as u64 + 1)[0];
+        assert_eq!(failed["labels"], 0, "{failed}");
+        assert!(
+            failed["error"]
+                .as_str()
+                .unwrap()
+                .contains("500 label limit"),
+            "{failed}"
+        );
+    }
+}

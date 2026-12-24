@@ -78,6 +78,14 @@ impl DplParser {
     /// produced printable content. `E` terminates and prints, `X`
     /// terminates without printing (the rendered image is the same).
     pub fn parse(&self, dpl_data: &[u8]) -> Result<Vec<LabelInfo>, String> {
+        self.parse_with_policy(dpl_data, Default::default())
+    }
+
+    pub(crate) fn parse_with_policy(
+        &self,
+        dpl_data: &[u8],
+        policy: crate::parsers::ParsePolicy,
+    ) -> Result<Vec<LabelInfo>, String> {
         let mut cursor = DplCursor::new(dpl_data);
         let mut labels = Vec::new();
         let mut state = DplState::new(self.dpmm);
@@ -85,6 +93,7 @@ impl DplParser {
         let mut elements: Vec<LabelElement> = Vec::new();
         let mut in_format = false;
         let mut record_no = 0usize;
+        const INCOMPLETE: &str = "Incomplete DPL format: missing E or X";
 
         while let Some(record) = cursor.next_record()? {
             if let Some((name, image)) = record.image {
@@ -99,6 +108,9 @@ impl DplParser {
             // <STX> system-level bytes: 0x02 + a letter (sometimes a second
             // letter). Only <STX>L opens a format.
             if line.first() == Some(&0x02) {
+                if policy.require_complete && in_format {
+                    return Err(INCOMPLETE.into());
+                }
                 if line.len() >= 2 && (line[1] == b'L' || line[1] == b'l') {
                     // A stray open without E flushes (lenient tail flush).
                     if in_format && !elements.is_empty() {
@@ -130,15 +142,10 @@ impl DplParser {
                     parse_record(&mut state, &mut elements, line)
                         .map_err(|e| format!("DPL record {record_no}: {e}"))?;
                 }
-                b'E' | b'e' => {
+                // X terminates without printing. The image is the same.
+                b'E' | b'e' | b'X' | b'x' => {
                     if !elements.is_empty() {
-                        labels.push(state.to_label(std::mem::take(&mut elements)));
-                    }
-                    in_format = false;
-                }
-                b'X' | b'x' => {
-                    // Terminate without printing — the image is the same.
-                    if !elements.is_empty() {
+                        policy.check_count(labels.len() + 1)?;
                         labels.push(state.to_label(std::mem::take(&mut elements)));
                     }
                     in_format = false;
@@ -149,6 +156,9 @@ impl DplParser {
             }
         }
 
+        if in_format && policy.require_complete {
+            return Err(INCOMPLETE.into());
+        }
         if in_format && !elements.is_empty() {
             labels.push(state.to_label(elements));
         }

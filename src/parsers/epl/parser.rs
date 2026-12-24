@@ -41,6 +41,14 @@ impl EplParser {
     }
 
     pub fn parse(&self, epl_data: &[u8]) -> Result<Vec<LabelInfo>, String> {
+        self.parse_with_policy(epl_data, Default::default())
+    }
+
+    pub(crate) fn parse_with_policy(
+        &self,
+        epl_data: &[u8],
+        policy: crate::parsers::ParsePolicy,
+    ) -> Result<Vec<LabelInfo>, String> {
         let mut results = Vec::new();
         let mut current_elements: Vec<LabelElement> = Vec::new();
         let mut ref_x = 0i32;
@@ -146,18 +154,16 @@ impl EplParser {
                 continue;
             }
 
-            if is_epl_print_command(line) {
-                if !current_elements.is_empty() {
-                    results.push(LabelInfo {
-                        print_width: 0,
-                        inverted: false,
-                        mirrored: false,
-                        label_width_mm: None,
-                        label_height_mm: None,
-                        elements: current_elements.clone(),
-                    });
-                }
-                current_elements.clear();
+            if !current_elements.is_empty() && is_epl_print_command(line, policy.require_complete) {
+                policy.check_count(results.len() + 1)?;
+                results.push(LabelInfo {
+                    print_width: 0,
+                    inverted: false,
+                    mirrored: false,
+                    label_width_mm: None,
+                    label_height_mm: None,
+                    elements: std::mem::take(&mut current_elements),
+                });
             }
 
             cursor = next_cursor;
@@ -165,6 +171,9 @@ impl EplParser {
 
         // Handle labels without trailing P
         if !current_elements.is_empty() {
+            if policy.require_complete {
+                return Err("Incomplete EPL label: missing P".into());
+            }
             results.push(LabelInfo {
                 print_width: 0,
                 inverted: false,
@@ -184,15 +193,20 @@ fn is_epl_reference_point(line: &str) -> bool {
     bytes.len() > 1 && bytes[0] == b'R' && bytes[1].is_ascii_digit()
 }
 
-fn is_epl_print_command(line: &str) -> bool {
-    let bytes = line.as_bytes();
-    if bytes.is_empty() || bytes[0] != b'P' {
+fn is_epl_print_command(line: &str, require_complete: bool) -> bool {
+    let Some(args) = line.strip_prefix('P') else {
         return false;
+    };
+    if !require_complete {
+        return args.bytes().all(|b| b.is_ascii_digit());
     }
-    if bytes.len() == 1 {
-        return true;
+    // EPL2 Programming Guide, P (p. 135). Recognize the optional copy
+    // count without expanding it. A bare P can be a truncated command.
+    let quantity = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    match args.split_once(',') {
+        Some((sets, copies)) => quantity(sets) && quantity(copies),
+        None => quantity(args),
     }
-    bytes[1..].iter().all(|b| b.is_ascii_digit())
 }
 
 fn epl_rotation(rotation: i32) -> FieldOrientation {

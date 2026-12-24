@@ -16,6 +16,24 @@ mod text_encoding;
 pub mod tspl;
 pub mod zpl;
 
+/// File previews may flush a final unfinished label. A captured print
+/// stream must finish it explicitly and stay within the receiver's limit.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ParsePolicy {
+    pub require_complete: bool,
+    pub use_declared_dimensions: bool,
+    pub max_labels: Option<usize>,
+}
+
+impl ParsePolicy {
+    pub fn check_count(self, count: usize) -> Result<(), String> {
+        if let Some(limit) = self.max_labels.filter(|&limit| count > limit) {
+            return Err(format!("Print job exceeds the {limit} label limit"));
+        }
+        Ok(())
+    }
+}
+
 pub mod command_utils {
     pub use crate::parsers::zpl::command_utils::*;
 }

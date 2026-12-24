@@ -154,8 +154,13 @@ enum Commands {
     /// Start HTTP server for label conversion
     #[cfg(feature = "serve")]
     Serve {
-        /// Host to bind to
-        #[arg(long, default_value = "0.0.0.0")]
+        /// Bind address for both ports (default: 127.0.0.1 with --printer-port, otherwise 0.0.0.0)
+        #[arg(
+            long,
+            default_value = "0.0.0.0",
+            hide_default_value = true,
+            default_value_if("printer_port", clap::builder::ArgPredicate::IsPresent, "127.0.0.1")
+        )]
         host: String,
 
         /// Port to listen on
@@ -856,10 +861,14 @@ async fn serve(
         .expect("Failed to bind");
     if let Some(printer) = printer {
         let printer = std::sync::Arc::new(printer);
-        let jobs = printer.bind(&host).await.unwrap_or_else(|e| {
+        let ip = listener.local_addr().expect("HTTP listener address").ip();
+        let jobs = printer.bind(ip).await.unwrap_or_else(|e| {
             eprintln!("Error: failed to open the printer port: {e}");
             std::process::exit(1);
         });
+        if !ip.is_loopback() {
+            eprintln!("Warning: printer input, label history and job source are accessible without authentication. Restrict both ports to a trusted network.");
+        }
         println!(
             "Network printer: raw jobs on {}, labels at /printer",
             jobs.local_addr().map_or(host, |addr| addr.to_string())

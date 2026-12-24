@@ -10,10 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Receive raw printer jobs over TCP with `labelize serve --printer-port 9100`
-  and view each label at `/printer`. The optional
+  and preview recent labels and ZPL `^PQ` copies at `/printer`. The optional
   [network printer](docs/USAGE.md#network-printer) accepts all five languages,
-  shows every label and `^PQ` copy in a job, and keeps recent labels in memory
-  only.
+  binds both ports to loopback by default and keeps a bounded history in memory.
 
 ## [1.14.0] - 2026-12-13
 
