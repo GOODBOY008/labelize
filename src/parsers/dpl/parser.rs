@@ -114,6 +114,7 @@ impl DplParser {
                 if line.len() >= 2 && (line[1] == b'L' || line[1] == b'l') {
                     // A stray open without E flushes (lenient tail flush).
                     if in_format && !elements.is_empty() {
+                        policy.check_count(labels.len() + 1)?;
                         labels.push(state.to_label(std::mem::take(&mut elements)));
                     }
                     in_format = true;
@@ -160,6 +161,7 @@ impl DplParser {
             return Err(INCOMPLETE.into());
         }
         if in_format && !elements.is_empty() {
+            policy.check_count(labels.len() + 1)?;
             labels.push(state.to_label(elements));
         }
         Ok(labels)

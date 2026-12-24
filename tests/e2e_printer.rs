@@ -678,6 +678,7 @@ fn capture_and_embedded_jobs_share_geometry_order_copies_and_errors() {
     for bytes in [
         b"N\nQabc,20\nLO4,4,4,4\nP1".as_slice(),
         b"^XA^FO1,2^FDunfinished^FS",
+        b"^XA^GFB,100,100,1,\x80",
     ] {
         let error = prepare(bytes, &JobOptions::default()).unwrap_err();
         server.print(bytes);

@@ -238,3 +238,57 @@ fn printer_clock_is_pinned_and_unsupported_tracking_is_scoped() {
     )
     .is_err());
 }
+
+#[test]
+fn implicit_page_limits_precede_errors_in_later_sessions() {
+    let cases:&[&[u8]]=&[
+        b"! 0 203 203 40 1\nLINE 0 0 3 3 1\n! 0 203 203 40 1\nLINE 0 0 3 3 1\n! 0 203 203 40 1\nCONCAT\n",
+        b"\x02L\r1X1100000400005L020005\r\x02L\r1X1100000400005L020005\r\x02L\r1X1100000400005Pbroken\r",
+    ];
+    for framing in [Framing::Preview, Framing::Compatible] {
+        let opts = JobOptions {
+            framing,
+            limits: JobLimits {
+                pages: 1,
+                ..Default::default()
+            },
+            ..options()
+        };
+        for bytes in cases {
+            assert_eq!(prepare(bytes, &opts).unwrap_err().code, "limit.exceeded");
+            let last = bytes
+                .iter()
+                .rposition(|b| matches!(b, 0x02 | b'!'))
+                .unwrap();
+            assert_eq!(
+                prepare(&bytes[..last], &opts).unwrap_err().code,
+                "limit.exceeded"
+            );
+        }
+    }
+}
+
+#[test]
+fn counted_zpl_payload_reports_truncation() {
+    assert_eq!(
+        prepare(b"^XA^GFB,100,100,1,\x80", &options())
+            .unwrap_err()
+            .code,
+        "data.truncated"
+    );
+}
+
+#[test]
+fn thick_borders_can_extend_past_a_fixed_page_on_either_axis() {
+    let fixed = JobOptions {
+        media: MediaPolicy::Fixed,
+        ..options()
+    };
+    for bytes in [
+        b"N\nX475,4,20,476,5\nP1".as_slice(),
+        b"N\nX4,315,20,5,316\nP1",
+    ] {
+        let job = prepare(bytes, &fixed).unwrap();
+        assert_eq!(job.diagnostics().next().unwrap().code, "media.clipped");
+    }
+}
