@@ -60,7 +60,7 @@ impl Language {
     /// `dpmm` feeds `^MU` unit conversion in ZPL; EPL is dot-native and
     /// ignores it.
     pub fn parse(self, bytes: &[u8], dpmm: i32) -> Result<Vec<LabelInfo>, LabelizeError> {
-        self.parse_with_policy(bytes, dpmm, Default::default(), ParsePolicy::default())
+        parse_labels_with_text_options(self, bytes, dpmm, Default::default())
     }
 
     // Internal bridge for the native binary. Ordinary parsing, validation
@@ -74,6 +74,21 @@ impl Language {
         text: crate::TextOptions,
         max_labels: usize,
     ) -> Result<Vec<LabelInfo>, LabelizeError> {
+        self.parse_for_printer_with_warnings(bytes, dpmm, text, max_labels, |_, _| {})
+    }
+
+    // Warnings are indexed by the original zero-based label position, before
+    // the receiver drops older labels from a long job.
+    #[cfg(feature = "serve")]
+    #[doc(hidden)]
+    pub fn parse_for_printer_with_warnings(
+        self,
+        bytes: &[u8],
+        dpmm: i32,
+        text: crate::TextOptions,
+        max_labels: usize,
+        mut warn: impl FnMut(usize, &'static str),
+    ) -> Result<Vec<LabelInfo>, LabelizeError> {
         let labels = self.parse_with_policy(
             bytes,
             dpmm,
@@ -83,6 +98,7 @@ impl Language {
                 use_declared_dimensions: true,
                 max_labels: Some(max_labels),
             },
+            &mut warn,
         )?;
         if labels.is_empty() {
             return Err(LabelizeError::Parse("No labels found".into()));
@@ -96,6 +112,7 @@ impl Language {
         dpmm: i32,
         text: crate::TextOptions,
         policy: ParsePolicy,
+        warn: &mut dyn FnMut(usize, &'static str),
     ) -> Result<Vec<LabelInfo>, LabelizeError> {
         match self {
             Language::Zpl => ZplParser::with_dpmm_and_text_options(dpmm, text).parse_with_options(
@@ -106,7 +123,7 @@ impl Language {
                     require_complete_formats: policy.require_complete,
                 },
             ),
-            Language::Epl => EplParser::new().parse_with_policy(bytes, policy),
+            Language::Epl => EplParser::new().parse_with_policy(bytes, dpmm, policy, warn),
             Language::Tspl => TsplParser::with_dpmm(dpmm).parse_with_policy(bytes, policy),
             Language::Cpcl => CpclParser::with_dpmm(dpmm).parse_with_policy(bytes, policy),
             Language::Dpl => DplParser::with_dpmm(dpmm).parse_with_policy(bytes, policy),
@@ -219,7 +236,7 @@ pub fn parse_labels_with_text_options(
     dpmm: i32,
     text: crate::TextOptions,
 ) -> Result<Vec<LabelInfo>, LabelizeError> {
-    language.parse_with_policy(bytes, dpmm, text, ParsePolicy::default())
+    language.parse_with_policy(bytes, dpmm, text, ParsePolicy::default(), &mut |_, _| {})
 }
 
 /// Guess the language of `bytes` from its shape.

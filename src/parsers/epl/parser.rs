@@ -27,6 +27,77 @@ use crate::elements::maxicode::{Maxicode, MaxicodeWithData};
 use crate::elements::reverse_print::ReversePrint;
 use crate::elements::text_field::TextField;
 
+// EPL Programming Guide, q/Q/R (pp. 137–143). Media settings belong to
+// the job, not to the image buffer cleared by N or consumed by P.
+#[derive(Default)]
+struct Media {
+    width: Option<u16>,
+    height: Option<u16>,
+    width_overridden: bool,
+    height_warning: Option<&'static str>,
+}
+
+fn dots(value: &str) -> Option<u16> {
+    let value = value.trim();
+    if !value.as_bytes().first()?.is_ascii_digit() {
+        return None;
+    }
+    value.parse().ok()
+}
+
+impl Media {
+    fn set_width(&mut self, value: &str) -> Result<(), &'static str> {
+        self.width = Some(
+            dots(value)
+                .filter(|&n| n > 0)
+                .ok_or("expected a positive width in dots")?,
+        );
+        self.width_overridden = false;
+        Ok(())
+    }
+
+    fn set_length(&mut self, parameters: &str) -> Result<(), &'static str> {
+        let (length, rest) = parameters
+            .split_once(',')
+            .ok_or("expected length and gap in dots")?;
+        let length = dots(length).ok_or("invalid length in dots")?;
+        // Zebra's black mark example uses Q609,B25+5. Also accept a
+        // comma before the optional signed offset, as in the manual.
+        let (media, suffix) = rest.split_at(rest.find([',', '+', '-']).unwrap_or(rest.len()));
+        let offset = if suffix.is_empty() {
+            None
+        } else {
+            let field = suffix.strip_prefix(',').unwrap_or(suffix).trim();
+            let magnitude = field.strip_prefix(['+', '-']).unwrap_or(field);
+            Some(dots(magnitude).ok_or("invalid media offset")?)
+        };
+        let media = media.trim();
+        let black_mark = media.strip_prefix('B');
+        let gap = dots(black_mark.unwrap_or(media)).ok_or("invalid gap or mark in dots")?;
+        if black_mark.is_some() && (gap == 0 || offset.is_none()) {
+            return Err("a black mark requires a thickness and offset");
+        }
+        if gap == 0 {
+            // On continuous stock the first parameter is a feed distance.
+            self.height = None;
+            self.height_warning = Some("EPL continuous media uses the configured height.");
+        } else {
+            if length == 0 {
+                return Err("expected a positive label length in dots");
+            }
+            self.height = Some(length);
+            self.height_warning = if black_mark.is_some() {
+                Some("EPL black mark sensing and offset are not simulated.")
+            } else if offset.unwrap_or(0) != 0 {
+                Some("EPL media offset is not simulated.")
+            } else {
+                None
+            };
+        }
+        Ok(())
+    }
+}
+
 pub struct EplParser;
 
 impl Default for EplParser {
@@ -41,14 +112,23 @@ impl EplParser {
     }
 
     pub fn parse(&self, epl_data: &[u8]) -> Result<Vec<LabelInfo>, String> {
-        self.parse_with_policy(epl_data, Default::default())
+        // File previews are dot-native and leave both canvas axes unset.
+        self.parse_with_policy(epl_data, 8, Default::default(), &mut |_, _| {})
     }
 
     pub(crate) fn parse_with_policy(
         &self,
         epl_data: &[u8],
+        dpmm: i32,
         policy: crate::parsers::ParsePolicy,
+        warn: &mut dyn FnMut(usize, &'static str),
     ) -> Result<Vec<LabelInfo>, String> {
+        if policy.use_declared_dimensions && dpmm <= 0 {
+            return Err("EPL media requires a positive dots-per-mm value".into());
+        }
+        let mut media = Media::default();
+        let mut resized_after_drawing = false;
+        let mm = |dots: u16| f64::from(dots) / f64::from(dpmm);
         let mut results = Vec::new();
         let mut current_elements: Vec<LabelElement> = Vec::new();
         let mut ref_x = 0i32;
@@ -90,13 +170,36 @@ impl EplParser {
 
             if line == "N" {
                 current_elements.clear();
+                resized_after_drawing = false;
                 ref_x = 0;
                 ref_y = 0;
                 cursor = next_cursor;
                 continue;
             }
 
+            if policy.use_declared_dimensions && line.starts_with(['q', 'Q']) {
+                let (command, parameters) = line.split_at(1);
+                let result = if command == "q" {
+                    media.set_width(parameters)
+                } else {
+                    media.set_length(parameters)
+                };
+                result.map_err(|reason| {
+                    format!(
+                        "EPL {command} command on label {}: {reason}",
+                        results.len() + 1
+                    )
+                })?;
+                resized_after_drawing |= !current_elements.is_empty();
+                cursor = next_cursor;
+                continue;
+            }
+
             if is_epl_reference_point(line) {
+                // R selects the full print head, superseding an earlier q.
+                if media.width.take().is_some() {
+                    media.width_overridden = true;
+                }
                 let parts: Vec<&str> = line[1..].splitn(2, ',').collect();
                 if let Some(s) = parts.first() {
                     ref_x = s.trim().parse().unwrap_or(0);
@@ -156,12 +259,28 @@ impl EplParser {
 
             if !current_elements.is_empty() && is_epl_print_command(line, policy.require_complete) {
                 policy.check_count(results.len() + 1)?;
+                if media.width_overridden {
+                    warn(
+                        results.len(),
+                        "EPL R overrides q. Using the configured print head width.",
+                    );
+                }
+                if let Some(message) = media.height_warning {
+                    warn(results.len(), message);
+                }
+                if resized_after_drawing {
+                    warn(
+                        results.len(),
+                        "EPL q/Q can clear the image buffer. The preview retains earlier fields.",
+                    );
+                    resized_after_drawing = false;
+                }
                 results.push(LabelInfo {
                     print_width: 0,
                     inverted: false,
                     mirrored: false,
-                    label_width_mm: None,
-                    label_height_mm: None,
+                    label_width_mm: media.width.map(mm),
+                    label_height_mm: media.height.map(mm),
                     elements: std::mem::take(&mut current_elements),
                 });
             }

@@ -260,8 +260,9 @@ printf '^XA^PW400^LL240^FO20,20^A0N,40,40^FDHello^FS^PQ2^XZ' | nc -w 1 127.0.0.1
 | `--printer-height` | 152 | Media height in mm for jobs that do not declare one |
 | `--printer-history` | 50 | Maximum recent entries (1–500), subject to the byte limit below |
 
-- The language is detected for each job. ZPL `^PW` and `^LL` set the label
-  size here, unlike in `/convert`.
+- The printer detects each job's language. It honors ZPL `^PW` and `^LL`
+  and EPL `q` and `Q`. These commands leave the canvas size unchanged in
+  `/convert`.
 - A normal connection close or 3 seconds of silence ends a job. Send one
   complete job per connection for predictable boundaries. On a persistent
   connection, a pause can split a job and consecutive writes can form one job.
@@ -288,6 +289,31 @@ printf '^XA^PW400^LL240^FO20,20^A0N,40,40^FDHello^FS^PQ2^XZ' | nc -w 1 127.0.0.1
 | `GET /printer/labels/{id}/image` | PNG of a label |
 | `GET /printer/labels/{id}/source` | Received bytes of the job, empty for input over 8 MiB |
 | `DELETE /printer/labels` | Clear the list |
+
+#### EPL paper size
+
+Send a label with a 24-dot gap between labels.
+
+```bash
+printf 'N\nq384\nQ256,24\nLO16,16,80,24\nP1\n' | nc -w 1 127.0.0.1 9100
+```
+
+At 8 dots/mm, `q384` sets the width to 48 mm and `Q256,24` sets the length
+to 32 mm. The PNG is 384 × 256 pixels. The gap adds no pixels. Each axis
+keeps its setting across `N` and `P` in the same job. An unset axis uses
+`--printer-width` or `--printer-height`. Each new job starts with both unset.
+
+The page and the optional `warnings` array on each JSON entry flag approximate
+previews. A later `R` overrides `q` and uses the configured width for the print
+head. On continuous stock (`Q400,0`), the length controls feed distance, so
+the preview uses the configured height. For black marks (`Q609,B25+5`), it
+uses the declared length. The preview does not simulate mark sensing or
+media offsets. Put size commands before drawing, since a printer can clear
+the image buffer when resizing it. The preview retains earlier fields.
+
+Malformed size commands such as `Qabc,24` reject the entire captured job.
+See Zebra's [EPL paper size examples](https://cpws.zebra.com/cpws/docs/eltron/epl_cust_lbl_sz.htm)
+and [black mark example](https://cpws.zebra.com/cpws/docs/eltron/epl_mark.htm).
 
 ### Validate label source via HTTP
 

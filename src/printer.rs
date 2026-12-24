@@ -5,7 +5,7 @@
 //! `/printer` page and its JSON API. Nothing is written to disk, and jobs do
 //! not share downloaded fonts, graphics or stored formats.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -167,6 +167,8 @@ struct Summary {
     language: &'static str,
     width_mm: Option<f64>,
     height_mm: Option<f64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    warnings: Vec<&'static str>,
     error: Option<String>,
 }
 
@@ -259,11 +261,17 @@ impl Printer {
     fn render(&self, job: Vec<u8>, sender: &str) {
         let _one_at_a_time = lock(&self.rendering);
         let language = detect_language(&job);
-        let labels =
-            match language.parse_for_printer(&job, self.dpmm, self.text.clone(), MAX_JOB_LABELS) {
-                Ok(labels) => labels,
-                Err(e) => return self.store_failed_job(sender, language, diagnostic(e), job),
-            };
+        let mut warnings = HashMap::<_, Vec<_>>::new();
+        let labels = match language.parse_for_printer_with_warnings(
+            &job,
+            self.dpmm,
+            self.text.clone(),
+            MAX_JOB_LABELS,
+            |index, message| warnings.entry(index).or_default().push(message),
+        ) {
+            Ok(labels) => labels,
+            Err(e) => return self.store_failed_job(sender, language, diagnostic(e), job),
+        };
         println!(
             "Printer: {} label(s) from {sender} ({}, {} bytes)",
             labels.len(),
@@ -311,6 +319,7 @@ impl Printer {
                     language: language.name(),
                     width_mm: Some(width_mm),
                     height_mm: Some(height_mm),
+                    warnings: warnings.remove(&index).unwrap_or_default(),
                     error,
                 },
                 png,
@@ -340,6 +349,7 @@ impl Printer {
                 language: language.name(),
                 width_mm: None,
                 height_mm: None,
+                warnings: Vec::new(),
                 error: Some(error),
             },
             png: None,
