@@ -154,6 +154,37 @@ let labels = parse_labels(Language::Tspl, tspl_bytes, 8)?;
 For language-specific settings, use the corresponding parser directly. For
 example, `ZplParser::parse_with_options` accepts `ZplParseOptions`.
 
+### Prepare a complete print job
+
+Call `labelize::job::prepare` for job boundaries, media and copy handling.
+The [standalone client](../../e2e/job/src/main.rs) uses the library with default
+features disabled. No HTTP server is required.
+
+```rust
+use labelize::job::{prepare, JobOptions, Source};
+
+let bytes = b"N\nq384\nQ256,24\nLO16,16,80,24\nP1\n";
+let job = prepare(bytes, &JobOptions::default())?;
+let page = &job.pages()[0];
+assert_eq!(page.geometry().size(), (384, 256));
+assert_eq!(page.geometry().width_source, Source::Declared);
+```
+
+Pages are ordered and numbered from one. Quantity expansion, where supported,
+has already happened. Use `geometry().drawer_options(false)` for a monochrome
+canvas, and validate a scaled PNG with `output_size(scale)` before allocating it.
+Select `Framing::Complete` for delivery, `Preview` for permissive editing and
+`Compatible` to preserve the older desktop framing behavior.
+
+The two configured axes are independent fallbacks in `MediaPolicy::Follow`.
+In `Fixed` they override both axes without scaling content. An isolated malformed
+EPL media declaration can be ignored only in this mode. Check `job.diagnostics()`
+and obtain confirmation for warnings before delivering a file. Diagnostic byte
+ranges start at zero and exclude the end offset. For reproducible previews
+and retries, set `clock_unix_ms` to the same UTC timestamp on each call.
+The virtual clock remains live when this field is omitted. `MediaPolicy::Compatible` keeps
+the previous desktop behavior for EPL. Existing file APIs retain their defaults.
+
 ## 4. Validate without rendering
 
 Before you spend a render — or before you show a user an error — check the

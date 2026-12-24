@@ -89,6 +89,7 @@ impl Language {
         max_labels: usize,
         mut warn: impl FnMut(usize, &'static str),
     ) -> Result<Vec<LabelInfo>, LabelizeError> {
+        let mut trace = crate::job::Trace::active();
         let labels = self.parse_with_policy(
             bytes,
             dpmm,
@@ -96,35 +97,42 @@ impl Language {
             ParsePolicy {
                 require_complete: true,
                 use_declared_dimensions: true,
+                ignore_invalid_media: false,
                 max_labels: Some(max_labels),
             },
-            &mut warn,
+            &mut trace,
         )?;
         if labels.is_empty() {
             return Err(LabelizeError::Parse("No labels found".into()));
         }
+        for page in trace.pages {
+            for issue in page.diagnostics {
+                warn(issue.page - 1, issue.message);
+            }
+        }
         Ok(labels)
     }
 
-    fn parse_with_policy(
+    pub(crate) fn parse_with_policy(
         self,
         bytes: &[u8],
         dpmm: i32,
         text: crate::TextOptions,
         policy: ParsePolicy,
-        warn: &mut dyn FnMut(usize, &'static str),
+        trace: &mut crate::job::Trace,
     ) -> Result<Vec<LabelInfo>, LabelizeError> {
         match self {
-            Language::Zpl => ZplParser::with_dpmm_and_text_options(dpmm, text).parse_with_options(
+            Language::Zpl => ZplParser::with_dpmm_and_text_options(dpmm, text).parse_traced(
                 bytes,
                 ZplParseOptions {
                     use_declared_dimensions: policy.use_declared_dimensions,
                     max_labels: policy.max_labels,
                     require_complete_formats: policy.require_complete,
                 },
+                trace,
             ),
-            Language::Epl => EplParser::new().parse_with_policy(bytes, dpmm, policy, warn),
-            Language::Tspl => TsplParser::with_dpmm(dpmm).parse_with_policy(bytes, policy),
+            Language::Epl => EplParser::new().parse_with_policy(bytes, dpmm, policy, trace),
+            Language::Tspl => TsplParser::with_dpmm(dpmm).parse_with_policy(bytes, policy, trace),
             Language::Cpcl => CpclParser::with_dpmm(dpmm).parse_with_policy(bytes, policy),
             Language::Dpl => DplParser::with_dpmm(dpmm).parse_with_policy(bytes, policy),
         }
@@ -236,7 +244,13 @@ pub fn parse_labels_with_text_options(
     dpmm: i32,
     text: crate::TextOptions,
 ) -> Result<Vec<LabelInfo>, LabelizeError> {
-    language.parse_with_policy(bytes, dpmm, text, ParsePolicy::default(), &mut |_, _| {})
+    language.parse_with_policy(
+        bytes,
+        dpmm,
+        text,
+        ParsePolicy::default(),
+        &mut crate::job::Trace::default(),
+    )
 }
 
 /// Guess the language of `bytes` from its shape.

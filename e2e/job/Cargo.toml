@@ -1,0 +1,11 @@
+[package]
+name = "labelize-job-client"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+labelize = { path = "../..", default-features = false }
+
+[features]
+vector = ["labelize/vector"]

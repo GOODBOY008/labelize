@@ -530,7 +530,7 @@ impl Renderer {
 }
 
 /// Physical dimensions can sit a few ULPs above an integer dot count.
-fn canvas_dots(mm: f64, dpmm: i32) -> f64 {
+pub(crate) fn canvas_dots(mm: f64, dpmm: i32) -> f64 {
     let value = mm * f64::from(dpmm);
     if (value - value.round()).abs() <= value.abs() * f64::EPSILON * 4.0 {
         value.round()

@@ -35,6 +35,9 @@ struct Media {
     height: Option<u16>,
     width_overridden: bool,
     height_warning: Option<&'static str>,
+    changed: [bool; 2],
+    spans: [Option<std::ops::Range<usize>>; 2],
+    invalid: [bool; 2],
 }
 
 fn dots(value: &str) -> Option<u16> {
@@ -46,6 +49,55 @@ fn dots(value: &str) -> Option<u16> {
 }
 
 impl Media {
+    fn record(&mut self, trace: &mut crate::job::Trace, index: usize, data: &[u8], resized: bool) {
+        if !trace.enabled {
+            return;
+        }
+        let page = trace.page(index);
+        page.width_inherited = !self.changed[0];
+        page.height_inherited = !self.changed[1];
+        self.changed = [false; 2];
+        for axis in 0..2 {
+            if self.invalid[axis]
+                && let Some(span) = self.spans[axis].clone()
+            {
+                trace.warn(
+                    index,
+                    "media.invalid_ignored",
+                    Some(span.clone()),
+                    "Invalid EPL size declaration ignored for the fixed page.",
+                );
+                let slice = &data[span];
+                trace
+                    .page(index)
+                    .diagnostics
+                    .last_mut()
+                    .unwrap()
+                    .declaration =
+                    Some(String::from_utf8_lossy(&slice[..slice.len().min(96)]).into_owned());
+            }
+        }
+        if self.width_overridden {
+            trace.warn(
+                index,
+                "media.reference",
+                self.spans[0].clone(),
+                "EPL R overrides q. Using the configured print head width.",
+            );
+        }
+        if let Some(message) = self.height_warning {
+            trace.warn(index, "media.approximate", self.spans[1].clone(), message);
+        }
+        if resized {
+            trace.warn(
+                index,
+                "media.resized",
+                None,
+                "EPL q/Q can clear the image buffer. The preview retains earlier fields.",
+            );
+        }
+    }
+
     fn set_width(&mut self, value: &str) -> Result<(), &'static str> {
         self.width = Some(
             dots(value)
@@ -113,7 +165,12 @@ impl EplParser {
 
     pub fn parse(&self, epl_data: &[u8]) -> Result<Vec<LabelInfo>, String> {
         // File previews are dot-native and leave both canvas axes unset.
-        self.parse_with_policy(epl_data, 8, Default::default(), &mut |_, _| {})
+        self.parse_with_policy(
+            epl_data,
+            8,
+            Default::default(),
+            &mut crate::job::Trace::default(),
+        )
     }
 
     pub(crate) fn parse_with_policy(
@@ -121,7 +178,7 @@ impl EplParser {
         epl_data: &[u8],
         dpmm: i32,
         policy: crate::parsers::ParsePolicy,
-        warn: &mut dyn FnMut(usize, &'static str),
+        trace: &mut crate::job::Trace,
     ) -> Result<Vec<LabelInfo>, String> {
         if policy.use_declared_dimensions && dpmm <= 0 {
             return Err("EPL media requires a positive dots-per-mm value".into());
@@ -184,12 +241,34 @@ impl EplParser {
                 } else {
                     media.set_length(parameters)
                 };
-                result.map_err(|reason| {
-                    format!(
-                        "EPL {command} command on label {}: {reason}",
-                        results.len() + 1
-                    )
-                })?;
+                let axis = usize::from(command == "Q");
+                let span = cursor..line_end;
+                media.changed[axis] = true;
+                media.spans[axis] = Some(span.clone());
+                media.invalid[axis] = result.is_err();
+                if let Err(reason) = result {
+                    // Only a standalone text media record can be overridden.
+                    // Never let an embedded delimiter hide a truncated command.
+                    if !policy.ignore_invalid_media
+                        || raw_line
+                            .trim_ascii()
+                            .iter()
+                            .any(|v| !v.is_ascii_graphic() && !matches!(*v, b' ' | b'\t'))
+                    {
+                        trace.failure = Some(("media.invalid", results.len() + 1, span));
+                        return Err(format!(
+                            "EPL {command} command on label {}: {reason}",
+                            results.len() + 1
+                        ));
+                    }
+                    if axis == 0 {
+                        media.width = None;
+                        media.width_overridden = false;
+                    } else {
+                        media.height = None;
+                        media.height_warning = None;
+                    }
+                }
                 resized_after_drawing |= !current_elements.is_empty();
                 cursor = next_cursor;
                 continue;
@@ -199,6 +278,7 @@ impl EplParser {
                 // R selects the full print head, superseding an earlier q.
                 if media.width.take().is_some() {
                     media.width_overridden = true;
+                    media.spans[0] = Some(cursor..line_end);
                 }
                 let parts: Vec<&str> = line[1..].splitn(2, ',').collect();
                 if let Some(s) = parts.first() {
@@ -259,22 +339,8 @@ impl EplParser {
 
             if !current_elements.is_empty() && is_epl_print_command(line, policy.require_complete) {
                 policy.check_count(results.len() + 1)?;
-                if media.width_overridden {
-                    warn(
-                        results.len(),
-                        "EPL R overrides q. Using the configured print head width.",
-                    );
-                }
-                if let Some(message) = media.height_warning {
-                    warn(results.len(), message);
-                }
-                if resized_after_drawing {
-                    warn(
-                        results.len(),
-                        "EPL q/Q can clear the image buffer. The preview retains earlier fields.",
-                    );
-                    resized_after_drawing = false;
-                }
+                media.record(trace, results.len(), epl_data, resized_after_drawing);
+                resized_after_drawing = false;
                 results.push(LabelInfo {
                     print_width: 0,
                     inverted: false,
@@ -293,12 +359,14 @@ impl EplParser {
             if policy.require_complete {
                 return Err("Incomplete EPL label: missing P".into());
             }
+            policy.check_count(results.len() + 1)?;
+            media.record(trace, results.len(), epl_data, resized_after_drawing);
             results.push(LabelInfo {
                 print_width: 0,
                 inverted: false,
                 mirrored: false,
-                label_width_mm: None,
-                label_height_mm: None,
+                label_width_mm: media.width.map(mm),
+                label_height_mm: media.height.map(mm),
                 elements: current_elements,
             });
         }

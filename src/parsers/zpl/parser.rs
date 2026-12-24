@@ -126,8 +126,20 @@ impl ZplParser {
         zpl_data: &[u8],
         options: ZplParseOptions,
     ) -> Result<Vec<LabelInfo>, String> {
+        self.parse_traced(zpl_data, options, &mut crate::job::Trace::default())
+    }
+
+    pub(crate) fn parse_traced(
+        &mut self,
+        zpl_data: &[u8],
+        options: ZplParseOptions,
+        trace: &mut crate::job::Trace,
+    ) -> Result<Vec<LabelInfo>, String> {
         let mut results = Vec::new();
+        self.printer.clock.frozen = trace.clock;
+        let mut tracking_warning = None;
         let mut format_open = false;
+        let (mut new_width, mut new_length, mut deferred_length) = (false, false, false);
         let mut height_at_first_field = None;
         let mut result_elements: Vec<LabelElement> = Vec::new();
         let mut implicit = ImplicitFields::default();
@@ -163,6 +175,7 @@ impl ZplParser {
                     return Err("Nested ^XA before the preceding ^XZ".into());
                 }
                 format_open = true;
+                new_length |= std::mem::take(&mut deferred_length);
                 height_at_first_field = None;
                 mirror_at_format_start = self.printer.label_mirrored;
                 self.printer.reset_label_state();
@@ -272,7 +285,21 @@ impl ZplParser {
                             );
                             label.elements.splice(0..0, previous.iter().cloned());
                         }
+                        if trace.enabled {
+                            let meta = trace.page(results.len());
+                            meta.width_inherited = !new_width;
+                            meta.height_inherited = !new_length;
+                            meta.copy = copy + 1;
+                            meta.copies = quantity;
+                            if let Some(message) = tracking_warning {
+                                trace.warn(results.len(), "media.approximate", None, message);
+                            }
+                        }
                         results.push(label.clone());
+                    }
+                    if quantity != 0 {
+                        new_width = false;
+                        new_length = false;
                     }
                     if self.printer.keep_bitmap && print_image {
                         let mut retained = ImplicitFields::default();
@@ -367,6 +394,31 @@ impl ZplParser {
                     current_recalled_format = Some(rf);
                 }
                 continue;
+            }
+            if trace.enabled {
+                // Media Tracking (^MN) persists across formats. Keep the selected
+                // canvas and disclose any sensor-dependent or variable length mode.
+                if upper.starts_with("^MN") {
+                    tracking_warning = match command_text(&upper, "^MN").trim().as_bytes().first() {
+                        Some(b'V') => Some("ZPL ^MNV automatic page extension is not simulated."),
+                        Some(b'M') => Some("ZPL ^MNM mark sensing and offset are not simulated."),
+                        Some(b'A') => {
+                            Some("ZPL ^MNA automatic media calibration is not simulated.")
+                        }
+                        Some(b'N' | b'Y' | b'W') => None,
+                        _ => tracking_warning,
+                    };
+                }
+                if upper.starts_with("^PW") {
+                    new_width = true;
+                }
+                if upper.starts_with("^LL") {
+                    if format_open && height_at_first_field.is_some() {
+                        deferred_length = true;
+                    } else {
+                        new_length = true;
+                    }
+                }
             }
             let parsed = if upper.starts_with("^GF") {
                 self.parse_graphic_field(&bytes)?

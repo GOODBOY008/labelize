@@ -2,6 +2,7 @@ use chrono::{DateTime, Datelike, Duration, Locale, Months, NaiveDate, Timelike, 
 
 #[derive(Default)]
 pub(super) struct FieldClock {
+    pub(super) frozen: Option<DateTime<Utc>>,
     adjustment: Duration,
     start: Option<DateTime<Utc>>,
     time_now: bool,
@@ -15,7 +16,7 @@ impl FieldClock {
     }
 
     pub fn start_format(&mut self) {
-        self.start = Some(Utc::now() + self.adjustment);
+        self.start = Some(self.frozen.unwrap_or_else(Utc::now) + self.adjustment);
     }
 
     pub fn configure(&mut self, command: &str, parts: &[&str]) {
@@ -33,7 +34,7 @@ impl FieldClock {
                 }
             }
             "^ST" => {
-                let now = Utc::now() + self.adjustment;
+                let now = self.frozen.unwrap_or_else(Utc::now) + self.adjustment;
                 let year = number(2).unwrap_or(now.year());
                 let Ok(month) = u32::try_from(number(0).unwrap_or(now.month() as i32)) else {
                     return;
@@ -57,7 +58,7 @@ impl FieldClock {
                     number(5).unwrap_or(now.second() as i32) as u32,
                 ) {
                     let dt = dt.and_utc();
-                    self.adjustment = dt - Utc::now();
+                    self.adjustment = dt - self.frozen.unwrap_or_else(Utc::now);
                     self.start = Some(dt);
                 }
             }
@@ -67,7 +68,7 @@ impl FieldClock {
 
     pub fn expander(&self, markers: [Option<char>; 3]) -> impl Fn(&[u8]) -> Vec<u8> + use<> {
         let now = if self.time_now { None } else { self.start }
-            .unwrap_or_else(|| Utc::now() + self.adjustment);
+            .unwrap_or_else(|| self.frozen.unwrap_or_else(Utc::now) + self.adjustment);
         let mut dates = [now; 3];
         for (date, &[month, day, year, hour, min, sec]) in dates[1..].iter_mut().zip(&self.offsets)
         {

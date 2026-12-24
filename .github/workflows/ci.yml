@@ -35,6 +35,11 @@ jobs:
       - name: Unit & integration tests
         run: cargo test --lib --test 'unit_*' --features skill,vector,playground -- --test-threads=4
         timeout-minutes: 12
+      - name: Embedded job client without a server
+        run: |
+          cp Cargo.lock e2e/job/Cargo.lock
+          cargo run --manifest-path e2e/job/Cargo.toml --target-dir target
+          cargo run --manifest-path e2e/job/Cargo.toml --target-dir target --features vector
       - name: Golden diff regression
         run: cargo test --test 'e2e_*' --features vector -- --test-threads=4
         timeout-minutes: 8

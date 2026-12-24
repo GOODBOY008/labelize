@@ -13,6 +13,7 @@ pub mod encodings;
 pub mod error;
 pub mod hex;
 pub mod images;
+pub mod job;
 pub mod lang;
 pub mod output;
 pub mod parsers;

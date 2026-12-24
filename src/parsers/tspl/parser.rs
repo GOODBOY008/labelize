@@ -65,13 +65,18 @@ impl TsplParser {
     /// physical dimensions from `SIZE` land on `LabelInfo::label_width_mm` /
     /// `label_height_mm`.
     pub fn parse(&self, tspl_data: &[u8]) -> Result<Vec<LabelInfo>, String> {
-        self.parse_with_policy(tspl_data, Default::default())
+        self.parse_with_policy(
+            tspl_data,
+            Default::default(),
+            &mut crate::job::Trace::default(),
+        )
     }
 
     pub(crate) fn parse_with_policy(
         &self,
         tspl_data: &[u8],
         policy: crate::parsers::ParsePolicy,
+        trace: &mut crate::job::Trace,
     ) -> Result<Vec<LabelInfo>, String> {
         let commands = split_tspl_commands(tspl_data)?;
         let mut state = TsplState::new();
@@ -80,7 +85,11 @@ impl TsplParser {
         for command in commands {
             match command {
                 TsplCommand::Line(line) => {
-                    self.parse_line(&line, &mut state, &mut labels, policy)?
+                    let before = labels.len();
+                    self.parse_line(&line, &mut state, &mut labels, policy)?;
+                    if trace.enabled && labels.len() > before {
+                        state.record_media(trace.page(before));
+                    }
                 }
                 TsplCommand::Aztec { args, data } => {
                     let position = state.position(args[0], args[1]);
@@ -98,6 +107,10 @@ impl TsplParser {
         if !state.elements.is_empty() {
             if policy.require_complete {
                 return Err("Incomplete TSPL label: missing PRINT".into());
+            }
+            policy.check_count(labels.len() + 1)?;
+            if trace.enabled {
+                state.record_media(trace.page(labels.len()));
             }
             labels.push(state.to_label());
         }
@@ -203,6 +216,7 @@ struct TsplState {
     reference_y: i32,
     shift_x: i32,
     shift_y: i32,
+    changed: [bool; 2],
     label_width_mm: Option<f64>,
     label_height_mm: Option<f64>,
     inverted: bool,
@@ -216,6 +230,7 @@ impl TsplState {
             reference_y: 0,
             shift_x: 0,
             shift_y: 0,
+            changed: [false; 2],
             label_width_mm: None,
             label_height_mm: None,
             inverted: false,
@@ -230,6 +245,12 @@ impl TsplState {
             automatic_position: false,
             from_bottom: false,
         }
+    }
+
+    fn record_media(&mut self, meta: &mut crate::job::PageTrace) {
+        meta.width_inherited = !self.changed[0];
+        meta.height_inherited = !self.changed[1];
+        self.changed = [false; 2];
     }
 
     fn to_label(&self) -> LabelInfo {
@@ -512,11 +533,13 @@ fn parse_size(line: &str, state: &mut TsplState, dpmm: i32) -> Result<(), String
     }
     if let Some(width) = parse_dimension_mm(&args[0], dpmm) {
         state.label_width_mm = Some(width);
+        state.changed[0] = true;
     }
     if let Some(height_arg) = args.get(1)
         && let Some(height) = parse_dimension_mm(height_arg, dpmm)
     {
         state.label_height_mm = Some(height);
+        state.changed[1] = true;
     }
     Ok(())
 }

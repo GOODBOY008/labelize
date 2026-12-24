@@ -1,0 +1,528 @@
+//! Prepare complete printer jobs for an embedded consumer or a capture server.
+//!
+//! This API has no network or file system dependencies. Each call owns a fresh
+//! printer. The caller decides how to display diagnostics and commit output.
+//!
+//! ```
+//! use labelize::job::{prepare, JobOptions, Source};
+//! let job = prepare(b"N\nq384\nQ256,24\nLO16,16,80,24\nP1\n", &JobOptions::default())?;
+//! let page = &job.pages()[0];
+//! assert_eq!(page.geometry().width_source, Source::Declared);
+//! assert_eq!(page.geometry().size(), (384, 256));
+//! # Ok::<(), labelize::job::JobError>(())
+//! ```
+use crate::elements::label_element::LabelElement;
+use crate::parsers::ParsePolicy;
+use crate::{DrawerOptions, LabelInfo, LabelizeError, Language, TextOptions};
+use std::ops::Range;
+
+/// How to treat a format left open at the end of the input.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Framing {
+    #[default]
+    Complete,
+    /// Use the language's normal file-preview rules.
+    Preview,
+    /// Preserve the historical desktop policy (strict ZPL, file rules elsewhere).
+    Compatible,
+}
+
+/// How the effective canvas is selected. This does not change field coordinates.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum MediaPolicy {
+    #[default]
+    Follow,
+    /// Override both axes. Inspect warnings before delivering output.
+    Fixed,
+    /// Use the historical desktop rules, ignoring EPL paper commands.
+    Compatible,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct JobLimits {
+    pub input_bytes: usize,
+    /// Includes copies expanded by the parser.
+    pub pages: usize,
+    pub page_pixels: u64,
+    pub output_pixels: u64,
+}
+
+impl Default for JobLimits {
+    fn default() -> Self {
+        Self {
+            input_bytes: 64 * 1024 * 1024,
+            pages: 1000,
+            page_pixels: 16 * 1024 * 1024,
+            output_pixels: 64 * 1024 * 1024,
+        }
+    }
+}
+
+/// The configured dimensions are fallbacks in follow mode and overrides in fixed mode.
+#[derive(Clone)]
+pub struct JobOptions {
+    pub language: Option<Language>,
+    pub dpmm: i32,
+    pub width_mm: f64,
+    pub height_mm: f64,
+    pub framing: Framing,
+    pub media: MediaPolicy,
+    pub limits: JobLimits,
+    /// Pin the virtual printer clock for repeatable preview, delivery and recovery.
+    /// Milliseconds since the Unix epoch, UTC. Omit for live printer time.
+    pub clock_unix_ms: Option<i64>,
+    pub text: TextOptions,
+}
+
+impl Default for JobOptions {
+    fn default() -> Self {
+        Self {
+            language: None,
+            dpmm: 8,
+            width_mm: crate::DEFAULT_LABEL_WIDTH_MM,
+            height_mm: crate::DEFAULT_LABEL_HEIGHT_MM,
+            framing: Framing::Complete,
+            media: MediaPolicy::Follow,
+            limits: JobLimits::default(),
+            text: TextOptions::default(),
+            clock_unix_ms: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize),
+    serde(rename_all = "snake_case")
+)]
+pub enum Source {
+    Declared,
+    Inherited,
+    Fallback,
+    Fixed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize),
+    serde(rename_all = "snake_case")
+)]
+pub enum Severity {
+    Info,
+    Warning,
+}
+
+/// Page numbers start at one. Byte ranges are zero-based and end-exclusive.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub struct Diagnostic {
+    pub code: &'static str,
+    pub severity: Severity,
+    pub page: usize,
+    pub bytes: Option<Range<usize>>,
+    pub message: &'static str,
+    /// Only present for a malformed media declaration, truncated to a bounded excerpt.
+    pub declaration: Option<String>,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("{source}")]
+pub struct JobError {
+    pub code: &'static str,
+    pub page: Option<usize>,
+    pub bytes: Option<Range<usize>>,
+    #[source]
+    pub source: LabelizeError,
+}
+
+impl JobError {
+    fn new(code: &'static str, reason: &str) -> Self {
+        Self {
+            code,
+            page: None,
+            bytes: None,
+            source: LabelizeError::Parse(reason.into()),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub struct PageGeometry {
+    pub dpmm: i32,
+    pub width_mm: f64,
+    pub height_mm: f64,
+    pub width_source: Source,
+    pub height_source: Source,
+    pub declared_width_mm: Option<f64>,
+    pub declared_height_mm: Option<f64>,
+    pub width_dots: u32,
+    pub height_dots: u32,
+}
+
+impl PageGeometry {
+    pub fn size(&self) -> (u32, u32) {
+        (self.width_dots, self.height_dots)
+    }
+    pub fn drawer_options(&self, antialias: bool) -> DrawerOptions {
+        DrawerOptions {
+            label_width_mm: self.width_mm,
+            label_height_mm: self.height_mm,
+            dpmm: self.dpmm,
+            antialias,
+            ..Default::default()
+        }
+    }
+}
+
+/// A page in print order, already expanded exactly once where supported.
+#[derive(Debug)]
+pub struct PreparedPage {
+    pub number: usize,
+    /// One-based index of the printable format before copy expansion.
+    pub format: usize,
+    pub copy: usize,
+    pub copies: usize,
+    geometry: PageGeometry,
+    label: LabelInfo,
+    diagnostics: Vec<Diagnostic>,
+    limits: JobLimits,
+}
+
+impl PreparedPage {
+    pub fn geometry(&self) -> &PageGeometry {
+        &self.geometry
+    }
+    pub fn label(&self) -> &LabelInfo {
+        &self.label
+    }
+    pub fn diagnostics(&self) -> &[Diagnostic] {
+        &self.diagnostics
+    }
+    /// Validate a scaled raster before allocating a buffer. PDF keeps the source size.
+    pub fn output_size(&self, scale: f64) -> Result<(u32, u32), JobError> {
+        let (w, h) = self.geometry.size();
+        let width = (f64::from(w) * scale).ceil();
+        let height = (f64::from(h) * scale).ceil();
+        if !scale.is_finite()
+            || width < 1.
+            || height < 1.
+            || width > 32000.
+            || height > 32000.
+            || width * height > self.limits.output_pixels as f64
+        {
+            let mut error = JobError::new(
+                "limit.exceeded",
+                "canvas exceeds source or output pixel limits",
+            );
+            error.page = Some(self.number);
+            return Err(error);
+        }
+        Ok((width as u32, height as u32))
+    }
+    pub fn into_label(self) -> LabelInfo {
+        self.label
+    }
+}
+
+#[derive(Debug)]
+pub struct PreparedJob {
+    language: Language,
+    pages: Vec<PreparedPage>,
+}
+
+impl PreparedJob {
+    pub fn language(&self) -> Language {
+        self.language
+    }
+    pub fn pages(&self) -> &[PreparedPage] {
+        &self.pages
+    }
+    pub fn into_pages(self) -> Vec<PreparedPage> {
+        self.pages
+    }
+    pub fn diagnostics(&self) -> impl Iterator<Item = &Diagnostic> {
+        self.pages.iter().flat_map(|p| p.diagnostics())
+    }
+}
+
+// Parsers record provenance as they consume commands. Re-scanning bytes would
+// misinterpret embedded images, custom command delimiters and stored formats.
+#[derive(Default)]
+pub(crate) struct PageTrace {
+    pub width_inherited: bool,
+    pub height_inherited: bool,
+    pub copy: usize,
+    pub copies: usize,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+#[derive(Default)]
+pub(crate) struct Trace {
+    pub enabled: bool,
+    pub clock: Option<chrono::DateTime<chrono::Utc>>,
+    pub pages: Vec<PageTrace>,
+    pub failure: Option<(&'static str, usize, Range<usize>)>,
+}
+
+impl Trace {
+    pub fn active() -> Self {
+        Self {
+            enabled: true,
+            ..Self::default()
+        }
+    }
+    pub fn page(&mut self, index: usize) -> &mut PageTrace {
+        if self.pages.len() <= index {
+            self.pages.resize_with(index + 1, PageTrace::default);
+        }
+        &mut self.pages[index]
+    }
+    pub fn warn(
+        &mut self,
+        index: usize,
+        code: &'static str,
+        bytes: Option<Range<usize>>,
+        message: &'static str,
+    ) {
+        if self.enabled {
+            self.page(index).diagnostics.push(Diagnostic {
+                page: index + 1,
+                code,
+                bytes,
+                severity: Severity::Warning,
+                message,
+                declaration: None,
+            });
+        }
+    }
+}
+
+fn axis(declared: Option<f64>, configured: f64, inherited: bool, fixed: bool) -> (f64, Source) {
+    match (fixed, declared) {
+        (true, _) => (configured, Source::Fixed),
+        (_, Some(value)) => (
+            value,
+            if inherited {
+                Source::Inherited
+            } else {
+                Source::Declared
+            },
+        ),
+        (_, None) => (configured, Source::Fallback),
+    }
+}
+
+fn page_geometry(
+    label: &LabelInfo,
+    meta: &PageTrace,
+    opts: &JobOptions,
+) -> Result<PageGeometry, JobError> {
+    let fixed = opts.media == MediaPolicy::Fixed;
+    let (width_mm, width_source) = axis(
+        label.label_width_mm,
+        opts.width_mm,
+        meta.width_inherited,
+        fixed,
+    );
+    let (height_mm, height_source) = axis(
+        label.label_height_mm,
+        opts.height_mm,
+        meta.height_inherited,
+        fixed,
+    );
+    let (width_dots, height_dots) =
+        crate::output::checked_canvas(width_mm, height_mm, opts.dpmm, 1.).map_err(|source| {
+            JobError {
+                code: "limit.exceeded",
+                page: None,
+                bytes: None,
+                source,
+            }
+        })?;
+    if u64::from(width_dots) * u64::from(height_dots) > opts.limits.page_pixels {
+        return Err(JobError::new(
+            "limit.exceeded",
+            "canvas exceeds job pixel limit",
+        ));
+    }
+    Ok(PageGeometry {
+        dpmm: opts.dpmm,
+        width_mm,
+        height_mm,
+        width_source,
+        height_source,
+        declared_width_mm: label.label_width_mm,
+        declared_height_mm: label.label_height_mm,
+        width_dots,
+        height_dots,
+    })
+}
+
+fn check_clipping(page: &mut PreparedPage) {
+    let g = &page.geometry;
+    let risk = g.declared_width_mm.is_some_and(|w| w > g.width_mm)
+        || g.declared_height_mm.is_some_and(|h| h > g.height_mm);
+    // Report a definite clip only for primitives whose bounds are unambiguous.
+    let clipped = page.label.elements.iter().any(|el| match el {
+        LabelElement::GraphicBox(b)
+            if !b.position.automatic_position
+                && !b.position.calculate_from_bottom
+                && !b.position.from_bottom =>
+        {
+            b.position.x < 0
+                || b.position.y < 0
+                || i64::from(b.position.x) + i64::from(b.width) > i64::from(g.width_dots)
+                || i64::from(b.position.y) + i64::from(b.height) > i64::from(g.height_dots)
+        }
+        _ => false,
+    });
+    if risk || clipped {
+        let (code, message) = if clipped {
+            ("media.clipped", "A graphic extends outside the fixed page.")
+        } else {
+            (
+                "media.clip_risk",
+                "The declared media exceeds the fixed page. Check for clipping.",
+            )
+        };
+        page.diagnostics.push(Diagnostic {
+            code,
+            severity: Severity::Warning,
+            page: page.number,
+            bytes: None,
+            message,
+            declaration: None,
+        });
+    }
+}
+
+/// Parse a self-contained job, resolve each page and check limits before painting.
+/// Existing file/HTTP entry points retain their previous parsing defaults.
+pub fn prepare(bytes: &[u8], options: &JobOptions) -> Result<PreparedJob, JobError> {
+    let limits = options.limits;
+    let hard = JobLimits::default();
+    if bytes.len() > limits.input_bytes.min(hard.input_bytes) {
+        return Err(JobError::new(
+            "limit.exceeded",
+            "Print job exceeds input byte limit",
+        ));
+    }
+    if options.dpmm <= 0
+        || [options.width_mm, options.height_mm]
+            .iter()
+            .any(|v| !v.is_finite() || *v <= 0.)
+        || limits.pages == 0
+        || limits.page_pixels == 0
+        || limits.output_pixels == 0
+    {
+        return Err(JobError::new(
+            "options.invalid",
+            "Invalid job limits, dimensions or resolution",
+        ));
+    }
+    let language = options
+        .language
+        .unwrap_or_else(|| crate::detect_language(bytes));
+    let mut trace = Trace::active();
+    if let Some(ms) = options.clock_unix_ms {
+        trace.clock =
+            Some(chrono::DateTime::from_timestamp_millis(ms).ok_or_else(|| {
+                JobError::new("options.invalid", "Invalid virtual clock timestamp")
+            })?);
+    }
+    let policy = ParsePolicy {
+        max_labels: Some(limits.pages.min(hard.pages)),
+        require_complete: match options.framing {
+            Framing::Complete => true,
+            Framing::Preview => false,
+            Framing::Compatible => language == Language::Zpl,
+        },
+        use_declared_dimensions: options.media != MediaPolicy::Compatible
+            || language != Language::Epl,
+        ignore_invalid_media: options.media == MediaPolicy::Fixed,
+    };
+    let labels = language
+        .parse_with_policy(
+            bytes,
+            options.dpmm,
+            options.text.clone(),
+            policy,
+            &mut trace,
+        )
+        .map_err(|source| {
+            let (code, page, range) = if let Some((code, n, span)) = trace.failure.take() {
+                (code, Some(n), Some(span))
+            } else {
+                let message = source.to_string();
+                let code = if message.contains("label limit") || message.contains("exceeds") {
+                    "limit.exceeded"
+                } else if message.contains("Incomplete")
+                    || message.contains("Nested")
+                    || message.contains("Unmatched")
+                {
+                    "job.incomplete"
+                } else if message.contains("truncated") {
+                    "data.truncated"
+                } else {
+                    "job.invalid"
+                };
+                (code, None, None)
+            };
+            JobError {
+                code,
+                page,
+                bytes: range,
+                source,
+            }
+        })?;
+    if labels.is_empty() {
+        return Err(JobError::new("job.empty", "No labels found"));
+    }
+    if labels.len() > limits.pages.min(hard.pages) {
+        return Err(JobError::new(
+            "limit.exceeded",
+            "Print job exceeds label limit",
+        ));
+    }
+    let mut pages = Vec::with_capacity(labels.len());
+    let mut format = 0;
+    for (i, mut label) in labels.into_iter().enumerate() {
+        let meta = trace
+            .pages
+            .get_mut(i)
+            .map(std::mem::take)
+            .unwrap_or_default();
+        if meta.copy <= 1 {
+            format += 1;
+        }
+        let geometry = page_geometry(&label, &meta, options).map_err(|mut e| {
+            e.page = Some(i + 1);
+            e
+        })?;
+        if options.media == MediaPolicy::Fixed {
+            label.print_width = 0;
+        }
+        let mut page = PreparedPage {
+            number: i + 1,
+            format,
+            copy: meta.copy.max(1),
+            copies: meta.copies.max(1),
+            diagnostics: meta.diagnostics,
+            geometry,
+            label,
+            limits: JobLimits {
+                output_pixels: limits.output_pixels.min(hard.output_pixels),
+                ..limits
+            },
+        };
+        page.output_size(1.)?;
+        if options.media == MediaPolicy::Fixed {
+            check_clipping(&mut page);
+        }
+        pages.push(page);
+    }
+    Ok(PreparedJob { language, pages })
+}

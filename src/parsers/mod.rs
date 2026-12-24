@@ -22,6 +22,7 @@ pub mod zpl;
 pub(crate) struct ParsePolicy {
     pub require_complete: bool,
     pub use_declared_dimensions: bool,
+    pub ignore_invalid_media: bool,
     pub max_labels: Option<usize>,
 }
 
