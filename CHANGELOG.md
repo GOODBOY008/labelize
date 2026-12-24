@@ -7,12 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-24
+
 ### Added
+
+- Prepare complete printer jobs in an embedded Rust application with
+  [`labelize::job::prepare`](docs/tutorials/rust-library.md#prepare-a-complete-print-job).
+  Inspect ordered pages, copies, media sources and warnings. Choose fixed paper
+  or follow the job, apply resource limits and pin the virtual clock for retries.
+
 
 - Receive raw printer jobs over TCP with `labelize serve --printer-port 9100`
   and preview recent labels and ZPL `^PQ` copies at `/printer`. The optional
   [network printer](docs/USAGE.md#network-printer) accepts all five languages,
   binds both ports to loopback by default and keeps a bounded history in memory.
+
+### Fixed
+
+- Network previews honor EPL `q` and `Q` without including the gap in the image.
+  Approximate media handling is visible in the page and JSON. File conversion
+  and `/convert` retain their previous sizing behavior.
+- Interrupted connections and unfinished labels fail the capture as a whole.
+
+### Changed
+
+- Organize visual comparison reports by suite and language, preserve exact
+  limits and invalidate interrupted reports.
 
 ## [1.14.0] - 2026-12-13
 
