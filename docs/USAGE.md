@@ -290,6 +290,14 @@ printf '^XA^PW400^LL240^FO20,20^A0N,40,40^FDHello^FS^PQ2^XZ' | nc -w 1 127.0.0.1
 | `GET /printer/labels/{id}/source` | Received bytes of the job, empty for input over 8 MiB |
 | `DELETE /printer/labels` | Clear the list |
 
+For successful captures, each entry includes `geometry` with the effective
+dimensions and per-axis source (`declared`, `inherited` or `fallback`).
+`copy` and `copies` identify expanded copies within a format. A failure
+includes an `error_code` and, when available, a one-based `error_page`.
+Approximate previews include structured `diagnostics` alongside the readable
+`warnings`. For example, ZPL variable-length stock (`^MNV`) uses the
+declared canvas without automatically extending it to fit overflowing fields.
+
 #### EPL paper size
 
 Send a label with a 24-dot gap between labels.

@@ -5,7 +5,7 @@
 //! `/printer` page and its JSON API. Nothing is written to disk, and jobs do
 //! not share downloaded fonts, graphics or stored formats.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashSet, VecDeque};
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -18,9 +18,9 @@ use axum::{
     routing::get,
     Json, Router,
 };
+use labelize::job::{self, JobLimits, JobOptions};
 use labelize::{
-    detect_language, render_label_with_text_options, DrawerOptions, Language, OutputOptions,
-    TextOptions,
+    detect_language, render_label_with_text_options, Language, OutputOptions, TextOptions,
 };
 use tokio::{
     io::AsyncReadExt,
@@ -169,6 +169,18 @@ struct Summary {
     height_mm: Option<f64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     warnings: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    geometry: Option<job::PageGeometry>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    diagnostics: Vec<job::Diagnostic>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    copy: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    copies: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error_code: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error_page: Option<usize>,
     error: Option<String>,
 }
 
@@ -238,6 +250,8 @@ impl Printer {
                             detect_language(&job),
                             format!("Print job interrupted: {error}"),
                             job,
+                            "transport.interrupted",
+                            None,
                         );
                     }
                     return;
@@ -261,17 +275,33 @@ impl Printer {
     fn render(&self, job: Vec<u8>, sender: &str) {
         let _one_at_a_time = lock(&self.rendering);
         let language = detect_language(&job);
-        let mut warnings = HashMap::<_, Vec<_>>::new();
-        let labels = match language.parse_for_printer_with_warnings(
-            &job,
-            self.dpmm,
-            self.text.clone(),
-            MAX_JOB_LABELS,
-            |index, message| warnings.entry(index).or_default().push(message),
-        ) {
-            Ok(labels) => labels,
-            Err(e) => return self.store_failed_job(sender, language, diagnostic(e), job),
+        let options = JobOptions {
+            language: Some(language),
+            dpmm: self.dpmm,
+            text: self.text.clone(),
+            width_mm: self.width_mm,
+            height_mm: self.height_mm,
+            limits: JobLimits {
+                input_bytes: MAX_JOB_BYTES,
+                pages: MAX_JOB_LABELS,
+                ..Default::default()
+            },
+            ..Default::default()
         };
+        let prepared = match job::prepare(&job, &options) {
+            Ok(prepared) => prepared,
+            Err(e) => {
+                return self.store_failed_job(
+                    sender,
+                    language,
+                    diagnostic(e.source),
+                    job,
+                    e.code,
+                    e.page,
+                )
+            }
+        };
+        let labels = prepared.pages();
         println!(
             "Printer: {} label(s) from {sender} ({}, {} bytes)",
             labels.len(),
@@ -288,17 +318,10 @@ impl Printer {
             .enumerate()
             .skip(labels.len().saturating_sub(self.keep))
         {
-            let drawer = DrawerOptions {
-                label_width_mm: label.label_width_mm.unwrap_or(self.width_mm),
-                label_height_mm: label.label_height_mm.unwrap_or(self.height_mm),
-                dpmm: self.dpmm,
-                // A thermal head prints black dots only.
-                antialias: false,
-                ..Default::default()
-            };
-            let (width_mm, height_mm) = (drawer.label_width_mm, drawer.label_height_mm);
+            let geometry = *label.geometry();
+            let drawer = geometry.drawer_options(false);
             let rendered = render_label_with_text_options(
-                label,
+                label.label(),
                 drawer,
                 OutputOptions::default(),
                 false,
@@ -317,9 +340,15 @@ impl Printer {
                     received_at,
                     sender: sender.to_string(),
                     language: language.name(),
-                    width_mm: Some(width_mm),
-                    height_mm: Some(height_mm),
-                    warnings: warnings.remove(&index).unwrap_or_default(),
+                    width_mm: Some(geometry.width_mm),
+                    height_mm: Some(geometry.height_mm),
+                    warnings: label.diagnostics().iter().map(|d| d.message).collect(),
+                    geometry: Some(geometry),
+                    diagnostics: label.diagnostics().to_vec(),
+                    copy: Some(label.copy),
+                    copies: Some(label.copies),
+                    error_code: error.as_ref().map(|_| "render.failed"),
+                    error_page: error.as_ref().map(|_| label.number),
                     error,
                 },
                 png,
@@ -329,10 +358,25 @@ impl Printer {
     }
 
     fn reject(&self, sender: &str, language: Language, message: &str) {
-        self.store_failed_job(sender, language, message.to_string(), Vec::new());
+        self.store_failed_job(
+            sender,
+            language,
+            message.to_string(),
+            Vec::new(),
+            "limit.exceeded",
+            None,
+        );
     }
 
-    fn store_failed_job(&self, sender: &str, language: Language, error: String, source: Vec<u8>) {
+    fn store_failed_job(
+        &self,
+        sender: &str,
+        language: Language,
+        error: String,
+        source: Vec<u8>,
+        error_code: &'static str,
+        error_page: Option<usize>,
+    ) {
         println!(
             "Printer: job from {sender} not drawn ({}): {error}",
             language.name()
@@ -350,6 +394,12 @@ impl Printer {
                 width_mm: None,
                 height_mm: None,
                 warnings: Vec::new(),
+                geometry: None,
+                diagnostics: vec![],
+                copy: None,
+                copies: None,
+                error_code: Some(error_code),
+                error_page,
                 error: Some(error),
             },
             png: None,

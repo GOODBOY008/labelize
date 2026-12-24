@@ -644,3 +644,46 @@ fn label_limit_also_applies_to_non_zpl_jobs() {
         );
     }
 }
+
+#[test]
+fn capture_and_embedded_jobs_share_geometry_order_copies_and_errors() {
+    use labelize::job::{prepare, JobOptions};
+    let server = Server::start(true, &[]);
+    let mut id = 0;
+    for job in [
+        b"^XA^PW384^LL256^FO2,2^FDtest^FS^PQ2^XZ".as_slice(),
+        EPL.as_bytes(),
+        b"SIZE 40 mm,24 mm\nCLS\nBAR 1,1,3,3\nPRINT 1\nCLS\nBAR 4,4,5,5\nPRINT 1\n",
+        include_bytes!("../testdata/page-order/two_pages.cpcl"),
+        include_bytes!("../testdata/page-order/two_pages.dpl"),
+    ] {
+        let prepared = prepare(job, &JobOptions::default()).unwrap();
+        server.print(job);
+        id += prepared.pages().len() as u64;
+        let entries = server.wait_for(id);
+        for page in prepared.pages() {
+            let listing = &entries[prepared.pages().len() - page.number];
+            assert_eq!(listing["language"], prepared.language().name());
+            assert_eq!(listing["label"], page.number);
+            assert_eq!(listing["labels"], prepared.pages().len());
+            assert_eq!(
+                listing["geometry"],
+                serde_json::to_value(page.geometry()).unwrap()
+            );
+            assert_eq!(listing["copy"], page.copy);
+            assert_eq!(listing["copies"], page.copies);
+            assert_eq!(server.image(listing).dimensions(), page.geometry().size());
+        }
+    }
+    for bytes in [
+        b"N\nQabc,20\nLO4,4,4,4\nP1".as_slice(),
+        b"^XA^FO1,2^FDunfinished^FS",
+    ] {
+        let error = prepare(bytes, &JobOptions::default()).unwrap_err();
+        server.print(bytes);
+        id += 1;
+        let failure = &server.wait_for(id)[0];
+        assert_eq!(failure["error_code"], error.code);
+        assert_eq!(failure["error_page"], serde_json::json!(error.page));
+    }
+}

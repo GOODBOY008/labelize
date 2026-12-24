@@ -255,11 +255,27 @@ pub fn render_label_with_text_options(
 }
 
 fn validate_canvas(drawer: &DrawerOptions, scale: f64) -> Result<(), LabelizeError> {
-    let w = (drawer.label_width_mm * drawer.dpmm as f64).ceil();
-    let h = (drawer.label_height_mm * drawer.dpmm as f64).ceil();
+    checked_canvas(
+        drawer.label_width_mm,
+        drawer.label_height_mm,
+        drawer.dpmm,
+        scale,
+    )
+    .map(|_| ())
+}
+
+pub(crate) fn checked_canvas(
+    width: f64,
+    height: f64,
+    dpmm: i32,
+    scale: f64,
+) -> Result<(u32, u32), LabelizeError> {
+    use crate::drawers::renderer::canvas_dots;
+    let w = canvas_dots(width, dpmm);
+    let h = canvas_dots(height, dpmm);
     let ow = (w * scale).ceil();
     let oh = (h * scale).ceil();
-    if drawer.dpmm <= 0
+    if dpmm <= 0
         || !w.is_finite()
         || !h.is_finite()
         || w < 1.0
@@ -277,7 +293,7 @@ fn validate_canvas(drawer: &DrawerOptions, scale: f64) -> Result<(), LabelizeErr
             "canvas exceeds source or output pixel limits".into(),
         ));
     }
-    Ok(())
+    Ok((w as u32, h as u32))
 }
 
 #[cfg(all(test, feature = "vector"))]
