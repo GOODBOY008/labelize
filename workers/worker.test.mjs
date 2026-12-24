@@ -509,6 +509,26 @@ test('vector output uses shared geometry without changing source resolution', as
   assert.throws(() => glue.lz_render_output(new TextEncoder().encode(source), 40, 30, 8, false, false, 'bogus', 'vector', 1, false), /1:unknown/);
 });
 
+test('EPL paper declarations do not change the Worker conversion canvas', async () => {
+  const body = 'N\nq384\nQ256,24\nLO16,16,80,24\nP1\n';
+  for (const mode of ['raster', 'vector']) {
+    for (const [dimensions, width, height] of [
+      ['', 816, 1216],
+      ['&width=60', 480, 1216],
+      ['&height=40', 816, 320],
+      ['&width=60&height=40', 480, 320],
+    ]) {
+      const url = 'https://example.com/convert?mode=' + mode + dimensions;
+      const response = await worker.fetch(new Request(url, {
+        method: 'POST', headers: { 'content-type': 'application/epl' }, body,
+      }), {});
+      assert.equal(response.status, 200, url);
+      const png = new DataView(await response.arrayBuffer());
+      assert.deepEqual([png.getUint32(16), png.getUint32(20)], [width, height], url);
+    }
+  }
+});
+
 test('vector Worker respects declared sizes and raster Worker keeps its default canvas', async () => {
   const source = 'SIZE 40 mm,30 mm\nDIRECTION 1\nCLS\nTEXT 10,10,"1",0,1,1,"Sized"\nPRINT 1\n';
   for (const [query, contentType, width, height] of [

@@ -20,6 +20,7 @@
   .meta { margin-bottom: 8px; }
   img { display: block; max-width: 100%; height: auto; background: #fff; border: 1px dashed var(--line); image-rendering: pixelated; }
   .error { color: var(--error); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .warning { margin-bottom: 8px; font-size: 13px; }
   summary { cursor: pointer; font-size: 13px; margin-top: 8px; }
   pre { font-size: 12px; background: var(--code); padding: 8px; border-radius: 6px; overflow: auto; max-height: 320px; }
 </style>
@@ -55,6 +56,9 @@
     if (label.error) {
       node.append(element('div', 'error', `Not drawn: ${label.error}`));
     } else {
+      if (label.warnings?.length) {
+        node.append(element('div', 'warning', 'Approximate preview. ' + label.warnings.join(' ')));
+      }
       const image = element('img');
       image.src = `/printer/labels/${label.id}/image`;
       image.alt = `Label ${label.id}`;

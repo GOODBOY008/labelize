@@ -16,6 +16,16 @@ fn parse_single_label() {
     assert_eq!(labels[0].elements.len(), 1);
 }
 
+#[test]
+fn file_parsing_leaves_epl_media_to_the_caller() {
+    for media in ["q384\nQ256,24", "q0\nQbad,24"] {
+        let source = format!("N\n{media}\nLO4,4,16,4\nP1\n");
+        let labels = parse(&source);
+        assert_eq!(labels[0].label_width_mm, None);
+        assert_eq!(labels[0].label_height_mm, None);
+    }
+}
+
 // ─── Text command ───
 
 #[test]

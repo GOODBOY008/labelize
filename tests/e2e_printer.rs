@@ -12,6 +12,7 @@ use reqwest::blocking::Client;
 use serde_json::Value;
 
 const ZPL: &str = "^XA^PW400^LL240^FO20,20^A0N,40,40^FDOne^FS^XZ";
+const EPL: &str = "N\r\nq384\r\nQ256,24\r\nLO16,16,80,24\r\nP1\r\n";
 
 struct Server {
     child: Child,
@@ -149,6 +150,182 @@ fn zpl_job_shows_every_label_and_copy_at_its_declared_size() {
     let source = server.get(&format!("/printer/labels/{}/source", labels[0]["id"]));
     assert_eq!(source.headers()["x-content-type-options"], "nosniff");
     assert_eq!(source.bytes().unwrap(), job.as_bytes());
+}
+
+#[test]
+fn epl_printer_uses_declared_dimensions_without_the_gap() {
+    let server = Server::start(true, &[]);
+    server.print(EPL.as_bytes());
+    let label = &server.wait_for(1)[0];
+    assert_eq!(label["language"], "epl");
+    assert_eq!(label["error"], Value::Null);
+    assert!(label.get("warnings").is_none());
+    let image = server.image(label);
+    assert_eq!(image.dimensions(), (384, 256), "{label}");
+    assert_eq!(ink(&image), 80 * 24);
+    assert_eq!(label["width_mm"], 48.0);
+    assert_eq!(label["height_mm"], 32.0);
+    assert_eq!(
+        server.get("/printer/labels/1/source").bytes().unwrap(),
+        EPL.as_bytes()
+    );
+}
+
+#[test]
+fn epl_media_is_per_axis_and_persists_only_within_a_job() {
+    let server = Server::start(
+        true,
+        &[
+            "--printer-dpmm",
+            "12",
+            "--printer-width",
+            "60",
+            "--printer-height",
+            "40",
+        ],
+    );
+    let mut connection = server.connect();
+    // A declaration before N survives clearing the image. The uneven dot
+    // counts must round-trip through millimetres at 12 dots/mm.
+    connection
+        .write_all(
+            b"q385\nN\nLO4,4,16,4\nP1\nN\nQ257,24\nLO4,4,16,4\nP1\nN\nq640\nLO4,4,16,4\nP1\n",
+        )
+        .unwrap();
+    let labels = server.wait_for(3);
+    assert_eq!(server.image(&labels[2]).dimensions(), (385, 480));
+    assert_eq!(server.image(&labels[1]).dimensions(), (385, 257));
+    assert_eq!(server.image(&labels[0]).dimensions(), (640, 257));
+    assert_eq!(labels[0]["width_mm"], 640.0 / 12.0);
+    assert_eq!(labels[0]["height_mm"], 257.0 / 12.0);
+
+    // Even on this same connection the idle boundary starts a fresh job.
+    connection
+        .write_all(b"N\nQ192,24\nLO4,4,16,4\nP1\n")
+        .unwrap();
+    drop(connection);
+    let next = &server.wait_for(4)[0];
+    assert_eq!(next["job"], 2);
+    assert_eq!(server.image(next).dimensions(), (720, 192));
+}
+
+#[test]
+fn epl_media_warnings_follow_the_affected_pages() {
+    let server = Server::start(true, &["--printer-width", "60", "--printer-height", "40"]);
+    server.print(
+        b"N\nq384\nLO4,4,8,8\nQ256,24\nP1\n\
+          N\nQ400,0\nR0,0\nLO4,4,8,8\nP1\n\
+          N\nq320\nQ609,B25+5\nLO4,4,8,8\nP1\n\
+          N\nQ256,24,+4\nLO4,4,8,8\nP1\n\
+          N\nQ256,24\nLO4,4,8,8\nP1\n",
+    );
+    let labels = server.wait_for(5);
+    assert!(labels[4]["warnings"][0]
+        .as_str()
+        .unwrap()
+        .contains("image buffer"));
+    assert_eq!(server.image(&labels[3]).dimensions(), (480, 320));
+    let warnings = labels[3]["warnings"].to_string();
+    assert!(warnings.contains("R overrides q") && warnings.contains("continuous"));
+    assert_eq!(server.image(&labels[2]).dimensions(), (320, 609));
+    assert!(labels[2]["warnings"][0]
+        .as_str()
+        .unwrap()
+        .contains("black mark"));
+    assert_eq!(server.image(&labels[1]).dimensions(), (320, 256));
+    assert!(labels[1]["warnings"][0]
+        .as_str()
+        .unwrap()
+        .contains("offset"));
+    assert!(labels[0].get("warnings").is_none());
+    assert_eq!(server.image(&labels[0]).dimensions(), (320, 256));
+}
+
+#[test]
+fn epl_bad_media_rejects_the_whole_job_and_oversized_canvases_are_blocked() {
+    let server = Server::start(true, &[]);
+    let bad = format!("{EPL}N\nQabc,24\nLO4,4,8,8\nP1\n");
+    server.print(bad.as_bytes());
+    let failed = &server.wait_for(1)[0];
+    assert_eq!(failed["labels"], 0, "{failed}");
+    assert!(failed["error"]
+        .as_str()
+        .unwrap()
+        .contains("Q command on label 2"));
+    assert_eq!(server.get("/printer/labels/1/image").status(), 404);
+    assert_eq!(
+        server.get("/printer/labels/1/source").bytes().unwrap(),
+        bad.as_bytes()
+    );
+
+    server.print(b"N\nq32001\nQ256,24\nLO4,4,8,8\nP1\n");
+    let oversized = &server.wait_for(2)[0];
+    assert!(oversized["error"]
+        .as_str()
+        .unwrap()
+        .contains("pixel limits"));
+    assert_eq!(server.get("/printer/labels/2/image").status(), 404);
+
+    for (index, command) in [
+        "q0",
+        "q-1",
+        "q384x",
+        "q4294967296",
+        "Q0,24",
+        "Q256,",
+        "Q256,24,",
+        "Q256,B24",
+        "Q256,24+1+2",
+    ]
+    .iter()
+    .enumerate()
+    {
+        server.print(format!("N\n{command}\nLO4,4,8,8\nP1\n").as_bytes());
+        let label = &server.wait_for(3 + index as u64)[0];
+        assert_eq!(label["labels"], 0, "{command}: {label}");
+        assert!(label["error"].is_string(), "{command}: {label}");
+    }
+}
+
+#[test]
+fn epl_graphic_bytes_cannot_set_media() {
+    let server = Server::start(true, &[]);
+    // All 12 bytes, including the apparent q, Q and P lines, belong to GW.
+    server.print(b"N\nq384\nQ256,24\nGW0,0,1,12,\nq1\nQ9,8\nP1\n\nP1\n");
+    let label = &server.wait_for(1)[0];
+    assert_eq!(label["labels"], 1);
+    assert_eq!(server.image(label).dimensions(), (384, 256));
+    server.print(b"N\nq384\nQ256,24\nGW0,0,1,40,\nq1\nQ9,8\nP1\n");
+    let failed = &server.wait_for(2)[0];
+    assert!(failed["error"].as_str().unwrap().contains("truncated"));
+}
+
+#[test]
+fn epl_convert_keeps_the_requested_or_default_canvas() {
+    let server = Server::start(true, &[]);
+    for mode in [
+        "raster",
+        #[cfg(feature = "vector")]
+        "vector",
+    ] {
+        for (dimensions, size) in [
+            ("", (816, 1216)),
+            ("&width=60", (480, 1216)),
+            ("&height=40", (816, 320)),
+            ("&width=60&height=40", (480, 320)),
+        ] {
+            let query = format!("?mode={mode}{dimensions}");
+            let response = server
+                .client
+                .post(format!("{}/convert{query}", server.base))
+                .body(EPL)
+                .send()
+                .unwrap();
+            assert_eq!(response.status(), 200, "{query}");
+            let png = image::load_from_memory(&response.bytes().unwrap()).unwrap();
+            assert_eq!((png.width(), png.height()), size, "{query}");
+        }
+    }
 }
 
 #[test]
