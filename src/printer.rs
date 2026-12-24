@@ -1,15 +1,17 @@
 //! Optional network printer for `labelize serve --printer-port`.
 //!
 //! Applications send raw printer jobs over TCP, as they would to a label
-//! printer on port 9100. Every label is rendered and kept in memory for the
+//! printer on port 9100. Recent labels are kept in memory for the
 //! `/printer` page and its JSON API. Nothing is written to disk, and jobs do
 //! not share downloaded fonts, graphics or stored formats.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::{
+    body::Bytes,
     extract::{Path, State},
     http::{header, StatusCode},
     response::{IntoResponse, Response},
@@ -17,8 +19,8 @@ use axum::{
     Json, Router,
 };
 use labelize::{
-    detect_language, parse_labels_with_text_options, render_label_with_text_options, DrawerOptions,
-    LabelInfo, LabelizeError, Language, OutputOptions, TextOptions, ZplParseOptions, ZplParser,
+    detect_language, render_label_with_text_options, DrawerOptions, Language, OutputOptions,
+    TextOptions,
 };
 use tokio::{
     io::AsyncReadExt,
@@ -33,7 +35,8 @@ const JOB_IDLE: Duration = Duration::from_secs(3);
 const CONNECTION_IDLE: Duration = Duration::from_secs(300);
 const MAX_JOB_BYTES: usize = 8 * 1024 * 1024;
 const MAX_JOB_LABELS: usize = 500;
-const MAX_CONNECTIONS: usize = 32;
+const MAX_CONNECTIONS: usize = 8;
+const MAX_HISTORY_BYTES: usize = 128 * 1024 * 1024;
 
 #[derive(clap::Args)]
 pub struct PrinterArgs {
@@ -56,7 +59,7 @@ pub struct PrinterArgs {
           requires = "printer_port", value_parser = parse_mm)]
     printer_height: f64,
 
-    /// Number of recent labels kept in memory (1-500)
+    /// Maximum recent labels (1-500), also limited to 128 MiB of source and PNG data
     #[arg(long, value_name = "N", default_value_t = 50, requires = "printer_port",
           value_parser = clap::value_parser!(u16).range(1..=500))]
     printer_history: u16,
@@ -118,8 +121,35 @@ struct History {
 
 struct Entry {
     summary: Summary,
-    png: Option<Vec<u8>>,
-    source: Arc<Vec<u8>>,
+    png: Option<Bytes>,
+    source: Bytes,
+}
+
+impl History {
+    fn store(&mut self, mut entry: Entry, keep: usize) {
+        self.last_label += 1;
+        entry.summary.id = self.last_label;
+        self.labels.push_front(entry);
+        self.labels.truncate(keep);
+        self.enforce_budget(MAX_HISTORY_BYTES);
+    }
+
+    fn enforce_budget(&mut self, budget: usize) {
+        // Recount at most 500 entries. Copies share one source, even when
+        // another connection reports a failed job in between them.
+        let mut jobs = HashSet::new();
+        let mut bytes = 0;
+        for (index, entry) in self.labels.iter().enumerate() {
+            if jobs.insert(entry.summary.job) {
+                bytes += entry.source.len();
+            }
+            bytes += entry.png.as_ref().map_or(0, Bytes::len);
+            if bytes > budget {
+                self.labels.truncate(index);
+                break;
+            }
+        }
+    }
 }
 
 /// One received label, or a whole job that could not be drawn.
@@ -145,8 +175,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Printer {
-    pub async fn bind(&self, host: &str) -> std::io::Result<TcpListener> {
-        TcpListener::bind(format!("{host}:{}", self.port)).await
+    pub async fn bind(&self, ip: IpAddr) -> std::io::Result<TcpListener> {
+        TcpListener::bind((ip, self.port)).await
     }
 
     /// Accept connections until the process stops.
@@ -185,7 +215,11 @@ impl Printer {
                 JOB_IDLE
             };
             match timeout(idle, stream.read(&mut chunk)).await {
-                Ok(Ok(read)) if read > 0 => {
+                Ok(Ok(0)) => {
+                    self.print(job, &sender).await;
+                    return;
+                }
+                Ok(Ok(read)) => {
                     if job.len() + read > MAX_JOB_BYTES {
                         let message = format!("Print job exceeds {} MiB", MAX_JOB_BYTES >> 20);
                         self.reject(&sender, detect_language(&job), &message);
@@ -193,14 +227,21 @@ impl Printer {
                     }
                     job.extend_from_slice(&chunk[..read]);
                 }
-                Err(_) if !job.is_empty() => {
-                    self.clone().print(std::mem::take(&mut job), &sender).await;
-                }
-                // Closed, reset or silent for too long: print what arrived.
-                _ => {
-                    self.print(job, &sender).await;
+                Ok(Err(error)) => {
+                    // A reset can follow one or more valid labels. Do not
+                    // publish the prefix as a successfully received job.
+                    if !job.trim_ascii().is_empty() {
+                        self.store_failed_job(
+                            &sender,
+                            detect_language(&job),
+                            format!("Print job interrupted: {error}"),
+                            job,
+                        );
+                    }
                     return;
                 }
+                Err(_) if job.is_empty() => return,
+                Err(_) => self.clone().print(std::mem::take(&mut job), &sender).await,
             }
         }
     }
@@ -218,10 +259,11 @@ impl Printer {
     fn render(&self, job: Vec<u8>, sender: &str) {
         let _one_at_a_time = lock(&self.rendering);
         let language = detect_language(&job);
-        let labels = match self.parse(language, &job) {
-            Ok(labels) => labels,
-            Err(e) => return self.store_failed_job(sender, language, e.to_string(), job),
-        };
+        let labels =
+            match language.parse_for_printer(&job, self.dpmm, self.text.clone(), MAX_JOB_LABELS) {
+                Ok(labels) => labels,
+                Err(e) => return self.store_failed_job(sender, language, diagnostic(e), job),
+            };
         println!(
             "Printer: {} label(s) from {sender} ({}, {} bytes)",
             labels.len(),
@@ -229,7 +271,7 @@ impl Printer {
             job.len()
         );
 
-        let source = Arc::new(job);
+        let source = Bytes::from(job.into_boxed_slice());
         let received_at = unix_millis();
         let number = self.next_job();
         // Older labels of a long job would leave the history straight away.
@@ -255,8 +297,8 @@ impl Printer {
                 self.text.clone(),
             );
             let (png, error) = match rendered {
-                Ok(png) => (Some(png), None),
-                Err(e) => (None, Some(e.to_string())),
+                Ok(png) => (Some(Bytes::from(png.into_boxed_slice())), None),
+                Err(e) => (None, Some(diagnostic(e))),
             };
             self.store(Entry {
                 summary: Summary {
@@ -274,31 +316,6 @@ impl Printer {
                 png,
                 source: source.clone(),
             });
-        }
-    }
-
-    fn parse(&self, language: Language, job: &[u8]) -> Result<Vec<LabelInfo>, LabelizeError> {
-        let labels = if language == Language::Zpl {
-            // Unlike /convert, a printer takes its media size from ^PW and ^LL.
-            ZplParser::with_dpmm_and_text_options(self.dpmm, self.text.clone())
-                .parse_with_options(
-                    job,
-                    ZplParseOptions {
-                        use_declared_dimensions: true,
-                        max_labels: Some(MAX_JOB_LABELS),
-                        require_complete_formats: false,
-                    },
-                )
-                .map_err(LabelizeError::Parse)?
-        } else {
-            parse_labels_with_text_options(language, job, self.dpmm, self.text.clone())?
-        };
-        match labels.len() {
-            0 => Err(LabelizeError::Parse("No labels found".into())),
-            count if count > MAX_JOB_LABELS => Err(LabelizeError::Parse(format!(
-                "Print job exceeds the {MAX_JOB_LABELS} label limit"
-            ))),
-            _ => Ok(labels),
         }
     }
 
@@ -326,7 +343,7 @@ impl Printer {
                 error: Some(error),
             },
             png: None,
-            source: Arc::new(source),
+            source: Bytes::from(source.into_boxed_slice()),
         });
     }
 
@@ -336,12 +353,8 @@ impl Printer {
         history.last_job
     }
 
-    fn store(&self, mut entry: Entry) {
-        let mut history = lock(&self.history);
-        history.last_label += 1;
-        entry.summary.id = history.last_label;
-        history.labels.push_front(entry);
-        history.labels.truncate(self.keep);
+    fn store(&self, entry: Entry) {
+        lock(&self.history).store(entry, self.keep);
     }
 
     /// The `/printer` page and its API.
@@ -352,6 +365,17 @@ impl Printer {
             .route("/printer/labels/{id}/image", get(image))
             .route("/printer/labels/{id}/source", get(source))
             .with_state(self)
+    }
+}
+
+// Some errors quote input fields. Keep the polled JSON list small even
+// when a job contains a very large invalid field.
+fn diagnostic(error: labelize::LabelizeError) -> String {
+    let message = error.to_string();
+    if message.len() > 1024 {
+        format!("{}…", &message[..message.floor_char_boundary(1024)])
+    } else {
+        message
     }
 }
 
@@ -422,9 +446,58 @@ async fn source(State(printer): State<Arc<Printer>>, Path(id): Path<u64>) -> Res
                 NO_STORE,
                 NO_SNIFF,
             ],
-            source.to_vec(),
+            source,
         )
             .into_response(),
         None => (StatusCode::NOT_FOUND, "Label not found").into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Cli, Commands};
+    use clap::Parser;
+
+    fn serve(options: &[&str]) -> (String, Option<Printer>) {
+        let cli = Cli::try_parse_from(
+            ["labelize", "serve"]
+                .into_iter()
+                .chain(options.iter().copied()),
+        )
+        .unwrap();
+        let Commands::Serve { host, printer, .. } = cli.command else {
+            unreachable!()
+        };
+        (host, printer.into_printer(None))
+    }
+
+    #[test]
+    fn only_printer_mode_changes_the_default_bind_address() {
+        assert_eq!(serve(&[]).0, "0.0.0.0");
+        assert_eq!(serve(&["--printer-port", "9100"]).0, "127.0.0.1");
+        assert_eq!(
+            serve(&["--host", "0.0.0.0", "--printer-port", "9100"]).0,
+            "0.0.0.0"
+        );
+    }
+
+    #[test]
+    fn history_charges_each_png_but_only_one_source_per_job() {
+        let printer = serve(&["--printer-port", "9100"]).1.unwrap();
+        let job = b"^XA^PW64^LL64^FO4,4^GB8,8,2^FS^PQ2^XZ";
+        printer.render(b"^XA^FDpartial^FS".to_vec(), "sender");
+        printer.render(job.to_vec(), "sender");
+        let mut history = lock(&printer.history);
+        assert_eq!(history.labels.len(), 3);
+        let png = history.labels[0].png.as_ref().unwrap().len();
+        let both = job.len() + 2 * png;
+        history.enforce_budget(both);
+        // The failed job has no PNG but its captured bytes still cost space.
+        assert_eq!(history.labels.len(), 2);
+        history.enforce_budget(both - 1);
+        assert_eq!(history.labels.len(), 1);
+        assert_eq!(history.labels[0].summary.label, 2);
+        assert_eq!(history.labels[0].source.as_ref(), job);
     }
 }

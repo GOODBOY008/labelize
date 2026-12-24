@@ -237,12 +237,19 @@ Let an application print to Labelize as it would to a label printer on port
 labelize serve --printer-port 9100
 ```
 
-Send raw ZPL, EPL, TSPL, CPCL or DPL to that port and open
-<http://localhost:8080/printer>. The page shows each label as it arrives, in
-black and white, with the job that produced it.
+Send raw ZPL, EPL, TSPL, CPCL or DPL to `127.0.0.1:9100` and open
+<http://127.0.0.1:8080/printer>. The page shows recent labels in black and
+white, with the job that produced each one.
+
+With `--printer-port`, both listeners default to `127.0.0.1`. An explicit
+`--host` applies to both. Neither port requires authentication. Anyone who
+can reach the HTTP service can read job contents and clear the history.
+Use a trusted network and restrict access to both ports. Without
+`--printer-port`, HTTP still defaults to `0.0.0.0` and the printer routes
+are absent.
 
 ```bash
-printf '^XA^PW400^LL240^FO20,20^A0N,40,40^FDHello^FS^PQ2^XZ' | nc -w 1 localhost 9100
+printf '^XA^PW400^LL240^FO20,20^A0N,40,40^FDHello^FS^PQ2^XZ' | nc -w 1 127.0.0.1 9100
 ```
 
 | Option | Default | Description |
@@ -251,16 +258,27 @@ printf '^XA^PW400^LL240^FO20,20^A0N,40,40^FDHello^FS^PQ2^XZ' | nc -w 1 localhost
 | `--printer-dpmm` | 8 | Resolution of the printer: 6, 8, 12 or 24 dots per mm |
 | `--printer-width` | 102 | Media width in mm for jobs that do not declare one |
 | `--printer-height` | 152 | Media height in mm for jobs that do not declare one |
-| `--printer-history` | 50 | Recent labels kept in memory, up to 500 |
+| `--printer-history` | 50 | Maximum recent entries (1–500), subject to the byte limit below |
 
 - The language is detected for each job. ZPL `^PW` and `^LL` set the label
   size here, unlike in `/convert`.
-- A job ends when the sender closes the connection, or after 3 seconds of
-  silence. Jobs are limited to 8 MiB and 500 labels.
+- A normal connection close or 3 seconds of silence ends a job. Send one
+  complete job per connection for predictable boundaries. On a persistent
+  connection, a pause can split a job and consecutive writes can form one job.
+- An interrupted read or an unfinished label fails the whole job, even if
+  earlier labels were complete. Finish ZPL formats with `^XZ`, EPL with a
+  print command such as `P1`, TSPL with `PRINT`, CPCL with `PRINT` or `END`,
+  and DPL with `E` or `X`.
+- The receiver handles up to 8 connections and renders one job at a time.
+  Each job is limited to 8 MiB and 500 labels. Jobs over 8 MiB are listed
+  without retaining their input.
+- History evicts the oldest entries when it reaches the entry limit or
+  128 MiB of source and PNG data. A job's source counts once across its
+  labels. Only the most recent labels of a large job may remain visible.
 - ZPL `^PQ` copies are shown one by one. Other languages show one image for
   each label, whatever the number of copies.
 - A parse error rejects the whole job. The page shows the error and the
-  received source.
+  received source. Use the source endpoint for binary input.
 - Jobs are independent: downloaded fonts, graphics and stored formats last
   until the end of the job. The printer does not answer status queries.
 
@@ -268,12 +286,8 @@ printf '^XA^PW400^LL240^FO20,20^A0N,40,40^FDHello^FS^PQ2^XZ' | nc -w 1 localhost
 |----------|-------------|
 | `GET /printer/labels` | JSON list of the labels in memory, newest first |
 | `GET /printer/labels/{id}/image` | PNG of a label |
-| `GET /printer/labels/{id}/source` | Exact bytes of its job |
+| `GET /printer/labels/{id}/source` | Received bytes of the job, empty for input over 8 MiB |
 | `DELETE /printer/labels` | Clear the list |
-
-These routes exist only with `--printer-port`. As with a real network
-printer, there is no authentication: anyone who reaches the ports can print
-and read the labels. Use `--host 127.0.0.1` or a private network.
 
 ### Validate label source via HTTP
 

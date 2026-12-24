@@ -205,6 +205,14 @@ impl CpclParser {
     /// session (`END` executes the label without printing it — the
     /// rendered image is the same); `ABORT` discards it.
     pub fn parse(&self, cpcl_data: &[u8]) -> Result<Vec<LabelInfo>, String> {
+        self.parse_with_policy(cpcl_data, Default::default())
+    }
+
+    pub(crate) fn parse_with_policy(
+        &self,
+        cpcl_data: &[u8],
+        policy: crate::parsers::ParsePolicy,
+    ) -> Result<Vec<LabelInfo>, String> {
         let mut lines = CpclLines::new(cpcl_data);
         let mut labels = Vec::new();
         // SETMAG persists across sessions (manual); everything else resets.
@@ -212,6 +220,14 @@ impl CpclParser {
 
         let mut session: Option<CpclSession> = None;
         let mut line_no = 0usize;
+        let finish_open_session = |s: CpclSession, labels: &mut Vec<LabelInfo>| {
+            // Utility commands such as "! U1 setvar" need no PRINT.
+            if policy.require_complete && (s.height_raw.is_some() || !s.elements.is_empty()) {
+                return Err("Incomplete CPCL session: missing PRINT or END".to_string());
+            }
+            flush(s, labels);
+            Ok(())
+        };
 
         while let Some(command) = lines.next_command()? {
             line_no += 1;
@@ -242,7 +258,7 @@ impl CpclParser {
             // flushed (lenient, same convention as the TSPL tail flush).
             if line.starts_with('!') {
                 if let Some(s) = session.take() {
-                    flush(s, &mut labels);
+                    finish_open_session(s, &mut labels)?;
                 }
                 session = Some(start_session(line, mag, self.dpmm as f64));
                 continue;
@@ -260,6 +276,7 @@ impl CpclParser {
                 Ok(Flow::Flush) => {
                     let s = session.take().unwrap();
                     flush(s, &mut labels);
+                    policy.check_count(labels.len())?;
                 }
                 Ok(Flow::Discard) => {
                     session.take();
@@ -269,7 +286,7 @@ impl CpclParser {
         }
 
         if let Some(s) = session {
-            flush(s, &mut labels);
+            finish_open_session(s, &mut labels)?;
         }
         Ok(labels)
     }

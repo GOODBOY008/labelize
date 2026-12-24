@@ -72,15 +72,17 @@ docker run -p 127.0.0.1:8080:8080 -p 127.0.0.1:9100:9100 goodboy008/labelize:lat
   serve --host 0.0.0.0 --port 8080 --printer-port 9100
 ```
 
-Print to `localhost:9100` and open <http://localhost:8080/printer>. See the
-[network printer options](../USAGE.md#network-printer).
+Print to `127.0.0.1:9100` and open <http://127.0.0.1:8080/printer>.
+The explicit `--host` allows Docker to forward traffic inside the container.
+Both host mappings use loopback because the printer and job history have
+no authentication. See the [network printer options](../USAGE.md#network-printer).
 
 ## 6. Production notes
 
 - The container listens on `0.0.0.0:8080`; map `-p 8080:8080` or adjust to
   taste. Put a TLS-terminating reverse proxy in front for public exposure.
-- The service is stateless — scale horizontally behind a load balancer if
-  needed.
+- Conversion requests are stateless. If you enable the network printer,
+  each instance keeps its own temporary history.
 - Pin a version tag (`docker.io/goodboy008/labelize:1.6.0`) rather than
   `latest` for reproducible deployments.
 
