@@ -225,8 +225,7 @@ impl CpclParser {
             if policy.require_complete && (s.height_raw.is_some() || !s.elements.is_empty()) {
                 return Err("Incomplete CPCL session: missing PRINT or END".to_string());
             }
-            flush(s, labels);
-            Ok(())
+            flush(s, labels, policy)
         };
 
         while let Some(command) = lines.next_command()? {
@@ -275,8 +274,7 @@ impl CpclParser {
                 Ok(Flow::Continue) => {}
                 Ok(Flow::Flush) => {
                     let s = session.take().unwrap();
-                    flush(s, &mut labels);
-                    policy.check_count(labels.len())?;
+                    flush(s, &mut labels, policy)?;
                 }
                 Ok(Flow::Discard) => {
                     session.take();
@@ -338,10 +336,15 @@ fn start_session(line: &str, mag: (f64, f64), dpmm: f64) -> CpclSession {
     s
 }
 
-fn flush(s: CpclSession, labels: &mut Vec<LabelInfo>) {
+fn flush(
+    s: CpclSession,
+    labels: &mut Vec<LabelInfo>,
+    policy: crate::parsers::ParsePolicy,
+) -> Result<(), String> {
     if s.elements.is_empty() {
-        return;
+        return Ok(());
     }
+    policy.check_count(labels.len() + 1)?;
     labels.push(LabelInfo {
         mirrored: false,
         print_width: 0,
@@ -350,6 +353,7 @@ fn flush(s: CpclSession, labels: &mut Vec<LabelInfo>) {
         label_height_mm: s.height_mm,
         elements: s.elements,
     });
+    Ok(())
 }
 
 fn parse_line(

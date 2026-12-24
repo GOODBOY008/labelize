@@ -374,8 +374,10 @@ fn check_clipping(page: &mut PreparedPage) {
         {
             b.position.x < 0
                 || b.position.y < 0
-                || i64::from(b.position.x) + i64::from(b.width) > i64::from(g.width_dots)
-                || i64::from(b.position.y) + i64::from(b.height) > i64::from(g.height_dots)
+                || i64::from(b.position.x) + i64::from(b.width.max(b.border_thickness))
+                    > i64::from(g.width_dots)
+                || i64::from(b.position.y) + i64::from(b.height.max(b.border_thickness))
+                    > i64::from(g.height_dots)
         }
         _ => false,
     });
@@ -456,12 +458,12 @@ pub fn prepare(bytes: &[u8], options: &JobOptions) -> Result<PreparedJob, JobErr
             let (code, page, range) = if let Some((code, n, span)) = trace.failure.take() {
                 (code, Some(n), Some(span))
             } else {
-                let message = source.to_string();
+                let message = source.to_string().to_ascii_lowercase();
                 let code = if message.contains("label limit") || message.contains("exceeds") {
                     "limit.exceeded"
-                } else if message.contains("Incomplete")
-                    || message.contains("Nested")
-                    || message.contains("Unmatched")
+                } else if message.contains("incomplete")
+                    || message.contains("nested")
+                    || message.contains("unmatched")
                 {
                     "job.incomplete"
                 } else if message.contains("truncated") {
