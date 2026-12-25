@@ -23,6 +23,7 @@ use super::drawer_state::DrawerState;
 
 pub(crate) mod barcode_layout;
 mod barcode_raster;
+pub(crate) mod coverage;
 mod saved_images;
 mod shapes;
 use saved_images::RenderContext;
@@ -546,21 +547,20 @@ struct BitmapRows<'a> {
 }
 
 impl BitmapRows<'_> {
-    fn draw(
+    fn placement(
         &self,
-        canvas: &mut RgbaImage,
         position: &LabelPosition,
         magnification: (i32, i32),
         offset_x: i64,
-        xor: bool,
-    ) {
+        canvas_height: u32,
+    ) -> (i64, i64, i64, i64, i64, i64) {
         let (mx, my) = (
             i64::from(magnification.0.max(1)),
             i64::from(magnification.1.max(1)),
         );
         let width = self.row_bytes as i64 * 8;
         let height = (self.data.len() / self.row_bytes) as i64;
-        let (cw, ch) = (i64::from(canvas.width()), i64::from(canvas.height()));
+        let ch = i64::from(canvas_height);
         let x = i64::from(position.x) + offset_x;
         let mut y = i64::from(position.y);
         if position.from_bottom {
@@ -569,6 +569,21 @@ impl BitmapRows<'_> {
         if position.calculate_from_bottom {
             y -= height * my;
         }
+
+        (x, y, width, height, mx, my)
+    }
+
+    fn draw(
+        &self,
+        canvas: &mut RgbaImage,
+        position: &LabelPosition,
+        magnification: (i32, i32),
+        offset_x: i64,
+        xor: bool,
+    ) {
+        let (cw, ch) = (i64::from(canvas.width()), i64::from(canvas.height()));
+        let (x, y, width, height, mx, my) =
+            self.placement(position, magnification, offset_x, canvas.height());
 
         // Limit work to source dots whose magnified rectangles intersect this
         // surface. In particular a narrow page margin does not scan every row's width.

@@ -371,7 +371,9 @@ impl EplParser {
                 continue;
             }
 
-            if !current_elements.is_empty() && is_epl_print_command(line, policy.require_complete) {
+            if !current_elements.is_empty()
+                && is_epl_print_command(line, policy.require_complete || trace.detailed_preview)
+            {
                 policy.check_count(results.len() + 1)?;
                 media.record(trace, results.len(), epl_data, resized_after_drawing)?;
                 resized_after_drawing = false;
@@ -390,10 +392,18 @@ impl EplParser {
 
         // Handle labels without trailing P
         if !current_elements.is_empty() {
+            let end = epl_data.len();
             if policy.require_complete {
-                let end = epl_data.len();
                 trace.failure = Some(("job.incomplete", results.len() + 1, end..end));
                 return Err("Incomplete EPL label: missing P".into());
+            }
+            if trace.detailed_preview {
+                trace.warn(
+                    results.len(),
+                    "job.incomplete",
+                    Some(end..end),
+                    "Unfinished label. Add the final EPL print command before export.",
+                );
             }
             policy.check_count(results.len() + 1)?;
             media.record(trace, results.len(), epl_data, resized_after_drawing)?;

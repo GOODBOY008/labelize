@@ -32,7 +32,7 @@ pub(super) struct SavedBitmap {
 }
 
 impl SavedBitmap {
-    fn rows(&self) -> BitmapRows<'_> {
+    pub(super) fn rows(&self) -> BitmapRows<'_> {
         BitmapRows {
             data: &self.data,
             row_bytes: self.row_bytes,
