@@ -33,6 +33,16 @@ pub enum Framing {
     Compatible,
 }
 
+impl Framing {
+    fn requires_complete(self, language: Language) -> bool {
+        match self {
+            Self::Complete => true,
+            Self::Preview => false,
+            Self::Compatible => language == Language::Zpl,
+        }
+    }
+}
+
 /// How the effective canvas is selected. This does not change field coordinates.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum MediaPolicy {
@@ -453,11 +463,7 @@ fn prepare_impl(
     }
     let policy = ParsePolicy {
         max_labels: Some(limits.pages.min(hard.pages)),
-        require_complete: match options.framing {
-            Framing::Complete => true,
-            Framing::Preview => false,
-            Framing::Compatible => language == Language::Zpl,
-        },
+        require_complete: options.framing.requires_complete(language),
         use_declared_dimensions: options.media != MediaPolicy::Compatible
             || language != Language::Epl,
         ignore_invalid_media: options.media == MediaPolicy::Fixed,

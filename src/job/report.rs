@@ -168,7 +168,8 @@ pub struct PageReport {
 pub struct JobReportV2 {
     pub version: u32,
     pub language: Language,
-    /// False when editing with permissive framing. A preview is not an export check.
+    /// True only when the selected framing required strict completion for
+    /// this language. File-compatible and editing rules may accept a prefix.
     pub complete: bool,
     pub pages: Vec<PageReport>,
     pub summary: ReportSummary,
@@ -266,7 +267,7 @@ pub fn prepare_with_report(
     let mut report = JobReportV2 {
         version: 2,
         language: job.language(),
-        complete: options.framing != Framing::Preview,
+        complete: options.framing.requires_complete(job.language()),
         pages: Vec::with_capacity(job.pages.len()),
         summary: ReportSummary::default(),
     };
