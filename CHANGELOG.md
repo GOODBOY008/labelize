@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-25
+
+### Added
+
+- Inspect physical clipping before export with
+  [`job::prepare_with_report`](docs/tutorials/rust-library.md#inspect-content-before-export).
+  Distinguish smaller paper with intact content from clipped, missing or
+  uncertain objects. Review barcode symbols separately from their captions.
+- View per-page findings in the optional [network printer](docs/USAGE.md#network-printer)
+  and its JSON history. Counts include omitted examples. History now charges
+  diagnostic metadata against its byte limit.
+
+### Fixed
+
+- Report every ignored EPL media declaration on the affected page, even
+  after a later correction. Locate incomplete pages and truncated graphic
+  data in the original job. Existing file and HTTP conversion defaults
+  remain unchanged.
+
 ## [1.15.0] - 2026-12-24
 
 ### Added
