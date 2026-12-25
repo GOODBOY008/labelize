@@ -315,3 +315,33 @@ fn a_bad_tail_rejects_all_pages_including_existing_warnings() {
     let err = prepare_with_report(&broken, &fixed(), &AnalysisTarget::default()).unwrap_err();
     assert_eq!((err.code, err.page), ("data.truncated", Some(3)));
 }
+
+#[test]
+fn compatible_framing_only_certifies_languages_it_parses_strictly() {
+    use labelize::job::Framing;
+    let opts = JobOptions {
+        framing: Framing::Compatible,
+        ..fixed()
+    };
+    for data in [
+        b"N\nq480\nQ320,24\nLO1,2,3,4\n".as_slice(),
+        b"N\nq480\nQ320,24\nLO1,2,3,4\nP1\n",
+        include_bytes!("../testdata/page-order/two_pages.tspl"),
+        include_bytes!("../testdata/page-order/two_pages.cpcl"),
+        include_bytes!("../testdata/page-order/two_pages.dpl"),
+    ] {
+        let analyzed = prepare_with_report(data, &opts, &AnalysisTarget::default()).unwrap();
+        assert!(
+            !analyzed.report().complete,
+            "{:?}",
+            analyzed.report().language
+        );
+    }
+    let zpl = include_bytes!("../testdata/page-order/two_pages.zpl");
+    assert!(
+        prepare_with_report(zpl, &opts, &AnalysisTarget::default())
+            .unwrap()
+            .report()
+            .complete
+    );
+}
