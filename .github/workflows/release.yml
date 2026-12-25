@@ -4,20 +4,32 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Resume distribution of the latest published stable tag (vX.Y.Z)'
+        required: true
+        type: string
+      checksums_sha256:
+        description: 'Independently verified SHA-256 of checksums.txt for this release'
+        required: true
+        type: string
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   linux-gnu:
+    if: github.event_name == 'push'
     uses: ./.github/workflows/linux-gnu-archive.yml
     permissions:
       contents: read
 
   build:
+    if: github.event_name == 'push'
     name: Build (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -61,6 +73,7 @@ jobs:
           path: ${{ matrix.artifact }}
 
   wasm-build:
+    if: github.event_name == 'push'
     name: Build (wasm32-unknown-unknown)
     runs-on: ubuntu-latest
     steps:
@@ -95,6 +108,7 @@ jobs:
           path: labelize-wasm-wasm32.zip
 
   android-build:
+    if: github.event_name == 'push'
     name: Build (android AAR)
     runs-on: ubuntu-latest
     steps:
@@ -130,6 +144,8 @@ jobs:
 
   release:
     name: Create Release
+    permissions:
+      contents: write
     needs: [linux-gnu, build, wasm-build, android-build]
     runs-on: ubuntu-latest
     steps:
@@ -157,35 +173,72 @@ jobs:
             artifacts/**/*.zip
             artifacts/**/checksums.txt
 
-  crates-io:
-    name: Publish to crates.io
-    needs: release
+  # A runner shortage can leave a tag without all of its archives. An
+  # operator can finish and verify the release separately, then distribute
+  # that exact release without moving the tag or rebuilding its binaries.
+  resume:
+    name: Verify an existing stable release
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    # Only publish stable releases (vX.Y.Z), not prereleases like v1.0.0-rc.1.
-    if: ${{ !contains(github.ref_name, '-') }}
+    outputs:
+      commit: ${{ steps.verify.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          CHECKSUMS_SHA256: ${{ inputs.checksums_sha256 }}
+        run: bash .github/scripts/resume-release.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: verified-release
+          path: verified-release/
+          if-no-files-found: error
+
+  crates-io:
+    name: Publish to crates.io
+    needs: [release, resume]
+    runs-on: ubuntu-latest
+    # Only publish stable releases (vX.Y.Z), not prereleases like v1.0.0-rc.1.
+    if: >-
+      !cancelled() && ((needs.resume.result == 'success' && needs.resume.outputs.commit != '') ||
+      (needs.release.result == 'success' && !contains(github.ref_name, '-')))
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resume.outputs.commit || github.sha }}
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Publish to crates.io
-        run: cargo publish --token ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish --locked
 
   homebrew:
     name: Update Homebrew Tap
     needs: crates-io
     runs-on: ubuntu-latest
     # Only update the tap for stable releases (vX.Y.Z).
-    if: ${{ !contains(github.ref_name, '-') }}
+    if: ${{ !cancelled() && needs.crates-io.result == 'success' }}
     steps:
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
+          merge-multiple: true
       - name: Compute SHA256 sums
         id: sha
         run: |
-          echo "linux_x64=$(sha256sum artifacts/labelize-x86_64-unknown-linux-gnu.tar.gz/labelize-x86_64-unknown-linux-gnu.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          echo "mac_arm64=$(sha256sum artifacts/labelize-aarch64-apple-darwin.tar.gz/labelize-aarch64-apple-darwin.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          echo "mac_x64=$(sha256sum artifacts/labelize-x86_64-apple-darwin.tar.gz/labelize-x86_64-apple-darwin.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          for platform in x86_64-unknown-linux-gnu aarch64-apple-darwin x86_64-apple-darwin; do
+            test -s "artifacts/labelize-$platform.tar.gz"
+          done
+          echo "linux_x64=$(sha256sum artifacts/labelize-x86_64-unknown-linux-gnu.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "mac_arm64=$(sha256sum artifacts/labelize-aarch64-apple-darwin.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "mac_x64=$(sha256sum artifacts/labelize-x86_64-apple-darwin.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Update Homebrew tap
         uses: peter-evans/repository-dispatch@v4
         with:
@@ -194,7 +247,7 @@ jobs:
           event-type: update-formula
           client-payload: |
             {
-              "version": "${{ github.ref_name }}",
+              "version": "${{ inputs.tag || github.ref_name }}",
               "linux_x64_sha256": "${{ steps.sha.outputs.linux_x64 }}",
               "mac_arm64_sha256": "${{ steps.sha.outputs.mac_arm64 }}",
               "mac_x64_sha256": "${{ steps.sha.outputs.mac_x64 }}"
@@ -202,24 +255,31 @@ jobs:
 
   npm-publish:
     name: Publish npm package
-    needs: release
+    needs: [release, resume]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
     # Only publish stable releases (vX.Y.Z), not prereleases like v1.0.0-rc.1.
-    if: ${{ !contains(github.ref_name, '-') }}
+    if: >-
+      !cancelled() && ((needs.resume.result == 'success' && needs.resume.outputs.commit != '') ||
+      (needs.release.result == 'success' && !contains(github.ref_name, '-')))
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resume.outputs.commit || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: '^24.6.0' # Includes npm 11.5.1 or newer for trusted publishing.
           package-manager-cache: false
       - uses: actions/download-artifact@v8
         with:
-          name: labelize-wasm-wasm32.zip
+          name: ${{ github.event_name == 'workflow_dispatch' && 'verified-release' || 'labelize-wasm-wasm32.zip' }}
       - name: Stage the release bundle for npm
         run: unzip -o labelize-wasm-wasm32.zip -d wasm/npm
       - name: Publish to npm registry
         working-directory: wasm
-        run: ./npm-publish.sh
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: GITHUB_REF_NAME="$RELEASE_TAG" ./npm-publish.sh
