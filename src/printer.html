@@ -56,7 +56,27 @@
     if (label.error) {
       node.append(element('div', 'error', `Not drawn: ${label.error}`));
     } else {
-      if (label.warnings?.length) {
+      const analysis = label.analysis;
+      if (analysis?.version === 2 && analysis.summary.affected_pages) {
+        const counts = analysis.summary;
+        if (counts.outside_barcodes) {
+          node.append(element('div', 'error', 'Barcodes outside the printable area · ' + counts.outside_barcodes));
+        }
+        if (counts.partial_barcodes) {
+          node.append(element('div', 'warning', 'Partially clipped barcodes · ' + counts.partial_barcodes));
+        }
+        const findings = element('details');
+        findings.append(element('summary', '', 'Page ' + analysis.number
+          + ' · Warnings ' + counts.warnings + ' · Information ' + counts.info));
+        for (const item of analysis.findings) {
+          const part = item.element ? item.kind + ' #' + item.element + ' · ' : '';
+          findings.append(element('div', 'warning', part + item.message));
+        }
+        if (counts.omitted) {
+          findings.append(element('div', 'meta', 'Additional findings in totals · ' + counts.omitted));
+        }
+        node.append(findings);
+      } else if (label.warnings?.length) {
         node.append(element('div', 'warning', 'Approximate preview. ' + label.warnings.join(' ')));
       }
       const image = element('img');

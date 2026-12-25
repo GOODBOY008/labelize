@@ -647,17 +647,20 @@ fn label_limit_also_applies_to_non_zpl_jobs() {
 
 #[test]
 fn capture_and_embedded_jobs_share_geometry_order_copies_and_errors() {
-    use labelize::job::{prepare, JobOptions};
+    use labelize::job::{prepare, prepare_with_report, AnalysisTarget, JobOptions};
     let server = Server::start(true, &[]);
     let mut id = 0;
     for job in [
         b"^XA^PW384^LL256^FO2,2^FDtest^FS^PQ2^XZ".as_slice(),
         EPL.as_bytes(),
+        b"N\nq480\nQ320,24\nLO10,10,80,24\nB520,30,0,1,2,2,50,N,\"A123\"\nP1\n",
         b"SIZE 40 mm,24 mm\nCLS\nBAR 1,1,3,3\nPRINT 1\nCLS\nBAR 4,4,5,5\nPRINT 1\n",
         include_bytes!("../testdata/page-order/two_pages.cpcl"),
         include_bytes!("../testdata/page-order/two_pages.dpl"),
     ] {
-        let prepared = prepare(job, &JobOptions::default()).unwrap();
+        let analyzed =
+            prepare_with_report(job, &JobOptions::default(), &AnalysisTarget::default()).unwrap();
+        let prepared = analyzed.prepared();
         server.print(job);
         id += prepared.pages().len() as u64;
         let entries = server.wait_for(id);
@@ -672,7 +675,21 @@ fn capture_and_embedded_jobs_share_geometry_order_copies_and_errors() {
             );
             assert_eq!(listing["copy"], page.copy);
             assert_eq!(listing["copies"], page.copies);
-            assert_eq!(server.image(listing).dimensions(), page.geometry().size());
+            let report = &analyzed.report().pages[page.number - 1];
+            let mut analysis = serde_json::to_value(report).unwrap();
+            analysis["version"] = serde_json::json!(2);
+            assert_eq!(listing["analysis"], analysis);
+            let expected = labelize::render_label_with_output(
+                page.label(),
+                page.geometry().drawer_options(false),
+                Default::default(),
+                false,
+            )
+            .unwrap();
+            assert_eq!(
+                server.image(listing),
+                image::load_from_memory(&expected).unwrap().to_luma8()
+            );
         }
     }
     for bytes in [
@@ -686,5 +703,44 @@ fn capture_and_embedded_jobs_share_geometry_order_copies_and_errors() {
         let failure = &server.wait_for(id)[0];
         assert_eq!(failure["error_code"], error.code);
         assert_eq!(failure["error_page"], serde_json::json!(error.page));
+        assert_eq!(failure["error_bytes"], serde_json::json!(error.bytes));
+        assert!(failure.get("analysis").is_none());
     }
+}
+
+#[test]
+fn complete_job_review_precedes_history_truncation() {
+    let server = Server::start(true, &["--printer-history", "1"]);
+    let first = b"N\nq384\nQ256,24\nLO10,10,80,24\nP1\n";
+    server.print(first);
+    let clean = &server.wait_for(1)[0];
+    let img = server.image(clean);
+    assert_eq!(img.dimensions(), (384, 256));
+    assert_eq!(ink(&img), 1920);
+    assert_eq!(clean["analysis"]["summary"]["warnings"], 0);
+    assert!(clean.get("warnings").is_none());
+
+    let next = format!(
+        "N\nq480\nQ320,24\n{}B520,30,0,1,2,2,50,N,\"Confidential\"\nP1\n",
+        "LO470,1,25,8\n".repeat(64)
+    );
+    let both = [first.as_slice(), next.as_bytes()].concat();
+    server.print(&both);
+    let label = &server.wait_for(2)[0];
+    assert_eq!(label["labels"], 2);
+    assert_eq!(label["analysis"]["number"], 2);
+    assert_eq!(label["analysis"]["summary"]["outside_barcodes"], 1);
+    assert_eq!(label["analysis"]["summary"]["omitted"], 1);
+    assert_eq!(label["analysis"]["findings"].as_array().unwrap().len(), 64);
+    assert!(!label.to_string().contains("Confidential"));
+    assert!(label["warnings"].as_array().is_some_and(|v| !v.is_empty()));
+    server.print(&[both.as_slice(), b"N\nGW10,20,4,16,abc"].concat());
+    let failed = &server.wait_for(3)[0];
+    assert_eq!(failed["error_code"], "data.truncated");
+    assert_eq!(failed["error_page"], 3);
+    assert_eq!(failed["labels"], 0);
+    assert!(failed.get("analysis").is_none());
+    assert_eq!(server.get("/printer/labels/3/image").status(), 404);
+    drop(server);
+    assert!(Server::start(true, &[]).labels().is_empty());
 }

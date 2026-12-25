@@ -185,6 +185,58 @@ and retries, set `clock_unix_ms` to the same UTC timestamp on each call.
 The virtual clock remains live when this field is omitted. `MediaPolicy::Compatible` keeps
 the previous desktop behavior for EPL. Existing file APIs retain their defaults.
 
+### Inspect content before export
+
+Use `prepare_with_report` to check the actual content on both fixed and
+automatic paper. Choose the target of the final export, including
+antialiasing, output mode and scale. Preview zoom can be different.
+
+```rust
+use labelize::job::{prepare_with_report, AnalysisTarget, JobOptions, MediaPolicy};
+
+let options = JobOptions {
+    media: MediaPolicy::Fixed,
+    width_mm: 60.,
+    height_mm: 40.,
+    ..Default::default()
+};
+let input = b"N\nq640\nQ320,24\nLO10,10,80,24\nP1\n";
+let checked = prepare_with_report(input, &options, &AnalysisTarget::default())?;
+let report = checked.report();
+assert_eq!(report.version, 2);
+assert_eq!(report.summary.warnings, 0);
+assert_eq!(report.pages[0].findings[0].code, "media.size_difference");
+assert_eq!(checked.prepared().pages()[0].geometry().size(), (480, 320));
+```
+
+At 8 dots/mm the rectangle fits. Adding
+`B520,30,0,1,2,2,50,N,"A123"` before `P1` moves an entire barcode
+outside the page. The two images look identical. Only the second report
+has `content.outside` and `summary.outside_barcodes == 1`.
+
+| Finding | Meaning |
+| --- | --- |
+| `media.size_difference` | The fixed sheet is smaller than declared and the content fits. This is informational. |
+| `media.clipped` | Some ink lies on each side of the printable boundary. |
+| `content.outside` | No ink from this object lies inside the printable area. |
+| `media.clip_risk` | The layout crosses a boundary but the extent of the loss is uncertain. |
+| `media.invalid_ignored` | A specific invalid declaration was ignored. Inspect its source range and excerpt. |
+
+Page and element numbers start at one. The bounds and clip window use
+signed dot coordinates with exclusive right and bottom edges, even for
+scaled output. Captions are separate from barcode symbols. These checks
+describe paper clipping. They cannot verify scanner readability or detect
+all cases where another field overprints a symbol.
+
+Use `checked.report()` for all findings, including independent media warnings.
+The prepared pages retain their parser diagnostics for existing consumers.
+Counts cover every finding, including any omitted examples. The default
+limits are 64 details per page and 1 MiB of diagnostic details per job.
+When required declarations cannot fit, `limit.exceeded` asks the caller to
+split the job. Editing with `Framing::Preview` leaves `complete` false.
+Run strict preparation before delivery and handle `JobError` separately.
+The application decides how to show warnings and obtain confirmation.
+
 ## 4. Validate without rendering
 
 Before you spend a render — or before you show a user an error — check the
