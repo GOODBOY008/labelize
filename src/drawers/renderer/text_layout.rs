@@ -1580,9 +1580,29 @@ fn blit_glyph(
 ) {
     use image::Pixel;
     let (cw, ch) = (canvas.width() as i32, canvas.height() as i32);
+    visit_glyph(g, x, y, dedot, color[3], |px, py, a| {
+        if (0..i64::from(cw)).contains(&px) && (0..i64::from(ch)).contains(&py) {
+            let mut pixel = *canvas.get_pixel(px as u32, py as u32);
+            let src = Rgba([color[0], color[1], color[2], a]);
+            pixel.blend(&src);
+            canvas.put_pixel(px as u32, py as u32, pixel);
+        }
+    });
+}
+
+/// Walk exactly the same calibrated coverage for preflight and painting,
+/// including the punched-out zero and before the destination page clips it.
+pub(super) fn visit_glyph(
+    g: &ab_glyph::OutlinedGlyph,
+    x: i32,
+    y: i32,
+    dedot: bool,
+    alpha: u8,
+    mut visit: impl FnMut(i64, i64, u8),
+) {
     let bb = g.px_bounds();
-    let x_shift = x + bb.min.x.round() as i32;
-    let y_shift = y + bb.min.y.round() as i32;
+    let x_shift = i64::from(x) + bb.min.x.round() as i64;
+    let y_shift = i64::from(y) + bb.min.y.round() as i64;
     // Which pixels to drop: when de-dotting a bitmap-font zero, ink not
     // connected to the raster border is skipped entirely (see
     // `dedotted_pixels`). Computed once as a coverage grid.
@@ -1598,26 +1618,21 @@ fn blit_glyph(
         {
             return;
         }
-        let px = gx as i32 + x_shift;
-        let py = gy as i32 + y_shift;
-        if (0..cw).contains(&px) && (0..ch).contains(&py) {
-            let mut pixel = *canvas.get_pixel(px as u32, py as u32);
-            let gv = gv.clamp(0.0, 1.0);
-            // imageproc's Clamp<f32> for u8 truncates rather than rounds;
-            // match it exactly so a zero offset is bit-identical to upstream.
-            let a = color[3] as f32 * gv;
-            let a = if a < 255.0 {
-                if a > 0.0 {
-                    a as u8
-                } else {
-                    0
-                }
+        let px = i64::from(gx) + x_shift;
+        let py = i64::from(gy) + y_shift;
+        let gv = gv.clamp(0.0, 1.0);
+        // imageproc's Clamp<f32> for u8 truncates rather than rounds;
+        // match it exactly so a zero offset is bit-identical to upstream.
+        let a = alpha as f32 * gv;
+        let a = if a < 255.0 {
+            if a > 0.0 {
+                a as u8
             } else {
-                255
-            };
-            let src = Rgba([color[0], color[1], color[2], a]);
-            pixel.blend(&src);
-            canvas.put_pixel(px as u32, py as u32, pixel);
-        }
+                0
+            }
+        } else {
+            255
+        };
+        visit(px, py, a);
     });
 }

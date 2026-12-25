@@ -16,6 +16,12 @@ use crate::parsers::ParsePolicy;
 use crate::{DrawerOptions, LabelInfo, LabelizeError, Language, TextOptions};
 use std::ops::Range;
 
+mod report;
+pub use report::{
+    prepare_with_report, AnalysisTarget, AnalyzedJob, ElementKind, Evidence, Finding, JobReportV2,
+    PageReport, ReportSummary, Visibility,
+};
+
 /// How to treat a format left open at the end of the input.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Framing {
@@ -262,6 +268,7 @@ pub(crate) struct PageTrace {
 #[derive(Default)]
 pub(crate) struct Trace {
     pub enabled: bool,
+    pub detailed_preview: bool,
     pub clock: Option<chrono::DateTime<chrono::Utc>>,
     pub pages: Vec<PageTrace>,
     pub failure: Option<(&'static str, usize, Range<usize>)>,
@@ -404,6 +411,14 @@ fn check_clipping(page: &mut PreparedPage) {
 /// Parse a self-contained job, resolve each page and check limits before painting.
 /// Existing file/HTTP entry points retain their previous parsing defaults.
 pub fn prepare(bytes: &[u8], options: &JobOptions) -> Result<PreparedJob, JobError> {
+    prepare_impl(bytes, options, true)
+}
+
+fn prepare_impl(
+    bytes: &[u8],
+    options: &JobOptions,
+    legacy_clipping: bool,
+) -> Result<PreparedJob, JobError> {
     let limits = options.limits;
     let hard = JobLimits::default();
     if bytes.len() > limits.input_bytes.min(hard.input_bytes) {
@@ -429,6 +444,7 @@ pub fn prepare(bytes: &[u8], options: &JobOptions) -> Result<PreparedJob, JobErr
         .language
         .unwrap_or_else(|| crate::detect_language(bytes));
     let mut trace = Trace::active();
+    trace.detailed_preview = !legacy_clipping && options.framing == Framing::Preview;
     if let Some(ms) = options.clock_unix_ms {
         trace.clock =
             Some(chrono::DateTime::from_timestamp_millis(ms).ok_or_else(|| {
@@ -521,7 +537,7 @@ pub fn prepare(bytes: &[u8], options: &JobOptions) -> Result<PreparedJob, JobErr
             },
         };
         page.output_size(1.)?;
-        if options.media == MediaPolicy::Fixed {
+        if legacy_clipping && options.media == MediaPolicy::Fixed {
             check_clipping(&mut page);
         }
         pages.push(page);
