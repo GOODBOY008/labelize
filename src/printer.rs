@@ -59,7 +59,7 @@ pub struct PrinterArgs {
           requires = "printer_port", value_parser = parse_mm)]
     printer_height: f64,
 
-    /// Maximum recent labels (1-500), also limited to 128 MiB of source and PNG data
+    /// Maximum recent labels (1-500), also limited to 128 MiB including source, PNGs and diagnostics
     #[arg(long, value_name = "N", default_value_t = 50, requires = "printer_port",
           value_parser = clap::value_parser!(u16).range(1..=500))]
     printer_history: u16,
@@ -121,6 +121,7 @@ struct History {
 
 struct Entry {
     summary: Summary,
+    summary_bytes: usize,
     png: Option<Bytes>,
     source: Bytes,
 }
@@ -129,6 +130,10 @@ impl History {
     fn store(&mut self, mut entry: Entry, keep: usize) {
         self.last_label += 1;
         entry.summary.id = self.last_label;
+        // Charge the wire representation once, outside the eviction scan.
+        // If metadata cannot be measured, fail closed instead of undercharging it.
+        entry.summary_bytes =
+            serde_json::to_vec(&entry.summary).map_or(MAX_HISTORY_BYTES + 1, |json| json.len());
         self.labels.push_front(entry);
         self.labels.truncate(keep);
         self.enforce_budget(MAX_HISTORY_BYTES);
@@ -143,11 +148,38 @@ impl History {
             if jobs.insert(entry.summary.job) {
                 bytes += entry.source.len();
             }
+            bytes += entry.summary_bytes;
             bytes += entry.png.as_ref().map_or(0, Bytes::len);
             if bytes > budget {
                 self.labels.truncate(index);
                 break;
             }
+        }
+    }
+}
+
+#[derive(Clone, serde::Serialize)]
+struct Analysis {
+    version: u32,
+    #[serde(flatten)]
+    page: job::PageReport,
+}
+
+#[derive(Clone, serde::Serialize)]
+struct Failure {
+    error_code: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error_page: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error_bytes: Option<std::ops::Range<usize>>,
+}
+
+impl Failure {
+    fn new(code: &'static str, page: Option<usize>) -> Self {
+        Self {
+            error_code: code,
+            error_page: page,
+            error_bytes: None,
         }
     }
 }
@@ -178,9 +210,9 @@ struct Summary {
     #[serde(skip_serializing_if = "Option::is_none")]
     copies: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    error_code: Option<&'static str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error_page: Option<usize>,
+    analysis: Option<Analysis>,
+    #[serde(flatten)]
+    failure: Option<Failure>,
     error: Option<String>,
 }
 
@@ -250,8 +282,7 @@ impl Printer {
                             detect_language(&job),
                             format!("Print job interrupted: {error}"),
                             job,
-                            "transport.interrupted",
-                            None,
+                            Failure::new("transport.interrupted", None),
                         );
                     }
                     return;
@@ -288,19 +319,23 @@ impl Printer {
             },
             ..Default::default()
         };
-        let prepared = match job::prepare(&job, &options) {
-            Ok(prepared) => prepared,
-            Err(e) => {
-                return self.store_failed_job(
-                    sender,
-                    language,
-                    diagnostic(e.source),
-                    job,
-                    e.code,
-                    e.page,
-                )
-            }
-        };
+        let (prepared, report) =
+            match job::prepare_with_report(&job, &options, &job::AnalysisTarget::default()) {
+                Ok(analyzed) => analyzed.into_parts(),
+                Err(e) => {
+                    return self.store_failed_job(
+                        sender,
+                        language,
+                        diagnostic(e.source),
+                        job,
+                        Failure {
+                            error_code: e.code,
+                            error_page: e.page,
+                            error_bytes: e.bytes,
+                        },
+                    )
+                }
+            };
         let labels = prepared.pages();
         println!(
             "Printer: {} label(s) from {sender} ({}, {} bytes)",
@@ -313,9 +348,9 @@ impl Printer {
         let received_at = unix_millis();
         let number = self.next_job();
         // Older labels of a long job would leave the history straight away.
-        for (index, label) in labels
+        for (label, page) in labels
             .iter()
-            .enumerate()
+            .zip(report.pages)
             .skip(labels.len().saturating_sub(self.keep))
         {
             let geometry = *label.geometry();
@@ -331,24 +366,43 @@ impl Printer {
                 Ok(png) => (Some(Bytes::from(png.into_boxed_slice())), None),
                 Err(e) => (None, Some(diagnostic(e))),
             };
+            // Keep old media diagnostics intact. The readable list also
+            // includes layout warnings, once per distinct message.
+            let mut warnings: Vec<_> = label.diagnostics().iter().map(|d| d.message).collect();
+            for finding in &page.findings {
+                if finding.severity == job::Severity::Warning
+                    && !warnings.contains(&finding.message)
+                {
+                    warnings.push(finding.message);
+                }
+            }
+            if page.summary.omitted > 0 && page.summary.warnings > 0 {
+                warnings.push("Additional warnings are included in the page totals.");
+            }
             self.store(Entry {
+                summary_bytes: 0,
                 summary: Summary {
                     id: 0,
                     job: number,
-                    label: index + 1,
+                    label: label.number,
                     labels: labels.len(),
                     received_at,
                     sender: sender.to_string(),
                     language: language.name(),
                     width_mm: Some(geometry.width_mm),
                     height_mm: Some(geometry.height_mm),
-                    warnings: label.diagnostics().iter().map(|d| d.message).collect(),
+                    warnings,
                     geometry: Some(geometry),
                     diagnostics: label.diagnostics().to_vec(),
                     copy: Some(label.copy),
                     copies: Some(label.copies),
-                    error_code: error.as_ref().map(|_| "render.failed"),
-                    error_page: error.as_ref().map(|_| label.number),
+                    analysis: error.is_none().then_some(Analysis {
+                        version: report.version,
+                        page,
+                    }),
+                    failure: error
+                        .as_ref()
+                        .map(|_| Failure::new("render.failed", Some(label.number))),
                     error,
                 },
                 png,
@@ -363,8 +417,7 @@ impl Printer {
             language,
             message.to_string(),
             Vec::new(),
-            "limit.exceeded",
-            None,
+            Failure::new("limit.exceeded", None),
         );
     }
 
@@ -374,15 +427,17 @@ impl Printer {
         language: Language,
         error: String,
         source: Vec<u8>,
-        error_code: &'static str,
-        error_page: Option<usize>,
+        failure: Failure,
     ) {
+        // Parser errors may quote private data. Log only stable codes.
         println!(
-            "Printer: job from {sender} not drawn ({}): {error}",
-            language.name()
+            "Printer: job from {sender} not drawn ({}) {}",
+            language.name(),
+            failure.error_code
         );
         let job = self.next_job();
         self.store(Entry {
+            summary_bytes: 0,
             summary: Summary {
                 id: 0,
                 job,
@@ -398,8 +453,8 @@ impl Printer {
                 diagnostics: vec![],
                 copy: None,
                 copies: None,
-                error_code: Some(error_code),
-                error_page,
+                analysis: None,
+                failure: Some(failure),
                 error: Some(error),
             },
             png: None,
@@ -459,19 +514,27 @@ async fn page() -> impl IntoResponse {
 }
 
 async fn list(State(printer): State<Arc<Printer>>) -> impl IntoResponse {
-    let labels: Vec<Summary> = lock(&printer.history)
+    // Serialize the typed pages directly, avoiding a second tree of JSON values.
+    #[derive(serde::Serialize)]
+    struct Listing {
+        port: u16,
+        dpmm: i32,
+        history: usize,
+        labels: Vec<Summary>,
+    }
+    let labels = lock(&printer.history)
         .labels
         .iter()
         .map(|entry| entry.summary.clone())
         .collect();
     (
         [NO_STORE],
-        Json(serde_json::json!({
-            "port": printer.port,
-            "dpmm": printer.dpmm,
-            "history": printer.keep,
-            "labels": labels,
-        })),
+        Json(Listing {
+            port: printer.port,
+            dpmm: printer.dpmm,
+            history: printer.keep,
+            labels,
+        }),
     )
 }
 
@@ -551,7 +614,20 @@ mod tests {
         let mut history = lock(&printer.history);
         assert_eq!(history.labels.len(), 3);
         let png = history.labels[0].png.as_ref().unwrap().len();
-        let both = job.len() + 2 * png;
+        let metadata = history
+            .labels
+            .iter()
+            .take(2)
+            .map(|entry| {
+                assert!(entry.summary.analysis.is_some());
+                assert_eq!(
+                    entry.summary_bytes,
+                    serde_json::to_vec(&entry.summary).unwrap().len()
+                );
+                entry.summary_bytes
+            })
+            .sum::<usize>();
+        let both = job.len() + 2 * png + metadata;
         history.enforce_budget(both);
         // The failed job has no PNG but its captured bytes still cost space.
         assert_eq!(history.labels.len(), 2);

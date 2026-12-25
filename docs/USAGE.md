@@ -274,7 +274,7 @@ printf '^XA^PW400^LL240^FO20,20^A0N,40,40^FDHello^FS^PQ2^XZ' | nc -w 1 127.0.0.1
   Each job is limited to 8 MiB and 500 labels. Jobs over 8 MiB are listed
   without retaining their input.
 - History evicts the oldest entries when it reaches the entry limit or
-  128 MiB of source and PNG data. A job's source counts once across its
+  128 MiB of source, PNG data and serialized metadata, including diagnostics. A job's source counts once across its
   labels. Only the most recent labels of a large job may remain visible.
 - ZPL `^PQ` copies are shown one by one. Other languages show one image for
   each label, whatever the number of copies.
@@ -297,6 +297,20 @@ includes an `error_code` and, when available, a one-based `error_page`.
 Approximate previews include structured `diagnostics` alongside the readable
 `warnings`. For example, ZPL variable-length stock (`^MNV`) uses the
 declared canvas without automatically extending it to fit overflowing fields.
+
+Each successfully rendered label also has an optional `analysis` object.
+Version 2 contains the corresponding Rust [page report](tutorials/rust-library.md#inspect-content-before-export).
+It includes the page number, format, copy, geometry, output pixels, findings
+and counts. A whole barcode outside the printable area increments
+`analysis.summary.outside_barcodes`, even when other ink is visible.
+Read the counts as well as the examples. Each page has at most 64 examples
+and `omitted` counts findings beyond the detail budget. The older `warnings`
+list excludes informational messages. When available, `error_bytes` gives the
+zero-based, end-exclusive source range of a rejected job.
+
+The printer analyzes **all** pages before retaining only the newest ones.
+Incomplete jobs produce a single error entry without a preview. Captures
+live only in memory. The server never submits a job for delivery.
 
 #### EPL paper size
 

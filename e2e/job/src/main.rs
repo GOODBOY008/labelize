@@ -1,5 +1,7 @@
 //! Standalone client with no CLI, HTTP, serde or runtime dependency.
-use labelize::job::{prepare, JobOptions, Source};
+use labelize::job::{
+    prepare, prepare_with_report, AnalysisTarget, JobOptions, MediaPolicy, Source,
+};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let job = prepare(
@@ -23,6 +25,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let scene = labelize::LabelScene::new(page.label(), geometry.drawer_options(false))?;
         assert!(scene.to_pdf()?.starts_with(b"%PDF"));
     }
+    // Inspect before exporting. The symbol is gone even though the page
+    // still contains a rectangle and the paper declaration fits exactly.
+    let opts = JobOptions {
+        media: MediaPolicy::Fixed,
+        width_mm: 60.,
+        height_mm: 40.,
+        ..Default::default()
+    };
+    let target = AnalysisTarget {
+        #[cfg(feature = "vector")]
+        output: labelize::OutputOptions {
+            mode: labelize::OutputMode::Vector,
+            scale: 2.,
+            all_pages: false,
+        },
+        ..Default::default()
+    };
+    let checked = prepare_with_report(
+        b"N\nq480\nQ320,24\nLO10,10,80,24\nB520,30,0,1,2,2,50,N,\"A123\"\nP1\n",
+        &opts,
+        &target,
+    )?;
+    let report = checked.report();
+    assert!(report.complete);
+    assert_eq!(report.summary.outside_barcodes, 1);
+    assert_eq!(
+        report.pages[0].width,
+        if cfg!(feature = "vector") { 960 } else { 480 }
+    );
+    assert_eq!(report.pages[0].findings[0].code, "content.outside");
+    assert_eq!(checked.prepared().pages()[0].geometry().size(), (480, 320));
     println!("{} x {} dots", geometry.width_dots, geometry.height_dots);
     Ok(())
 }
