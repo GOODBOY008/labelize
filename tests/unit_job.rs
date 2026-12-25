@@ -292,3 +292,94 @@ fn thick_borders_can_extend_past_a_fixed_page_on_either_axis() {
         assert_eq!(job.diagnostics().next().unwrap().code, "media.clipped");
     }
 }
+
+#[test]
+fn fixed_epl_preserves_each_ignored_record_even_after_a_same_page_correction() {
+    let input = b"N\nq384\nQ256,24\nLO1,2,3,4\nP1\nN\nQabc,24\nQdef,24\nQ256,24\nqbad\nN\nq384\nLO1,2,3,4\nP1\nN\nLO1,2,3,4\nP1\n";
+    let error = prepare(input, &options()).unwrap_err();
+    assert_eq!((error.code, error.page), ("media.invalid", Some(2)));
+    assert_eq!(&input[error.bytes.unwrap()], b"Qabc,24");
+    let fixed = JobOptions {
+        media: MediaPolicy::Fixed,
+        ..options()
+    };
+    let job = prepare(input, &fixed).unwrap();
+    let pages = job.pages();
+    assert_eq!(pages.len(), 3);
+    assert!(pages[0].diagnostics().is_empty());
+    assert!(pages[2].diagnostics().is_empty());
+    for page in pages {
+        let g = page.geometry();
+        assert_eq!(g.size(), (480, 320));
+        assert_eq!(
+            (g.declared_width_mm, g.declared_height_mm),
+            (Some(48.), Some(32.))
+        );
+    }
+    let actual: Vec<_> = job
+        .diagnostics()
+        .map(|d| {
+            assert_eq!((d.page, d.code), (2, "media.invalid_ignored"));
+            let declared = d.declaration.as_deref().unwrap();
+            assert_eq!(&input[d.bytes.clone().unwrap()], declared.as_bytes());
+            declared
+        })
+        .collect();
+    assert_eq!(actual, ["Qabc,24", "Qdef,24", "qbad"]);
+}
+
+#[test]
+fn fixed_epl_does_not_scan_graphics_or_quoted_text_for_declarations() {
+    let bytes = b"N\nq384\nQ256,24\nGW0,0,1,9,\nQbad,2\nP\nA3,3,0,3,1,1,N,\"Qabc,24\"\nP1\n";
+    let job = prepare(
+        bytes,
+        &JobOptions {
+            media: MediaPolicy::Fixed,
+            ..options()
+        },
+    )
+    .unwrap();
+    assert_eq!(job.pages().len(), 1);
+    assert_eq!(job.diagnostics().count(), 0);
+}
+
+#[test]
+fn fixed_epl_never_silently_truncates_ignored_declarations() {
+    let fixed = JobOptions {
+        media: MediaPolicy::Fixed,
+        ..options()
+    };
+    for n in [64, 65] {
+        let bytes = format!("N\n{}q384\nLO1,1,12,12\nP1\n", "qbad\n".repeat(n));
+        let result = prepare(bytes.as_bytes(), &fixed);
+        if n == 64 {
+            assert_eq!(result.unwrap().diagnostics().count(), 64);
+        } else {
+            let e = result.unwrap_err();
+            assert_eq!((e.code, e.page), ("limit.exceeded", Some(1)));
+        }
+    }
+}
+
+#[test]
+fn epl_tail_errors_locate_the_unfinished_page_and_cannot_be_approved() {
+    for (tail, expected) in [
+        (&b"LO1,2,3,4\n"[..], "job.incomplete"),
+        (b"GW0,0,2,2,\xff", "data.truncated"),
+    ] {
+        let head = b"N\nLO1,1,20,30\nP1\nN\nqbad\nq384\n";
+        let bytes = [head.as_slice(), tail].concat();
+        let fixed = JobOptions {
+            media: MediaPolicy::Fixed,
+            ..options()
+        };
+        let error = prepare(&bytes, &fixed).unwrap_err();
+        assert_eq!((error.code, error.page), (expected, Some(2)));
+        let offset = if expected == "data.truncated" {
+            head.len()
+        } else {
+            bytes.len()
+        };
+        assert_eq!(error.bytes, Some(offset..bytes.len()));
+    }
+}
