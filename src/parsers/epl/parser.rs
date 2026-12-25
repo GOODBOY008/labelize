@@ -49,34 +49,58 @@ fn dots(value: &str) -> Option<u16> {
 }
 
 impl Media {
-    fn record(&mut self, trace: &mut crate::job::Trace, index: usize, data: &[u8], resized: bool) {
+    // Record the event as it happens. A later q/Q may correct the setting for
+    // subsequent labels, but cannot undo a declaration we already ignored.
+    fn record_ignored(
+        trace: &mut crate::job::Trace,
+        index: usize,
+        data: &[u8],
+        span: std::ops::Range<usize>,
+    ) -> Result<(), String> {
         if !trace.enabled {
-            return;
+            return Ok(());
+        }
+        let diagnostics = &mut trace.page(index).diagnostics;
+        // Never silently discard declarations the user needs to review.
+        if diagnostics.len() >= 64 {
+            trace.failure = Some(("limit.exceeded", index + 1, span));
+            return Err("Too many invalid EPL declarations on one label".into());
+        }
+        let slice = &data[span.clone()];
+        diagnostics.push(crate::job::Diagnostic {
+            code: "media.invalid_ignored",
+            severity: crate::job::Severity::Warning,
+            page: index + 1,
+            bytes: Some(span),
+            message: "Invalid EPL size declaration ignored for the fixed page.",
+            declaration: Some(String::from_utf8_lossy(&slice[..slice.len().min(96)]).into_owned()),
+        });
+        Ok(())
+    }
+
+    fn record(
+        &mut self,
+        trace: &mut crate::job::Trace,
+        index: usize,
+        data: &[u8],
+        resized: bool,
+    ) -> Result<(), String> {
+        if !trace.enabled {
+            return Ok(());
         }
         let page = trace.page(index);
         page.width_inherited = !self.changed[0];
         page.height_inherited = !self.changed[1];
-        self.changed = [false; 2];
         for axis in 0..2 {
-            if self.invalid[axis]
+            // A declaration on this page is already in its event history.
+            if !self.changed[axis]
+                && self.invalid[axis]
                 && let Some(span) = self.spans[axis].clone()
             {
-                trace.warn(
-                    index,
-                    "media.invalid_ignored",
-                    Some(span.clone()),
-                    "Invalid EPL size declaration ignored for the fixed page.",
-                );
-                let slice = &data[span];
-                trace
-                    .page(index)
-                    .diagnostics
-                    .last_mut()
-                    .unwrap()
-                    .declaration =
-                    Some(String::from_utf8_lossy(&slice[..slice.len().min(96)]).into_owned());
+                Self::record_ignored(trace, index, data, span)?;
             }
         }
+        self.changed = [false; 2];
         if self.width_overridden {
             trace.warn(
                 index,
@@ -96,6 +120,7 @@ impl Media {
                 "EPL q/Q can clear the image buffer. The preview retains earlier fields.",
             );
         }
+        Ok(())
     }
 
     fn set_width(&mut self, value: &str) -> Result<(), &'static str> {
@@ -209,9 +234,17 @@ impl EplParser {
 
             // GW carries raw binary graphic data that may extend past this
             // line's newline; on success the cursor jumps past the data block.
-            if let Some((element, end)) =
-                parse_epl_graphic_write(epl_data, cursor, line_end, ref_x, ref_y)?
-            {
+            if let Some((element, end)) = parse_epl_graphic_write(
+                epl_data, cursor, line_end, ref_x, ref_y,
+            )
+            .map_err(|error| {
+                let (code, end) = match error {
+                    GwError::Truncated { .. } => ("data.truncated", epl_data.len()),
+                    GwError::Invalid(_) => ("job.invalid", line_end),
+                };
+                trace.failure = Some((code, results.len() + 1, cursor..end));
+                error.to_string()
+            })? {
                 current_elements.push(element);
                 cursor = end;
                 continue;
@@ -261,6 +294,7 @@ impl EplParser {
                             results.len() + 1
                         ));
                     }
+                    Media::record_ignored(trace, results.len(), epl_data, span)?;
                     if axis == 0 {
                         media.width = None;
                         media.width_overridden = false;
@@ -339,7 +373,7 @@ impl EplParser {
 
             if !current_elements.is_empty() && is_epl_print_command(line, policy.require_complete) {
                 policy.check_count(results.len() + 1)?;
-                media.record(trace, results.len(), epl_data, resized_after_drawing);
+                media.record(trace, results.len(), epl_data, resized_after_drawing)?;
                 resized_after_drawing = false;
                 results.push(LabelInfo {
                     print_width: 0,
@@ -357,10 +391,12 @@ impl EplParser {
         // Handle labels without trailing P
         if !current_elements.is_empty() {
             if policy.require_complete {
+                let end = epl_data.len();
+                trace.failure = Some(("job.incomplete", results.len() + 1, end..end));
                 return Err("Incomplete EPL label: missing P".into());
             }
             policy.check_count(results.len() + 1)?;
-            media.record(trace, results.len(), epl_data, resized_after_drawing);
+            media.record(trace, results.len(), epl_data, resized_after_drawing)?;
             results.push(LabelInfo {
                 print_width: 0,
                 inverted: false,
@@ -774,6 +810,14 @@ pub(super) struct GwSpan {
     pub(super) data_end: usize,
 }
 
+#[derive(Debug, thiserror::Error)]
+pub(super) enum GwError {
+    #[error("{0}")]
+    Invalid(&'static str),
+    #[error("EPL GW graphic data truncated: need {need} bytes, have {have}")]
+    Truncated { need: usize, have: usize },
+}
+
 /// Scan the `GW` command starting on line `[line_start, line_end)` of
 /// `epl_data` and locate its binary payload.
 ///
@@ -785,7 +829,7 @@ pub(super) fn gw_span(
     epl_data: &[u8],
     line_start: usize,
     line_end: usize,
-) -> Result<Option<GwSpan>, String> {
+) -> Result<Option<GwSpan>, GwError> {
     let raw_line = &epl_data[line_start..line_end];
     let Some(first) = raw_line.iter().position(|b| !b.is_ascii_whitespace()) else {
         return Ok(None);
@@ -807,29 +851,35 @@ pub(super) fn gw_span(
         comma_positions.next(),
         comma_positions.next(),
     ) else {
-        return Err(
-            "EPL GW command requires 4 parameters: x, y, width (bytes), length (lines)".to_string(),
-        );
+        return Err(GwError::Invalid(
+            "EPL GW command requires 4 parameters: x, y, width (bytes), length (lines)",
+        ));
     };
 
     let x = epl_parse_int(&header[..c1]).unwrap_or(0);
     let y = epl_parse_int(&header[c1 + 1..c2]).unwrap_or(0);
     let width_bytes = epl_parse_int(&header[c2 + 1..c3])
-        .ok_or_else(|| "EPL GW command requires a width in bytes".to_string())?;
+        .ok_or(GwError::Invalid("EPL GW command requires a width in bytes"))?;
     let (height_end, data_start) = match comma_positions.next() {
         Some(c4) => (c4, line_start + first + 2 + c4 + 1),
         None if line_end < epl_data.len() => (header.len(), line_end + 1),
-        None => return Err("EPL GW graphic data requires a comma or line feed".to_string()),
+        None => {
+            return Err(GwError::Invalid(
+                "EPL GW graphic data requires a comma or line feed",
+            ))
+        }
     };
     let lines = epl_parse_int(&header[c3 + 1..height_end])
-        .ok_or_else(|| "EPL GW command requires a line count".to_string())?;
+        .ok_or(GwError::Invalid("EPL GW command requires a line count"))?;
     if width_bytes < 0 || lines < 0 {
-        return Err("EPL GW command parameters must not be negative".to_string());
+        return Err(GwError::Invalid(
+            "EPL GW command parameters must not be negative",
+        ));
     }
 
     // Checked arithmetic: absurd dimensions must error, not wrap around the
     // truncation check (usize is 32-bit on some targets).
-    let dimensions_overflow = || "EPL GW graphic dimensions overflow".to_string();
+    let dimensions_overflow = || GwError::Invalid("EPL GW graphic dimensions overflow");
     let total = (width_bytes as usize)
         .checked_mul(lines as usize)
         .ok_or_else(dimensions_overflow)?;
@@ -837,11 +887,10 @@ pub(super) fn gw_span(
         .checked_add(total)
         .ok_or_else(dimensions_overflow)?;
     if data_end > epl_data.len() {
-        return Err(format!(
-            "EPL GW graphic data truncated: need {} bytes, have {}",
-            total,
-            epl_data.len().saturating_sub(data_start)
-        ));
+        return Err(GwError::Truncated {
+            need: total,
+            have: epl_data.len().saturating_sub(data_start),
+        });
     }
 
     Ok(Some(GwSpan {
@@ -859,7 +908,7 @@ fn parse_epl_graphic_write(
     line_end: usize,
     ref_x: i32,
     ref_y: i32,
-) -> Result<Option<(LabelElement, usize)>, String> {
+) -> Result<Option<(LabelElement, usize)>, GwError> {
     let Some(span) = gw_span(epl_data, line_start, line_end)? else {
         return Ok(None);
     };
