@@ -204,8 +204,9 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `dein_ticket_packliste` | Real German packing list with font-1 ^FB L/J text and font 0. Glyph shapes and edge coverage differ. |
 | `dhlparceluk_dhl_text` | Font metrics |
 | `dhlparceluk_ver` | Font metrics |
-| `ean13` | Module-centered interpretation line (bars pixel-perfect) |
+| `ean13` | Two-dot modules use compact mono digits below the bars and one evenly spaced row above them. |
 | `ean8_upca` | EAN-8/UPC-A ^B8/^BU (bars pixel-perfect, module-centered interpretation font) |
+| `ean_wide` | EAN-13, EAN-8 and UPC-A use OCR-B below bars with modules at least three dots wide. Differences remain at digit edges and guard tips. |
 | `edi_triangle` | Sub-pixel positioning |
 | `empty_barcodes` | Empty 2D barcode fields (QR/DM/MaxiCode skip, Aztec core) |
 | `encodings_013` | Character encoding |
@@ -238,6 +239,7 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `maxicode_default_mode2` | MaxiCode mode 2 module placement |
 | `maxicode_mode3_bytes` | Labelary mode 3 reference with a space-padded postcode and three high bytes in the secondary message |
 | `maxicode_mode4` | MaxiCode mode 4 module placement |
+| `msi_ratio` | The 3:1 and 2:1 MSI bar patterns match Labelary. Differences remain in the captions. |
 | `mu_dpi_conversion` | ^MU dpi conversion + font metrics |
 | `mu_millimeters` | ^MU millimeter units + font metrics |
 | `pdf417_basic` | PDF417 compaction matches the Labelary reference |

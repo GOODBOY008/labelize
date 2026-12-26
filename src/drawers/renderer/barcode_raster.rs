@@ -282,6 +282,7 @@ pub(super) fn render(spec: &BarcodeSymbol, data: &[u8]) -> Result<(RgbaImage, St
                 | Standard2of5
                 | Codabar { .. }
                 | Logmars
+                | Msi { .. }
                 | Tlc39 { .. } => Some(spec.ratio),
                 _ => None,
             };

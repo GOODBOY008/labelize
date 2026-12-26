@@ -33,9 +33,9 @@ POSSIBILITY OF SUCH DAMAGE.
 
 SPDX-License-Identifier: BSD-3-Clause
 
-## OCR-B digits for UPC-E
+## OCR-B digits for EAN and UPC
 
-The large UPC-E captions use the ten digits from Matthew Skala’s
+Large EAN and UPC captions use the ten digits from Matthew Skala’s
 [OCR-B 0.3.1](https://tsukurimashou.org/ocr.php.en), based on Norbert
 Schwarz’s Metafont definitions. The [original README](https://ctan.org/tex-archive/fonts/ocr-b)
 allows use, modification and distribution. Skala describes the conversion and
