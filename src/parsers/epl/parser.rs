@@ -1,3 +1,4 @@
+use super::super::retail::Retail;
 use super::fonts::epl_font_size;
 use crate::elements::barcode_128::{Barcode128, Barcode128WithData, BarcodeMode};
 use crate::elements::barcode_2of5::{Barcode2of5, Barcode2of5WithData};
@@ -6,12 +7,8 @@ use crate::elements::barcode_aztec::{BarcodeAztec, BarcodeAztecWithData};
 use crate::elements::barcode_datamatrix::{
     BarcodeDatamatrix, BarcodeDatamatrixWithData, DatamatrixRatio,
 };
-use crate::elements::barcode_ean13::{BarcodeEan13, BarcodeEan13WithData};
-use crate::elements::barcode_ean8::{BarcodeEan8, BarcodeEan8WithData};
 use crate::elements::barcode_pdf417::{BarcodePdf417, BarcodePdf417WithData};
 use crate::elements::barcode_qr::{BarcodeQr, BarcodeQrWithData, QrErrorCorrectionLevel};
-use crate::elements::barcode_upca::{BarcodeUca, BarcodeUcaWithData};
-use crate::elements::barcode_upce::{BarcodeUcpe, BarcodeUcpeWithData};
 use crate::elements::field_alignment::FieldAlignment;
 use crate::elements::field_orientation::FieldOrientation;
 use crate::elements::font::FontInfo;
@@ -334,9 +331,7 @@ impl EplParser {
             }
 
             if line.starts_with('B') {
-                if let Some(el) = parse_epl_barcode(line, ref_x, ref_y)? {
-                    current_elements.push(el);
-                }
+                current_elements.extend(parse_epl_barcode(line, raw_line, ref_x, ref_y)?);
                 cursor = next_cursor;
                 continue;
             }
@@ -526,7 +521,12 @@ fn parse_epl_text(line: &str, ref_x: i32, ref_y: i32) -> Result<Option<LabelElem
     }
 }
 
-fn parse_epl_barcode(line: &str, ref_x: i32, ref_y: i32) -> Result<Option<LabelElement>, String> {
+fn parse_epl_barcode(
+    line: &str,
+    raw: &[u8],
+    ref_x: i32,
+    ref_y: i32,
+) -> Result<Vec<LabelElement>, String> {
     match epl_fixed_data(line) {
         Some((param_str, data)) => {
             let parts: Vec<&str> = param_str.split(',').collect();
@@ -556,10 +556,29 @@ fn parse_epl_barcode(line: &str, ref_x: i32, ref_y: i32) -> Result<Option<LabelE
             let show_line = human_readable == "B";
             let width_ratio = (wide_bar as f64 / narrow_bar as f64).max(2.0);
 
+            let retail = match bc_type {
+                "E30" | "E32" | "E35" => Some(Retail::Ean13),
+                "E80" | "E82" | "E85" => Some(Retail::Ean8),
+                "UA0" | "UA2" | "UA5" => Some(Retail::Upca),
+                "UE0" | "UE2" | "UE5" => Some(Retail::Upce { check_digit: true }),
+                _ => None,
+            };
+            let field = |position| super::super::linear::LinearField {
+                position,
+                orientation: orient,
+                module: narrow_bar,
+                height,
+                ratio: width_ratio,
+                caption: show_line.then_some(FieldAlignment::Center),
+            };
+            if let Some(kind) = retail {
+                return kind.elements(field(pos), data, usize::from(bc_type.as_bytes()[2] - b'0'));
+            }
             let el = match bc_type {
                 // Bar code selection per Table 1 of the EPL Programming Guide
                 // (14245L-003 Rev A). Codes are exact, multi-character values.
                 "3" | "3C" => LabelElement::Barcode39(Barcode39WithData {
+                    caption_style: Default::default(),
                     reverse_print: ReversePrint::default(),
                     barcode: Barcode39 {
                         orientation: orient,
@@ -575,7 +594,19 @@ fn parse_epl_barcode(line: &str, ref_x: i32, ref_y: i32) -> Result<Option<LabelE
                     data,
                 }),
                 "0" | "1" | "1A" | "1B" | "1C" | "1E" => {
+                    let (codewords, data) = if bc_type != "0" {
+                        let expression = raw
+                            .splitn(9, |&byte| byte == b',')
+                            .nth(8)
+                            .ok_or("missing EPL Code 128 expression")?;
+                        let (words, display) = super::barcode::code128(bc_type, expression)?;
+                        (Some(words), display)
+                    } else {
+                        (None, data)
+                    };
                     LabelElement::Barcode128(Barcode128WithData {
+                        caption_style: Default::default(),
+                        codewords,
                         reverse_print: ReversePrint::default(),
                         barcode: Barcode128 {
                             orientation: orient,
@@ -586,9 +617,6 @@ fn parse_epl_barcode(line: &str, ref_x: i32, ref_y: i32) -> Result<Option<LabelE
                             mode: match bc_type {
                                 "0" => BarcodeMode::Ucc,
                                 "1E" => BarcodeMode::Ean,
-                                // "1A"/"1B"/"1C" pin a Code 128 subset; BarcodeMode
-                                // has no subset variants, so Automatic re-encodes
-                                // the same data.
                                 _ => BarcodeMode::Automatic,
                             },
                         },
@@ -599,6 +627,12 @@ fn parse_epl_barcode(line: &str, ref_x: i32, ref_y: i32) -> Result<Option<LabelE
                     })
                 }
                 "2" | "2C" | "2D" => LabelElement::Barcode2of5(Barcode2of5WithData {
+                    caption_style: Default::default(),
+                    check_handling: if bc_type == "2C" {
+                        crate::elements::barcode_2of5::CheckDigitHandling::HideInCaption
+                    } else {
+                        Default::default()
+                    },
                     reverse_print: ReversePrint::default(),
                     barcode: Barcode2of5 {
                         orientation: orient,
@@ -613,56 +647,23 @@ fn parse_epl_barcode(line: &str, ref_x: i32, ref_y: i32) -> Result<Option<LabelE
                     line_alignment: FieldAlignment::Center,
                     data,
                 }),
-                "E30" => LabelElement::BarcodeEan13(BarcodeEan13WithData {
-                    reverse_print: ReversePrint::default(),
-                    barcode: BarcodeEan13 {
-                        orientation: orient,
-                        height,
-                        line: show_line,
-                        line_above: false,
-                    },
-                    width: narrow_bar,
-                    position: pos,
-                    data,
-                }),
-                "E80" => LabelElement::BarcodeEan8(BarcodeEan8WithData {
-                    reverse_print: ReversePrint::default(),
-                    barcode: BarcodeEan8 {
-                        orientation: orient,
-                        height,
-                        line: show_line,
-                        line_above: false,
-                    },
-                    width: narrow_bar,
-                    position: pos,
-                    data,
-                }),
-                "UA0" => LabelElement::BarcodeUca(BarcodeUcaWithData {
-                    reverse_print: ReversePrint::default(),
-                    barcode: BarcodeUca {
-                        orientation: orient,
-                        height,
-                        line: show_line,
-                        line_above: false,
-                    },
-                    width: narrow_bar,
-                    position: pos,
-                    data,
-                }),
-                "UE0" => LabelElement::BarcodeUcpe(BarcodeUcpeWithData {
-                    reverse_print: ReversePrint::default(),
-                    barcode: BarcodeUcpe {
-                        orientation: orient,
-                        height,
-                        line: show_line,
-                        line_above: false,
-                        // Same default as ZPL ^B9: check digit in the line.
-                        check_digit: true,
-                    },
-                    width: narrow_bar,
-                    position: pos,
-                    data,
-                }),
+                "K" => field(pos).codabar(&data, false)?,
+                "9" | "L" | "P" | "PL" => {
+                    use crate::elements::barcode_symbol::{BarcodeKind::*, PostalCode};
+                    let kind = match bc_type {
+                        "9" => Code93,
+                        "L" => Msi { check: b'B' },
+                        "P" => Postal(PostalCode::Postnet),
+                        _ => Postal(PostalCode::Planet),
+                    };
+                    if matches!(kind, Postal(_)) {
+                        let count = data.bytes().filter(u8::is_ascii_digit).count();
+                        if !matches!((bc_type, count), ("P", 5 | 9 | 11 | 13) | ("PL", 11 | 13)) {
+                            return Err("invalid EPL postal barcode length".into());
+                        }
+                    }
+                    field(pos).symbol(kind, &data)?
+                }
                 other => {
                     return Err(format!(
                         "EPL B command: unsupported bar code type \"{}\" ({})",
@@ -672,9 +673,9 @@ fn parse_epl_barcode(line: &str, ref_x: i32, ref_y: i32) -> Result<Option<LabelE
                 }
             };
 
-            Ok(Some(el))
+            Ok(vec![el])
         }
-        _ => Ok(None),
+        _ => Ok(Vec::new()),
     }
 }
 
@@ -682,23 +683,10 @@ fn parse_epl_barcode(line: &str, ref_x: i32, ref_y: i32) -> Result<Option<LabelE
 /// used in the unsupported-type error message.
 fn epl_barcode_type_name(code: &str) -> &'static str {
     match code {
-        "9" => "Code 93",
         "1D" => "Code 128 with Deutsche Post check digit",
-        "K" => "Codabar",
-        "E82" => "EAN-8 2-digit add-on",
-        "E85" => "EAN-8 5-digit add-on",
-        "E32" => "EAN-13 2-digit add-on",
-        "E35" => "EAN-13 5-digit add-on",
-        "UA2" => "UPC-A 2-digit add-on",
-        "UA5" => "UPC-A 5-digit add-on",
-        "UE2" => "UPC-E 2-digit add-on",
-        "UE5" => "UPC-E 5-digit add-on",
         "2G" => "German Post Code",
         "2U" => "UPC Interleaved 2 of 5",
-        "P" => "Postnet",
-        "PL" => "Planet",
         "J" => "Japanese Postnet",
-        "L" => "Plessey (MSI-1)",
         "M" => "MSI-3",
         _ => "unknown bar code type",
     }
@@ -1077,6 +1065,7 @@ fn parse_epl_2d_barcode(
                     let mut rows = 0i32;
                     let mut columns = 0i32;
                     let mut truncate = false;
+                    let mut binary_compaction = false;
                     let mut orientation = FieldOrientation::Normal;
                     for (p, v) in &params {
                         match p {
@@ -1100,12 +1089,13 @@ fn parse_epl_2d_barcode(
                             // EPL documents r/l as auto-select maxima; they are
                             // applied as exact dimensions (ZPL ^B7 semantics).
                             't' => truncate = v == "1",
+                            'c' => binary_compaction = v == "1",
                             'o' => {
                                 if let Ok(n) = v.parse::<i32>() {
                                     orientation = epl_rotation(n);
                                 }
                             }
-                            // w/h (max print box), c (compaction), p (human
+                            // w/h (max print box), p (human
                             // readable), f (origin) unsupported
                             _ => {}
                         }
@@ -1115,8 +1105,10 @@ fn parse_epl_2d_barcode(
                         row_height = 4 * module_width.max(1);
                     }
                     LabelElement::BarcodePdf417(BarcodePdf417WithData {
+                        data_bytes: None,
                         reverse_print: ReversePrint::default(),
                         barcode: BarcodePdf417 {
+                            binary_compaction,
                             orientation,
                             row_height,
                             security,
@@ -1157,10 +1149,7 @@ fn parse_epl_2d_barcode(
                     }
                     LabelElement::BarcodeQr(BarcodeQrWithData {
                         reverse_print: ReversePrint::default(),
-                        barcode: BarcodeQr {
-                            magnification,
-                            orientation: FieldOrientation::Normal,
-                        },
+                        barcode: BarcodeQr::new(magnification, FieldOrientation::Normal),
                         height: 0,
                         position: pos,
                         data: content,

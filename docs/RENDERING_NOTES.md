@@ -10,6 +10,8 @@ renderer or device; they are not universal printer conformance claims.
 - [Print mirror](#print-mirror): persistent state, transforms and geometry.
 - [Field parameters](#field-parameters): text direction, character spacing and
   measured Labelary compatibility.
+- [Linear barcode measurements](#linear-barcode-measurements) covers wide bars,
+  check digits and interpretation lines.
 - [QR segmentation](#qr-segmentation) covers mixed digit and alphanumeric runs.
 - [QR error correction and typeset position](#qr-error-correction-and-typeset-position) covers InPost and the `^FT` fixtures.
 - [QR mask selection](#qr-mask-selection): scoring, independent matrices and
@@ -208,7 +210,44 @@ antialiasing, and the inversion option. No physical printer was used.
 `None` inherits the current setting, while `Some(false)` explicitly disables it.
 EPL labels initialize the flag to false.
 
+## Linear barcode measurements
+
+The [Zebra field defaults](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-by.html)
+are stateful. In 48 Labelary probes for `^B2`, `^B3` and `^BM` each wide
+run occupied the whole-dot part of the requested width times the ratio.
+For `^BY3,2.5` rounding 7.5 up to 8 added a dot for each wide run.
+Resolving the width at field creation lets a later `^BY4` use 10 dots.
+The [fractional-width fixture](../testdata/unit/fractional_widths.zpl)
+matches the reference exactly.
+
+Code 128 always carries a Mod 103 symbol check. The GS1 Mod 10 digit is
+part of the data. A leading `(01)` consumes the check position of its own
+GTIN, then leaves the following application identifiers intact. Mode U
+pads short fields on the right per the
+[Code 128 guide](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-bc.html).
+Labelary padded short fields on the left in the probes.
+
+The interpretation line uses a separate display string. It excludes control
+words and retains the grouping in mode D. The condensed D caption fits the
+symbol width. Ordinary ZPL Code 128, Code 39 and Interleaved 2 of 5 use a
+six-module character advance. In 1–6 dot probes the digit tops fell six
+dots below the bars or `9 × module + 8` dots above them. Raster and vector
+layout rotate this same line with its symbol. Other printing languages keep
+their own caption metrics. Font outlines can still differ from a printer.
+
 ## QR segmentation
+
+Manual QR fields preserve the requested segment boundaries and correction
+level. Binary lengths count bytes after escape expansion. Kanji mode consumes
+Shift JIS pairs, with conversion from Unicode in a UTF-8 field. Structured
+append encodes a 20-bit header before the segments. It counts toward version
+selection and padding. Each printer field represents one symbol in the series.
+
+Two preview conventions preserve existing carrier output. An isolated
+all-digit `B` segment with no command-level correction, mask or append
+header compacts as Numeric. Use `^BQN,2,4,H^FDHM,B000812345678^FS` to force
+Byte mode. Legacy pipe-separated alphanumeric input uses automatic selection
+after removing the separators. Counted binary segments preserve literal pipes.
 
 Both `porterbuddy` fields use [automatic input](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-bq.html)
 with `^FDLA,`. Before and after the fix, both symbols decoded to the same
@@ -240,7 +279,7 @@ The isolated field now matches all 29 × 29 modules. Text printed over the
 symbol in the full label accounts for the remaining differences in that area.
 
 The [Zebra QR guide](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-bq.html)
-defines the requested correction level. For numeric and alphanumeric payloads
+defines the requested correction level. For automatic numeric and alphanumeric payloads
 the ZPL parser follows Labelary's observed preference for the strongest level
 that fits the same version. Byte and Kanji payloads retain the requested level,
 as do direct encoder calls. This is a preview compatibility rule.
@@ -303,10 +342,12 @@ quiet zone). The dependency subtracts a mask-independent 720 points from N3;
 our totals retain those points, which cannot change candidate order. Scores use
 `u32` so even an artificial all-dark version-40 matrix cannot overflow.
 
-This fixes automatic mask evaluation for the existing Model 2 path. It does not
-implement the ZPL `^BQ` explicit mask parameter, Micro QR, Model 1, or change
-segment selection, correction levels, padding, or symbol sizes. It is not a
-certification of every aspect of QR compliance or physical print quality.
+For Model 2 the fifth `^BQ` parameter can force a mask from 0 through 7.
+Tests verify the format bits for every mask and decode the rendered data.
+TSPL accepts `S0` through `S7`. CPCL and DPL keep automatic selection by
+default for existing preview references. Use `with_explicit_qr_masks()`
+on either Rust parser to honor mask numbers. Model 1 and Micro QR remain
+outside this encoder's scope.
 
 ### Independent references and verification
 

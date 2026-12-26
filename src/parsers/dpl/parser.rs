@@ -17,7 +17,10 @@
 //! misrendering; device-only commands are no-ops like the TSPL/CPCL
 //! frontends.
 
+use super::super::linear::LinearField;
 use super::images::{self, ImageBank, StoredImage};
+use super::linear;
+use crate::elements::field_alignment::FieldAlignment;
 
 use crate::elements::barcode_128::{Barcode128, Barcode128WithData, BarcodeMode};
 use crate::elements::barcode_2of5::{Barcode2of5, Barcode2of5WithData};
@@ -45,6 +48,7 @@ use crate::elements::reverse_print::ReversePrint;
 use crate::elements::text_field::TextField;
 
 pub struct DplParser {
+    explicit_qr_masks: bool,
     dpmm: f64,
 }
 
@@ -61,6 +65,7 @@ impl DplParser {
 
     pub fn with_dpmm(dpmm: i32) -> Self {
         Self {
+            explicit_qr_masks: false,
             dpmm: f64::from(dpmm.max(1)),
         }
     }
@@ -70,8 +75,16 @@ impl DplParser {
     /// printhead has 304.8. Widths specified directly in dots stay unchanged.
     pub fn with_dpi(dpi: i32) -> Self {
         Self {
+            explicit_qr_masks: false,
             dpmm: f64::from(dpi.max(1)) / 25.4,
         }
+    }
+
+    /// Honor mask numbers 0–7 from W1D records. The default preview
+    /// preserves automatic mask selection for existing jobs.
+    pub fn with_explicit_qr_masks(mut self) -> Self {
+        self.explicit_qr_masks = true;
+        self
     }
 
     /// Parse DPL data into one [`LabelInfo`] per `<STX>L` format that
@@ -88,7 +101,7 @@ impl DplParser {
     ) -> Result<Vec<LabelInfo>, String> {
         let mut cursor = DplCursor::new(dpl_data);
         let mut labels = Vec::new();
-        let mut state = DplState::new(self.dpmm);
+        let mut state = DplState::new(self.dpmm, self.explicit_qr_masks);
 
         let mut elements: Vec<LabelElement> = Vec::new();
         let mut in_format = false;
@@ -169,6 +182,7 @@ impl DplParser {
 }
 
 struct DplState {
+    explicit_qr_masks: bool,
     images: ImageBank,
     dpmm: f64,
     metric: bool,
@@ -178,8 +192,9 @@ struct DplState {
 }
 
 impl DplState {
-    fn new(dpmm: f64) -> Self {
+    fn new(dpmm: f64, explicit_qr_masks: bool) -> Self {
         DplState {
+            explicit_qr_masks,
             images: ImageBank::default(),
             dpmm,
             metric: false,
@@ -300,6 +315,7 @@ fn parse_record(
             b"1d" => parse_qr(state, elements, &ctx, false),
             b"1D" => parse_qr(state, elements, &ctx, true),
             b"1f" | b"1F" => parse_aztec(state, elements, &ctx),
+            b"1G" | b"1g" => parse_barcode_record(state, elements, &line[1..4], &ctx),
             other => Err(format!(
                 "unsupported DPL expanded bar code W{}",
                 String::from_utf8_lossy(other)
@@ -362,7 +378,7 @@ fn parse_record(
             elements.push(LabelElement::GraphicField(image));
             Ok(())
         }
-        _ => parse_barcode_record(state, elements, b, &ctx),
+        _ => parse_barcode_record(state, elements, &line[1..2], &ctx),
     }
 }
 
@@ -573,21 +589,22 @@ fn parse_graphic(
 fn barcode_defaults(b: u8) -> (f64, f64, bool) {
     // (height units, default param, module-based?)
     match b {
-        b'A' | b'a' => (40.0, 3.0, false), // Code 39, 6:2
-        b'B' | b'b' => (80.0, 3.0, true),  // UPC-A
-        b'C' | b'c' => (80.0, 3.0, true),  // UPC-E
-        b'D' | b'd' => (40.0, 3.0, false), // I2of5, 6:2
-        b'E' | b'e' => (40.0, 2.0, true),  // Code 128
-        b'F' | b'f' => (80.0, 3.0, true),  // EAN-13
-        b'G' | b'g' => (80.0, 3.0, true),  // EAN-8
-        b'H' | b'h' => (40.0, 3.0, false), // HIBC (39 + mod43)
-        b'J' | b'j' => (40.0, 2.5, false), // I2of5 + mod10
-        b'K' | b'k' => (40.0, 3.0, false),
+        b'A' | b'a' => (40.0, 3.0, false),  // Code 39, 6:2
+        b'B' | b'b' => (80.0, 3.0, true),   // UPC-A
+        b'C' | b'c' => (80.0, 3.0, true),   // UPC-E
+        b'D' | b'd' => (40.0, 3.0, false),  // I2of5, 6:2
+        b'E' | b'e' => (40.0, 2.0, true),   // Code 128
+        b'F' | b'f' => (80.0, 3.0, true),   // EAN-13
+        b'G' | b'g' => (80.0, 3.0, true),   // EAN-8
+        b'H' | b'h' => (40.0, 3.0, false),  // HIBC (39 + mod43)
+        b'I' | b'i' => (40.0, 2.0, false),  // Codabar, 6:3
+        b'J' | b'j' => (40.0, 2.5, false),  // I2of5 + mod10
+        b'K' | b'k' => (40.0, 2.0, false),  // MSI Plessey, 6:3
         b'L' | b'l' => (130.0, 2.5, false), // I2of5 mod10 + bearer
         b'M' | b'm' => (90.0, 3.0, true),
         b'N' | b'n' => (80.0, 3.0, true),
-        b'O' | b'o' => (40.0, 3.0, false),
-        b'p' => (8.0, 0.0, false), // Postnet
+        b'O' | b'o' => (40.0, 3.0, true), // Code 93
+        b'p' => (8.0, 0.0, false),        // Postnet
         b'Q' | b'q' | b'R' | b'r' | b'S' | b's' => (140.0, 2.0, true),
         b'T' | b't' => (80.0, 1.0, false),
         b'v' => (50.0, 1.0, false),      // FIM
@@ -600,9 +617,10 @@ fn barcode_defaults(b: u8) -> (f64, f64, bool) {
 fn parse_barcode_record(
     state: &mut DplState,
     elements: &mut Vec<LabelElement>,
-    b: u8,
+    id: &[u8],
     ctx: &RecordCtx,
 ) -> Result<(), String> {
+    let b = id[id.len() - 1];
     let orientation = ctx.orientation;
     let c = ctx.c;
     let d = ctx.d;
@@ -610,7 +628,11 @@ fn parse_barcode_record(
     let position = ctx.position.clone();
     let rest = ctx.rest;
     let hri = b.is_ascii_uppercase();
-    let (default_height, default_param, module_based) = barcode_defaults(b);
+    let (default_height, default_param, module_based) = if id.len() == 3 {
+        (40.0, 2.0, false) // W1G / W1g
+    } else {
+        barcode_defaults(b)
+    };
 
     let height_units: f64 = eee.trim().parse().unwrap_or(0.0);
     let height_units = if height_units == 0.0 {
@@ -624,8 +646,11 @@ fn parse_barcode_record(
     let narrow_dots = mult_char_to_dots(state, d);
     // 0 in both fields selects the default ratio/module.
     let (narrow, ratio) = if c == b'0' && d == b'0' {
-        let module = default_param;
-        (module.max(1.0) as i32, default_param)
+        let module = match b {
+            b'I' | b'i' | b'K' | b'k' => 3,
+            _ => default_param.max(1.0) as i32,
+        };
+        (module, default_param)
     } else if module_based {
         let module = if narrow_dots > 0 {
             narrow_dots
@@ -651,6 +676,7 @@ fn parse_barcode_record(
     let element = match b {
         // Code 3 of 9 (H = Health Industry variant with mod-43 check).
         b'A' | b'a' | b'H' | b'h' => LabelElement::Barcode39(Barcode39WithData {
+            caption_style: Default::default(),
             reverse_print: ReversePrint::default(),
             barcode: Barcode39 {
                 orientation,
@@ -662,7 +688,7 @@ fn parse_barcode_record(
             width: narrow,
             width_ratio: ratio,
             position,
-            line_alignment: crate::elements::field_alignment::FieldAlignment::Center,
+            line_alignment: FieldAlignment::Center,
             data: data_raw.clone(),
         }),
         // Interleaved 2 of 5, optionally with modulo-10 check digit
@@ -670,6 +696,8 @@ fn parse_barcode_record(
         b'D' | b'd' | b'J' | b'j' | b'L' | b'l' => {
             let check = matches!(b, b'J' | b'j' | b'L' | b'l');
             LabelElement::Barcode2of5(Barcode2of5WithData {
+                caption_style: Default::default(),
+                check_handling: Default::default(),
                 reverse_print: ReversePrint::default(),
                 barcode: Barcode2of5 {
                     orientation,
@@ -681,41 +709,41 @@ fn parse_barcode_record(
                 width: narrow,
                 width_ratio: ratio,
                 position,
-                line_alignment: crate::elements::field_alignment::FieldAlignment::Center,
+                line_alignment: FieldAlignment::Center,
                 data: data_raw.clone(),
             })
         }
-        b'E' | b'e' => LabelElement::Barcode128(Barcode128WithData {
-            reverse_print: ReversePrint::default(),
-            barcode: Barcode128 {
-                orientation,
-                height,
-                line: hri,
-                line_above: false,
-                check_digit: false,
-                mode: BarcodeMode::Automatic,
-            },
-            width: narrow,
-            position,
-            line_alignment: crate::elements::field_alignment::FieldAlignment::Center,
-            data: data_raw.clone(),
-        }),
-        // UCC/EAN Code 128 (Q/R/S variants).
-        b'Q' | b'q' | b'R' | b'r' | b'S' | b's' => LabelElement::Barcode128(Barcode128WithData {
-            reverse_print: ReversePrint::default(),
-            barcode: Barcode128 {
-                orientation,
-                height,
-                line: hri,
-                line_above: false,
-                check_digit: false,
-                mode: BarcodeMode::Ucc,
-            },
-            width: narrow,
-            position,
-            line_alignment: crate::elements::field_alignment::FieldAlignment::Center,
-            data: data_raw.clone(),
-        }),
+        b'E' | b'e' | b'Q' | b'q' | b'R' | b'r' | b'S' | b's' => {
+            let (mode, codewords, data) = match b.to_ascii_uppercase() {
+                b'E' => {
+                    let (words, caption) = linear::code128(rest)?;
+                    (BarcodeMode::Automatic, Some(words), caption)
+                }
+                b'S' => (
+                    BarcodeMode::Ean,
+                    Some(linear::random_weight(&data_raw)?),
+                    data_raw,
+                ),
+                _ => (BarcodeMode::Ucc, None, data_raw),
+            };
+            LabelElement::Barcode128(Barcode128WithData {
+                caption_style: Default::default(),
+                codewords,
+                reverse_print: ReversePrint::default(),
+                barcode: Barcode128 {
+                    orientation,
+                    height,
+                    line: hri,
+                    line_above: matches!(b, b'Q' | b'R'),
+                    check_digit: false,
+                    mode,
+                },
+                width: narrow,
+                position,
+                line_alignment: FieldAlignment::Center,
+                data,
+            })
+        }
         b'B' | b'b' => LabelElement::BarcodeUca(BarcodeUcaWithData {
             reverse_print: ReversePrint::default(),
             barcode: BarcodeUca {
@@ -753,7 +781,7 @@ fn parse_barcode_record(
             position,
             data: data_raw.clone(),
         }),
-        b'G' | b'g' => LabelElement::BarcodeEan8(BarcodeEan8WithData {
+        b'G' | b'g' if id.len() == 1 => LabelElement::BarcodeEan8(BarcodeEan8WithData {
             reverse_print: ReversePrint::default(),
             barcode: BarcodeEan8 {
                 orientation,
@@ -765,7 +793,18 @@ fn parse_barcode_record(
             position,
             data: data_raw.clone(),
         }),
-        other => return Err(format!("unsupported DPL bar code type {}", other as char)),
+        _ => linear::symbol(
+            LinearField {
+                position,
+                orientation,
+                module: narrow,
+                height,
+                ratio,
+                caption: hri.then_some(FieldAlignment::Center),
+            },
+            id,
+            &data_raw,
+        )?,
     };
     elements.push(element);
     Ok(())
@@ -806,27 +845,28 @@ fn parse_pdf417(
         .ok()
         .and_then(|s| s.parse::<i32>().ok())
         .unwrap_or(0);
-    let data = std::str::from_utf8(&tail[8..])
-        .map_err(|_| "DPL PDF417 non-UTF-8 binary payloads are not supported")?
-        .to_string();
+    let data = &tail[8..];
     if data.is_empty() {
         return Ok(());
     }
-    elements.push(LabelElement::BarcodePdf417(BarcodePdf417WithData {
-        reverse_print: ReversePrint::default(),
-        barcode: BarcodePdf417 {
-            orientation,
-            row_height: (module_h as f64 * state.dpmm / 8.0).round().max(1.0) as i32,
-            security,
-            columns,
-            rows,
-            truncate,
-            module_width: (module_w as f64 * state.dpmm / 8.0).round().max(1.0) as i32,
-            by_height: 0,
-        },
-        position,
-        data,
-    }));
+    elements.push(LabelElement::BarcodePdf417(
+        BarcodePdf417WithData::from_bytes(
+            BarcodePdf417 {
+                binary_compaction: false,
+                orientation,
+                row_height: (module_h as f64 * state.dpmm / 8.0).round().max(1.0) as i32,
+                security,
+                columns,
+                rows,
+                truncate,
+                module_width: (module_w as f64 * state.dpmm / 8.0).round().max(1.0) as i32,
+                by_height: 0,
+            },
+            position,
+            ReversePrint::default(),
+            data.to_vec(),
+        ),
+    ));
     Ok(())
 }
 
@@ -947,22 +987,24 @@ fn parse_qr(
         state.mm(module_units)
     };
     let magnification = (module_mm * state.dpmm).round().max(1.0) as i32;
-    let tail: &[u8] = after;
-    let data = record_data(tail);
-    if data.is_empty() {
+    if after.is_empty() {
         return Ok(());
     }
+    let mut barcode = BarcodeQr::new(magnification, orientation);
     let (payload, ec) = if manual {
-        super::qr_payload::resolve_dpl_qr_payload(&data)?
+        super::qr_payload::field_data(after, &mut barcode.encoding)?
     } else {
-        (data, QrErrorCorrectionLevel::M)
+        (
+            super::super::qr_segments::automatic(after, &mut barcode.encoding),
+            QrErrorCorrectionLevel::M,
+        )
     };
+    if !state.explicit_qr_masks {
+        barcode.encoding.mask = None;
+    }
     elements.push(LabelElement::BarcodeQr(BarcodeQrWithData {
         reverse_print: ReversePrint::default(),
-        barcode: BarcodeQr {
-            magnification,
-            orientation,
-        },
+        barcode,
         height: 0,
         position,
         data: payload,
@@ -1008,6 +1050,7 @@ fn parse_aztec(
             ratio: 1.0,
             caption: false,
             caption_above: false,
+            caption_alignment: crate::elements::field_alignment::FieldAlignment::Center,
             caption_checks: false,
         },
         position: ctx.position.clone(),

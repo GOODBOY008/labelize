@@ -153,6 +153,7 @@ pub(super) fn element(
             ratio: 1.0,
             caption: false,
             caption_above: false,
+            caption_alignment: crate::elements::field_alignment::FieldAlignment::Center,
             caption_checks: false,
         },
         data,

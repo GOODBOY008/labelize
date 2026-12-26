@@ -3,6 +3,13 @@ use super::virtual_printer::VirtualPrinter;
 use crate::elements::barcode_symbol::{BarcodeKind, BarcodeSymbol, PostalCode};
 use crate::elements::field_orientation::FieldOrientation;
 
+/// Resolve ^BY when a field captures its module width. A later ^BY can
+/// change just the module and reuse the original, unquantized ratio.
+pub(super) fn wide_ratio(module: i32, requested: f64) -> f64 {
+    let narrow = f64::from(module.max(1));
+    (narrow * requested).floor() / narrow
+}
+
 pub(super) fn configuration(
     prefix: &[u8],
     parts: &[&str],
@@ -43,7 +50,7 @@ pub(super) fn configuration(
     let mut caption = yes(2, true);
     let mut above = yes(3, false);
     let mut checks = false;
-    let mut ratio = defaults.width_ratio;
+    let mut ratio = wide_ratio(module as i32, defaults.width_ratio);
     let mut orientation = letter(0)
         .map(to_field_orientation)
         .unwrap_or(printer.default_orientation);
@@ -196,8 +203,86 @@ pub(super) fn configuration(
         orientation,
         caption,
         caption_above: above,
+        caption_alignment: crate::elements::field_alignment::FieldAlignment::Center,
         caption_checks: checks,
     })
+}
+
+/// Resolve printer escapes on the substituted bytes. A doubled backslash
+/// quotes a backslash, and a trailing backslash remains literal.
+pub(super) fn pdf417_field(data: &[u8]) -> Vec<u8> {
+    let mut result = Vec::with_capacity(data.len());
+    let mut input = data.iter().copied();
+    while let Some(byte) = input.next() {
+        if byte == b'\\' {
+            match input.next() {
+                Some(b'&') => result.extend_from_slice(b"\r\n"),
+                Some(quoted) => result.push(quoted),
+                None => result.push(byte),
+            }
+        } else {
+            result.push(byte);
+        }
+    }
+    result
+}
+
+/// The optional UCC digit is data. It must be present before pairing a
+/// manual subset C field. Modes U and D handle their own check positions.
+pub(super) fn code128_field(
+    config: &crate::elements::barcode_128::Barcode128,
+    text: &str,
+) -> String {
+    use crate::elements::barcode_128::BarcodeMode;
+    let mut data = text.to_owned();
+    if !config.check_digit || matches!(config.mode, BarcodeMode::Ucc | BarcodeMode::Ean) {
+        return data;
+    }
+    let manual = config.mode == BarcodeMode::No;
+    let subset_c = manual && text.starts_with(">;");
+    let field = if manual {
+        text.strip_prefix(">;")
+            .or_else(|| text.strip_prefix(">:"))
+            .unwrap_or(text)
+    } else {
+        text
+    };
+    let digits = if manual {
+        field.strip_prefix(">8").unwrap_or(field)
+    } else {
+        field
+    };
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return data;
+    }
+    let body = match (field.starts_with(">8"), digits.get(..2), digits.len()) {
+        // Supplied GS1 identifiers already include the check digit.
+        (true, Some("00"), 20) | (true, Some("01" | "02"), 16) => return data,
+        (true, Some("01" | "02"), 15) => &digits[2..],
+        _ => digits,
+    };
+    if subset_c && digits.len().is_multiple_of(2) {
+        data.push_str(">6");
+    }
+    data.push(crate::barcodes::code128::gs1_mod10_check(body));
+    data
+}
+
+/// Full ASCII is local to the delimited portions of a Code 39 field.
+/// Expand after field substitution, before computing the Mod 43 check.
+pub(super) fn code39_field(text: &str) -> Result<String, String> {
+    let mut data = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((plain, ascii)) = rest.split_once("+$") {
+        data.push_str(plain);
+        let (expanded, tail) = ascii.split_once("-$").unwrap_or((ascii, ""));
+        for byte in expanded.bytes() {
+            crate::barcodes::code39::push_full_ascii(&mut data, byte)?;
+        }
+        rest = tail;
+    }
+    data.push_str(rest);
+    Ok(data)
 }
 
 /// Interpret the four printable shift markers used in a Code 93 field.

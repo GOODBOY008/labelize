@@ -22,48 +22,49 @@ pub fn encode(
     narrow_bar: i32,
     print_check_digit: bool,
 ) -> Result<RgbaImage, String> {
-    let mut digits: Vec<u8> = content
-        .chars()
-        .filter(|c| c.is_ascii_digit())
-        .map(|c| c as u8 - b'0')
-        .collect();
+    encode_with_caption(
+        content,
+        height,
+        wide_bar_ratio,
+        narrow_bar,
+        print_check_digit,
+    )
+    .map(|(image, _)| image)
+}
 
+pub(crate) fn encode_with_caption(
+    content: &str,
+    height: i32,
+    wide_bar_ratio: f64,
+    narrow_bar: i32,
+    check_digit: bool,
+) -> Result<(RgbaImage, String), String> {
+    let mut digits: String = content.chars().filter(char::is_ascii_digit).collect();
     if digits.is_empty() {
         return Err("Interleaved 2 of 5: no digits provided".to_string());
     }
 
-    // Calculate check digit if needed
-    if print_check_digit || !digits.len().is_multiple_of(2) {
-        let mut sum = 0u32;
-        for (i, &d) in digits.iter().enumerate() {
-            if i % 2 == 0 {
-                sum += d as u32 * 3;
-            } else {
-                sum += d as u32;
-            }
-        }
-        let check = ((10 - (sum % 10)) % 10) as u8;
-        digits.push(check);
+    // The optional check weights the first input digit by three. Compute
+    // it before adding the leading zero needed to interleave complete pairs.
+    if check_digit {
+        let sum = digits
+            .bytes()
+            .zip([3, 1].into_iter().cycle())
+            .map(|(digit, weight)| u64::from(digit - b'0') * weight)
+            .sum::<u64>();
+        digits.push(char::from(b'0' + ((10 - sum % 10) % 10) as u8));
     }
-
-    // Pad to even length
     if !digits.len().is_multiple_of(2) {
-        digits.insert(0, 0);
+        digits.insert(0, '0');
     }
 
-    let narrow = narrow_bar.max(1) as usize;
-    let wide = ((narrow_bar as f64) * wide_bar_ratio).round().max(2.0) as usize;
-
-    // Calculate width
-    // Start: nnnn (4 narrow)
-    // Each pair: 5 interleaved bars + 5 interleaved spaces = 10 elements
-    // Stop: Wnn (wide + narrow + narrow)
-    let pair_count = digits.len() / 2;
-    let pair_width = 2 * wide + 3 * narrow; // per digit, interleaved bars and spaces
-    let total_module_width = 4 * narrow + pair_count * (pair_width * 2) + wide + 2 * narrow;
-    let total_width = total_module_width;
-
-    let mut bm = BitMatrix::new(total_width, 1);
+    let (narrow, wide) = super::linear_widths(narrow_bar, wide_bar_ratio)?;
+    // Each digit contributes two wide runs and three narrow ones.
+    // The start and stop together add six narrow runs and one wide run.
+    let width = (6 * narrow + wide) as u64 + digits.len() as u64 * (2 * wide + 3 * narrow) as u64;
+    let height = height.max(1) as usize;
+    super::check_dimensions(width, height as u64)?;
+    let mut bm = BitMatrix::new(width as usize, 1);
     let mut pos = 0;
 
     // Start pattern: narrow bar, narrow space, narrow bar, narrow space
@@ -75,11 +76,9 @@ pub fn encode(
     pos += narrow; // space
 
     // Encode pairs
-    for pair_idx in 0..pair_count {
-        let d1 = digits[pair_idx * 2] as usize;
-        let d2 = digits[pair_idx * 2 + 1] as usize;
-        let bars = &DIGIT_PATTERNS[d1];
-        let spaces = &DIGIT_PATTERNS[d2];
+    for pair in digits.as_bytes().as_chunks::<2>().0 {
+        let bars = &DIGIT_PATTERNS[(pair[0] - b'0') as usize];
+        let spaces = &DIGIT_PATTERNS[(pair[1] - b'0') as usize];
 
         for i in 0..5 {
             let bar_w = if bars[i] == 1 { wide } else { narrow };
@@ -97,5 +96,5 @@ pub fn encode(
     pos += narrow; // space
     bm.set_range(pos, narrow, true);
 
-    Ok(bm.to_1d_image(1, height.max(1) as usize))
+    Ok((bm.to_1d_image(1, height), digits))
 }

@@ -23,5 +23,16 @@ pub struct Barcode2of5WithData {
     /// to the barcode (ZPL/Labelary calibration centers it; TSC BARCODE
     /// exposes left/center/right).
     pub line_alignment: FieldAlignment,
+    pub caption_style: super::barcode_symbol::CaptionStyle,
+    pub check_handling: CheckDigitHandling,
     pub data: String,
+}
+
+/// How to handle the optional check digit when the symbology requests it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CheckDigitHandling {
+    #[default]
+    Append,
+    Supplied,
+    HideInCaption,
 }

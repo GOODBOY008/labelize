@@ -73,7 +73,10 @@ before an element is built:
 | Printer-language knowledge | Resolved into the IR as |
 |---|---|
 | Zebra font designator (A–H, P–V, 0, 1, GS), ^CW remap, magnification matrices | `FontInfo { face: FontFace, advance_mult, dedot_zero, width, height }` |
-| ZPL ^BQ ^FD payload conventions (`QA,…`, `QM,B<len>…`, `\|` separator) | `BarcodeQrWithData { data: raw payload, error_correction }` |
+| QR input switches, byte counts, optional masks and structured append | `BarcodeQrWithData` contains the correction level and `BarcodeQr.encoding` carries ordered byte segments, mask and append metadata |
+| Code 128 subset selectors, control bytes and function expressions | `Barcode128WithData.codewords` holds resolved start and data words for explicit modes. The encoder adds Mod 103 and stop once. |
+| Retail fields with a two- or five-digit add-on | Primary barcode and `BarcodeKind::EanSupplement` at resolved positions in reading order |
+| Counted and quoted PDF417 input | `BarcodePdf417WithData::payload()` returns the original octets. Compaction is an encoder option. |
 | ^CI charset tables | final Unicode text in `TextField` |
 | ^MU unit conversion | dot-unit positions/sizes |
 | ^FN/^XF template field merging | fully resolved drawable elements |
@@ -155,6 +158,27 @@ let labels = labelize::EplParser::new().parse(&bytes)?;
 
 Entry points (CLI, HTTP `/convert`, wasm bindings) all delegate to
 `parse_labels`/`detect_language`; none of them name parser types.
+
+### Constructing barcode elements in Rust
+
+The byte-oriented parser and renderer entry points have the same signatures.
+Callers that construct elements with Rust struct literals need to initialize
+the new fields. The following values keep automatic encoding and the
+default interpretation line when building elements directly.
+
+| Element | Fields or constructor |
+| --- | --- |
+| `Barcode128WithData` | `codewords: None`, `caption_style: Default::default()` |
+| `Barcode39WithData` | `caption_style: Default::default()` |
+| `Barcode2of5WithData` | `caption_style: Default::default()`, `check_handling: Default::default()` |
+| `BarcodeSymbol` | `caption_alignment: FieldAlignment::Center` |
+| `BarcodeQr` | `BarcodeQr::new(magnification, orientation)` or `encoding: Default::default()` |
+| `BarcodePdf417` | `binary_compaction: false` |
+| `BarcodePdf417WithData` | `data_bytes: None` for text or `BarcodePdf417WithData::from_bytes` for printer bytes |
+
+Use `BarcodePdf417WithData::payload()` to read the encoded input in both cases.
+When the `skill` feature is enabled, exhaustive matches on `ElementType` must
+also handle `ElementType::Barcode` for symbols without a dedicated variant.
 
 ### Compatibility aliases
 

@@ -2,6 +2,7 @@
 //! cells and SIZE dimensions are resolved here (never via the Zebra tables).
 
 mod aztec;
+mod barcode;
 pub mod fonts;
 pub mod format;
 pub mod parser;

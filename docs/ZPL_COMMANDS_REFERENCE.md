@@ -334,22 +334,77 @@ The following commands are currently implemented in this project:
 - `^CI` selects the encoding and accepts character remapping pairs for character sets 0–13.
 
 ### Barcodes
-- `^BC` - Code 128
+- `^BY` sets the narrow module width, wide-to-narrow ratio and default height.
+  A narrow module of 3 dots with a ratio of 2.5 produces 7-dot wide bars.
+  A later `^BY4` keeps the 2.5 ratio and produces 10-dot wide bars.
+- `^BC` - Code 128 with manual, automatic, UCC case and UCC/EAN modes
 - `^BE` - EAN-13
 - `^B8` - EAN-8 (7/8-digit input; check digit recomputed)
 - `^B9` - UPC-E (6/7/11/12-digit input; standard zero-suppression and check digit)
 - `^BU` - UPC-A (11/12-digit input; Labelary-style 6/5 digit split, all-L left half)
-- `^B2` - Interleaved 2 of 5
-- `^B3` - Code 39
-- `^B7` - PDF417
-- `^BO`, `^B0` - Aztec
+- `^B2` - Interleaved 2 of 5. The final `Y` requests Mod 10. Alternate
+  weights 3 and 1 from the left, append the check, then pad on the left
+  for an even length. For example, `^B2N,100,Y,N,Y^FD12345678^FS` encodes
+  `0123456782`.
+- `^B3` - Code 39. The second parameter selects Mod 43. Delimit Full ASCII
+  data with `+$` and `-$`. The check covers the expanded alphabet.
+- `^B7` - PDF417 with automatic or fixed dimensions and optional truncation.
+  In field data, `\&` inserts CR/LF and `\\` prints a backslash. Use `^FH` for
+  arbitrary bytes. Oversized or impossible shapes omit the field.
+- `^BO`, `^B0` - Aztec with automatic, fixed compact or full layers.
+  `^B0N,5,N,300^FD50^FS` prints an 11 × 11 Rune. Values range from 0 to 255.
 - `^BX` - Data Matrix
-- `^BQ` - QR Code
-- `^BD` - MaxiCode
+- `^BQ` - Model 2 QR Code with automatic or manual input, explicit mask
+  selection and structured append
+- `^BD` - [MaxiCode](RENDERING_NOTES.md#maxicode)
 - `^B1` Code 11, `^BA` Code 93, `^BI` Industrial 2 of 5, `^BJ` Standard 2 of 5, `^BK` Codabar, `^BL` LOGMARS, `^BM` MSI, and `^BP` Plessey
 - `^B4` Code 49, `^BB` Codablock, `^BF` MicroPDF417, and `^BT` TCIF Linked Code 39
 - `^BR` GS1 DataBar and Composite, `^BS` EAN/UPC supplements, `^B5` PLANET, and `^BZ` USPS postal symbols
-- `^BY` - Barcode default parameters
+
+#### Choosing a Code 128 mode
+
+The last parameter of `^BCo,h,f,g,e,m` selects how to interpret the field.
+All four modes generate the mandatory Mod 103 symbol checksum. The optional
+`e=Y` adds a separate Mod 10 digit to eligible numeric fields in N or A.
+
+| Mode | Example | What a reader receives |
+| --- | --- | --- |
+| N, manual | `^BCN,80,Y,N,N,N^FD>;1234>6LOT^FS` | `1234LOT`, starting in C and switching to B |
+| A, automatic | `^BCN,80,Y,N,N,A^FDAB123456CD^FS` | `AB123456CD` with automatic subset selection |
+| U, shipping case | `^BCN,80,Y,N,N,U^FD0012345678901234567^FS` | FNC1 followed by `00123456789012345675` |
+| D, GS1 | `^BCN,80,Y,N,N,D^FD(01)09501101530000(10)LOT>8(21)SN^FS` | FNC1, `010950110153000310LOT`, FNC1, `21SN` |
+
+In manual mode `>9`, `>:` and `>;` start subsets A, B and C. A takes decimal
+codeword pairs and C takes digit pairs. B accepts printable data. Use `>4`
+to shift for one character, `>5` through `>7` to change subsets where
+applicable, and `>8` for FNC1. In B, `>0`, `><` and `>=` print `>`, `^`
+and `~`. Mode U takes 19 digits and pads short inputs on the right with
+zeros. Mode D keeps parentheses and spaces in the caption and replaces the
+check position in a complete leading `(00)` or `(01)` field. Supply `>8`
+at the end of a variable-length value when more identifiers follow.
+
+#### Choosing QR input and mask
+
+`^BQN,2,4,H,3` requests Model 2, four-dot modules, level H and mask 3.
+The field's level takes precedence. With no mask number, the encoder scores
+all eight masks. QR and Aztec default to 1, 2, 3 and 6 dots per module at
+6, 8, 12 and 24 dots/mm respectively.
+
+Allow room for the field offset on short labels. For `^FO` the top of the
+visible QR symbol includes the current `^BY` height, as in Labelary.
+For example, `^BY2,2.5,100^FO48,48^BQN,2,5^FDMA,ABC^FS` places the first
+row at y = 148. A typeset `^FT` origin is independent of this height.
+
+- `^FDQA,hello^FS` selects automatic input at level Q.
+- `^FDHM,N012345^FS` forces Numeric mode. `A` selects Alphanumeric, `K`
+  selects Kanji and `B` takes a four-digit byte count. For example,
+  `^FH^FDHM,B0004_00_2C_FF_41^FS` encodes four bytes including the comma.
+- `^FDD03040C,LM,N0123456789,A12AABB,B0006qrcode^FS` encodes symbol 3
+  of 4, parity `0C`, level L and three manual segments. Supply each symbol
+  separately, with the same total and parity across the series.
+
+See [QR segmentation and compatibility](RENDERING_NOTES.md#qr-segmentation)
+for digit-only byte input, legacy separators and correction-level selection.
 
 ### Graphics
 - `^GB` - Graphic box
@@ -374,8 +429,10 @@ The following commands are currently implemented in this project:
 
 ## Known Limitations
 
-- **MaxiCode** (`^BD`): No compliant encoder; structural rendering only (~35% diff)
-- **PDF417** (`^B7`): Encoding gaps vs reference (~18% diff)
+- **QR** (`^BQ`) uses Model 2. Model 1 and Micro QR are unavailable.
+- **PDF417** (`^B7`) supports at most 30 columns, 90 rows and 928 total
+  codewords including the descriptor, padding and error correction.
+  Compaction choices can differ between encoders.
 - **Font metrics**: open-source font substitutes ([Roboto Flex and Roboto Condensed](LANGUAGES.md#zpl-font-0) / DejaVu) vs Zebra built-in fonts cause 2-7% typical diff
 - **`^LL` dimensions**: exposed when `ZplParseOptions::use_declared_dimensions` is enabled; default parsing uses the caller's canvas
 - **`^B9` with >7-digit data**: follows the UPC-E standard; Labelary's own

@@ -15,6 +15,14 @@ const MASKS: [MaskPattern; 8] = [
     MaskPattern::Meadow,
 ];
 
+pub(super) fn explicit(mut canvas: Canvas, index: u8) -> Result<Vec<Color>, String> {
+    let &mask = MASKS
+        .get(usize::from(index))
+        .ok_or("QR mask must be 0 through 7")?;
+    canvas.apply_mask(mask);
+    Ok(canvas.into_colors())
+}
+
 pub(super) fn select(canvas: &Canvas, size: usize) -> Vec<Color> {
     MASKS
         .iter()

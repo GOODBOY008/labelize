@@ -68,8 +68,10 @@ percentage tolerances. The golden update switch applies only to TSPL snapshots.
 payload byte, including embedded CR/LF and lines beginning with `PRINT`.
 When editing the manual’s multiline examples, recalculate `L` after changing
 line endings. An excessive count can include the next command or exceed the
-end of the job. The parser reports truncation at end of input and rejects
-non-UTF-8 PDF417 data. The source formatter preserves the original bytes.
+end of the job. The parser reports truncation at end of input. For non-UTF-8
+data select `P1`, which also forces byte compaction for ordinary text.
+The default and `P0` require valid UTF-8. The source formatter preserves
+the original bytes.
 
 ## Known engine disagreements (open questions, 2026-10-12)
 

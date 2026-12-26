@@ -158,7 +158,7 @@ fn parse_barcode_code128_modes() {
         ("0", labelize::elements::barcode_128::BarcodeMode::Ucc),
         ("1", labelize::elements::barcode_128::BarcodeMode::Automatic),
         ("1E", labelize::elements::barcode_128::BarcodeMode::Ean),
-        // Subset pins have no BarcodeMode variant; auto re-encodes the data.
+        // Explicit subset choices are preserved by the resolved codewords.
         (
             "1A",
             labelize::elements::barcode_128::BarcodeMode::Automatic,
@@ -240,22 +240,9 @@ fn parse_barcode_unsupported_type_errors() {
     // Symbologies from EPL2 Table 1 with no labelize encoder must fail
     // loudly instead of silently rendering another symbology.
     let unsupported = [
-        ("9", "Code 93"),
-        ("K", "Codabar"),
-        ("E82", "EAN-8 2-digit add-on"),
-        ("E85", "EAN-8 5-digit add-on"),
-        ("E32", "EAN-13 2-digit add-on"),
-        ("E35", "EAN-13 5-digit add-on"),
-        ("UA2", "UPC-A 2-digit add-on"),
-        ("UA5", "UPC-A 5-digit add-on"),
-        ("UE2", "UPC-E 2-digit add-on"),
-        ("UE5", "UPC-E 5-digit add-on"),
         ("2G", "German Post Code"),
         ("2U", "UPC Interleaved 2 of 5"),
-        ("P", "Postnet"),
-        ("PL", "Planet"),
         ("J", "Japanese Postnet"),
-        ("L", "Plessey (MSI-1)"),
         ("M", "MSI-3"),
         ("1D", "Deutsche Post check digit"),
     ];

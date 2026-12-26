@@ -164,6 +164,16 @@ impl VirtualPrinter {
         }
     }
 
+    /// Default QR and Aztec cell size for 150, 200, 300 and 600 dpi printers.
+    pub(super) fn matrix_magnification(&self) -> i32 {
+        match self.dpmm {
+            24.. => 6,
+            12.. => 3,
+            8.. => 2,
+            _ => 1,
+        }
+    }
+
     /// Factor converting a `^MU`-relative measurement into printer dots. The b/c dpi
     /// conversion applies to dots only -- inches and millimeters are absolute sizes.
     pub fn unit_scale(&self) -> f64 {

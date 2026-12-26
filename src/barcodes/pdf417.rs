@@ -1,20 +1,18 @@
 use image::{Rgba, RgbaImage};
 
-use super::pdf417_encoding::build_symbol;
+use super::pdf417_encoding::build_with_compaction;
+use crate::elements::barcode_pdf417::BarcodePdf417;
 
 /// Resolve the effective row height for PDF417 rendering.
-fn resolve_row_height(b7_row_height: i32, by_height: i32, num_rows: usize) -> u32 {
-    if b7_row_height > 0 {
-        b7_row_height as u32
+pub(crate) fn resolve_row_height(row_height: i32, total_height: i32, rows: usize) -> u32 {
+    if row_height > 0 {
+        row_height as u32
     } else {
-        (by_height as u32 / num_rows.max(1) as u32).max(1)
+        (total_height.max(1) as u32 / rows.max(1) as u32).max(1)
     }
 }
 
-/// Generate a PDF417 barcode image (ISO/IEC 15438) with cost-optimal
-/// Text/Byte/Numeric compaction, matching the reference renderer's segment
-/// choices. Returns an image at 1-pixel module width; the renderer scales by
-/// module_width.
+/// Generate a PDF417 image (ISO/IEC 15438) at one dot per horizontal module.
 pub fn encode(
     content: &str,
     row_height: i32,
@@ -24,31 +22,51 @@ pub fn encode(
     truncated: bool,
     by_height: i32,
 ) -> Result<RgbaImage, String> {
-    let symbol = build_symbol(
+    encode_bytes(
         content.as_bytes(),
-        security_level,
-        column_count,
-        row_count,
-        truncated,
+        &BarcodePdf417 {
+            orientation: Default::default(),
+            row_height,
+            by_height,
+            module_width: 1,
+            security: security_level,
+            columns: column_count,
+            rows: row_count,
+            truncate: truncated,
+            binary_compaction: false,
+        },
+    )
+}
+
+/// Encode original payload bytes and expand the modules only after checking
+/// both final dimensions. Orientation is handled by the shared field layout.
+pub fn encode_bytes(data: &[u8], config: &BarcodePdf417) -> Result<RgbaImage, String> {
+    let symbol = build_with_compaction(
+        data,
+        config.security,
+        config.columns,
+        config.rows,
+        config.truncate,
+        config.binary_compaction,
     )?;
-
-    let num_rows = symbol.rows.len();
-    let row_h = resolve_row_height(row_height, by_height, num_rows) as usize;
-    let width = symbol.rows.first().map(|r| r.len()).unwrap_or(0);
-    let height = num_rows * row_h;
-
-    let mut img = RgbaImage::from_pixel(width as u32, height as u32, Rgba([0, 0, 0, 0]));
+    let row_h = resolve_row_height(config.row_height, config.by_height, symbol.rows.len());
+    let module = config.module_width.max(1) as u32;
+    let width = (symbol.rows[0].len() as u32).saturating_mul(module);
+    let height = (symbol.rows.len() as u32).saturating_mul(row_h);
+    let mut image = super::checked_image(width, height)?;
     let black = Rgba([0, 0, 0, 255]);
-    for (r, modules) in symbol.rows.iter().enumerate() {
-        let dst_y = r * row_h;
+    for (y, modules) in symbol.rows.iter().enumerate() {
+        let top = y as u32 * row_h;
         for (x, &on) in modules.iter().enumerate() {
             if on {
+                let left = x as u32 * module;
                 for dy in 0..row_h {
-                    img.put_pixel(x as u32, (dst_y + dy) as u32, black);
+                    for dx in 0..module {
+                        image.put_pixel(left + dx, top + dy, black);
+                    }
                 }
             }
         }
     }
-
-    Ok(img)
+    Ok(image)
 }

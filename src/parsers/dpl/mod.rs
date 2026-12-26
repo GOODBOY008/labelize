@@ -6,6 +6,7 @@
 pub mod fonts;
 pub mod format;
 mod images;
+mod linear;
 pub mod parser;
 pub mod qr_payload;
 

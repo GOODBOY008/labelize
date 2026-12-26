@@ -1,6 +1,7 @@
 //! Shared symbol placement and human-readable barcode text layout.
 use super::text_layout::{LayoutFont, PlacedGlyph, TextBuffer, TextLayout};
 use super::*;
+use crate::elements::barcode_symbol::CaptionStyle;
 
 #[derive(Clone, Debug)]
 pub(crate) enum BarcodePart {
@@ -16,6 +17,31 @@ pub(crate) enum BarcodePart {
         #[cfg_attr(not(feature = "vector"), allow(dead_code))]
         layout: TextLayout,
     },
+}
+
+impl BarcodePart {
+    /// Page coordinates after applying rotation. Caption rasters are already
+    /// rotated, while symbol modules are rotated only when painted.
+    pub(crate) fn bounds(&self) -> Option<tiny_skia::IntRect> {
+        match self {
+            Self::Symbol {
+                image,
+                position,
+                orientation,
+            } => {
+                let (w, h) = match orientation {
+                    FieldOrientation::Rotated90 | FieldOrientation::Rotated270 => {
+                        (image.height(), image.width())
+                    }
+                    _ => image.dimensions(),
+                };
+                tiny_skia::IntRect::from_xywh(position.x, position.y, w, h)
+            }
+            Self::Text { raster, x, y, .. } => {
+                tiny_skia::IntRect::from_xywh(*x, *y, raster.width(), raster.height())
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -36,15 +62,7 @@ impl BarcodeLayout {
                     position,
                     orientation,
                 } => {
-                    let (w, h) = match orientation {
-                        FieldOrientation::Rotated90 | FieldOrientation::Rotated270 => {
-                            (image.height(), image.width())
-                        }
-                        _ => image.dimensions(),
-                    };
-                    if let Some(bounds) =
-                        tiny_skia::IntRect::from_xywh(position.x, position.y, w, h)
-                    {
+                    if let Some(bounds) = part.bounds() {
                         symbols.0.push(bounds);
                     }
                     super::overlay_with_rotation(canvas, image, position, *orientation);
@@ -115,9 +133,9 @@ pub(crate) fn layout(
                         b.symbol.orientation,
                         b.symbol.caption_above,
                         b.symbol.module as i32,
-                        false,
-                        crate::elements::field_alignment::FieldAlignment::Center,
-                    );
+                        CaptionStyle::Monospace,
+                        b.symbol.caption_alignment,
+                    )?;
                 }
             }
         }
@@ -171,27 +189,25 @@ struct TextImage {
 }
 impl TextImage {
     fn new(raster: RgbaImage, face: LayoutFont, glyphs: Vec<PlacedGlyph>) -> Self {
-        let buffer = TextBuffer {
+        Self::with_layout(
+            raster,
+            TextLayout {
+                fonts: text_layout::PaintFonts::new(face),
+                glyphs,
+                buffer: None,
+            },
+        )
+    }
+
+    fn with_layout(raster: RgbaImage, mut layout: TextLayout) -> Self {
+        layout.buffer = Some(TextBuffer {
             width: raster.width(),
             height: raster.height(),
             orientation: FieldOrientation::Normal,
             x: 0,
             y: 0,
-        };
-        Self {
-            raster,
-            layout: TextLayout {
-                fonts: text_layout::PaintFonts::new(face),
-                glyphs,
-                buffer: Some(buffer),
-            },
-        }
-    }
-    fn width(&self) -> u32 {
-        self.raster.width()
-    }
-    fn height(&self) -> u32 {
-        self.raster.height()
+        });
+        Self { raster, layout }
     }
 }
 impl Overlay for TextImage {
@@ -222,16 +238,6 @@ fn rotated(image: &TextImage, orientation: FieldOrientation) -> TextImage {
     }
     TextImage { raster, layout }
 }
-fn rotate_90(image: &TextImage) -> TextImage {
-    rotated(image, FieldOrientation::Rotated90)
-}
-fn rotate_180(image: &TextImage) -> TextImage {
-    rotated(image, FieldOrientation::Rotated180)
-}
-fn rotate_270(image: &TextImage) -> TextImage {
-    rotated(image, FieldOrientation::Rotated270)
-}
-
 // The legacy HRI uses imageproc's uncalibrated pen walk at 3x resolution.
 // Preserve those glyph positions, expressed back in source dots.
 fn plain_glyphs(font: &FontRef, scale: PxScale, text: &str, x: i32, y: i32) -> Vec<PlacedGlyph> {
@@ -274,34 +280,8 @@ fn draw_barcode_128(
     canvas: &mut BarcodeLayout,
     bc: &crate::elements::barcode_128::Barcode128WithData,
 ) -> Result<(), String> {
-    let content = &bc.data;
-    let (img, display_text) = match bc.barcode.mode {
-        BarcodeMode::No => barcodes::code128::encode_no_mode(content, bc.barcode.height, bc.width)?,
-        _ => {
-            // Modes U and D (UCC/EAN) automatically insert FNC1 at start per ZPL spec
-            let (content_to_encode, display_text) = match bc.barcode.mode {
-                BarcodeMode::Ucc => {
-                    // Mode U: truncate to 19 digits, append GS1 Mod-10 check digit, prepend FNC1
-                    (
-                        barcodes::code128::prepare_ucc_mode_data(content),
-                        content.clone(),
-                    )
-                }
-                BarcodeMode::Ean => {
-                    // Mode D: FNC1 prepended automatically; >8 in data = embedded FNC1 separator
-                    // for chaining GS1 application identifiers; parentheses and spaces stripped
-                    // from encoding but preserved in display text per ZPL spec. Invocation
-                    // codes affect the symbol only and must not be printed as glyphs.
-                    barcodes::code128::prepare_ean_mode_data(content)
-                }
-                _ => (content.clone(), content.clone()),
-            };
-            let img =
-                barcodes::code128::encode_auto(&content_to_encode, bc.barcode.height, bc.width)?;
-            (img, display_text)
-        }
-    };
-
+    let (words, display_text) = barcodes::code128::field_words(bc)?;
+    let img = barcodes::code128::finish(words, bc.barcode.height, bc.width)?;
     let pos =
         adjust_image_typeset_position(&img, &bc.position, bc.barcode.orientation, canvas.height());
     overlay_with_rotation(canvas, &img, &pos, bc.barcode.orientation);
@@ -315,9 +295,9 @@ fn draw_barcode_128(
             bc.barcode.orientation,
             bc.barcode.line_above,
             bc.width,
-            bc.barcode.mode == BarcodeMode::Ean,
+            bc.caption_style,
             bc.line_alignment,
-        );
+        )?;
     }
     Ok(())
 }
@@ -667,14 +647,17 @@ fn draw_barcode_2of5(
     canvas: &mut BarcodeLayout,
     bc: &crate::elements::barcode_2of5::Barcode2of5WithData,
 ) -> Result<(), String> {
-    let content: String = bc.data.chars().filter(|c| c.is_ascii_digit()).collect();
-    let img = barcodes::twooffive::encode(
-        &content,
+    use crate::elements::barcode_2of5::CheckDigitHandling;
+    let (img, mut content) = barcodes::twooffive::encode_with_caption(
+        &bc.data,
         bc.barcode.height,
         bc.width_ratio,
         bc.width,
-        bc.barcode.check_digit,
+        bc.barcode.check_digit && bc.check_handling != CheckDigitHandling::Supplied,
     )?;
+    if bc.barcode.check_digit && bc.check_handling == CheckDigitHandling::HideInCaption {
+        content.pop();
+    }
     let pos =
         adjust_image_typeset_position(&img, &bc.position, bc.barcode.orientation, canvas.height());
     overlay_with_rotation(canvas, &img, &pos, bc.barcode.orientation);
@@ -688,9 +671,9 @@ fn draw_barcode_2of5(
             bc.barcode.orientation,
             bc.barcode.line_above,
             bc.width,
-            false,
+            bc.caption_style,
             bc.line_alignment,
-        );
+        )?;
     }
     Ok(())
 }
@@ -699,13 +682,18 @@ fn draw_barcode_39(
     canvas: &mut BarcodeLayout,
     bc: &crate::elements::barcode_39::Barcode39WithData,
 ) -> Result<(), String> {
-    let img = barcodes::code39::encode(&bc.data, bc.barcode.height, bc.width_ratio, bc.width)?;
+    let (img, display_text) = barcodes::code39::encode_with_caption(
+        &bc.data,
+        bc.barcode.height,
+        bc.width_ratio,
+        bc.width,
+        bc.barcode.check_digit,
+    )?;
     let pos =
         adjust_image_typeset_position(&img, &bc.position, bc.barcode.orientation, canvas.height());
     overlay_with_rotation(canvas, &img, &pos, bc.barcode.orientation);
 
     if bc.barcode.line {
-        let display_text = format!("*{}*", bc.data);
         draw_barcode_interpretation_line(
             canvas,
             &display_text,
@@ -714,9 +702,9 @@ fn draw_barcode_39(
             bc.barcode.orientation,
             bc.barcode.line_above,
             bc.width,
-            false,
+            bc.caption_style,
             bc.line_alignment,
-        );
+        )?;
     }
     Ok(())
 }
@@ -725,29 +713,7 @@ fn draw_barcode_pdf417(
     canvas: &mut BarcodeLayout,
     bc: &crate::elements::barcode_pdf417::BarcodePdf417WithData,
 ) -> Result<(), String> {
-    let img = barcodes::pdf417::encode(
-        &bc.data,
-        bc.barcode.row_height,
-        bc.barcode.security,
-        bc.barcode.columns,
-        bc.barcode.rows,
-        bc.barcode.truncate,
-        bc.barcode.by_height,
-    )?;
-
-    // Scale horizontally by module_width (^BY w parameter)
-    let mw = bc.barcode.module_width.max(1) as u32;
-    let scaled = if mw > 1 {
-        image::imageops::resize(
-            &img,
-            img.width() * mw,
-            img.height(),
-            image::imageops::FilterType::Nearest,
-        )
-    } else {
-        img
-    };
-
+    let scaled = barcodes::pdf417::encode_bytes(bc.payload(), &bc.barcode)?;
     let pos = adjust_image_typeset_position(
         &scaled,
         &bc.position,
@@ -848,10 +814,15 @@ fn draw_barcode_qr(
     // Labelary draws nothing for a QR field whose payload is empty
     // (`^FD^FS`, or a prefix-only ^FD like `^FDQA,` that parses to no
     // data) — skip the field instead of failing the whole label.
-    if bc.data.is_empty() {
+    if bc.data.is_empty() && bc.barcode.encoding.segments.is_empty() {
         return Ok(());
     }
-    let img = barcodes::qrcode::encode(&bc.data, bc.barcode.magnification, bc.error_correction)?;
+    let img = barcodes::qrcode::encode_with_options(
+        &bc.data,
+        bc.barcode.magnification,
+        bc.error_correction,
+        &bc.barcode.encoding,
+    )?;
 
     let quiet_zone_px = 4 * bc.barcode.magnification;
 
@@ -906,7 +877,7 @@ fn draw_maxicode(
     overlay_at(canvas, &img, pos.x, pos.y);
     Ok(())
 }
-/// Draw the human-readable interpretation line below (or above) a barcode.
+/// Draw the human-readable interpretation line in the same coordinates as the bars.
 #[allow(clippy::too_many_arguments)]
 fn draw_barcode_interpretation_line(
     canvas: &mut BarcodeLayout,
@@ -916,187 +887,192 @@ fn draw_barcode_interpretation_line(
     orientation: FieldOrientation,
     line_above: bool,
     module_width: i32,
-    ucc_ean_font: bool,
+    style: CaptionStyle,
     line_alignment: crate::elements::field_alignment::FieldAlignment,
-) {
-    // Code 128 mode D (UCC/EAN) uses a larger condensed bold interpretation font,
-    // matching Labelary. Reference probe (code128_mode_d_fnc1 at module 2):
-    // paren-inclusive ink band ~29px tall, digit pitch ~15.7px. The Roboto
-    // substitute renders the paren band at 0.7055 em (hhea-normalized), giving
-    // the 20.55×module size; its digit pitch lands within ~13% of Labelary's,
-    // absorbed by the centered layout. Other modes use the standard monospace
-    // font that scales with module width.
-    let (font_data, font_size) = if ucc_ean_font {
-        (
-            FONT_ZERO,
-            (module_width.max(1) as f32 * 20.55).clamp(21.0, 140.0),
-        )
-    } else {
-        (
-            FONT_DEJAVU_MONO,
-            (module_width.max(1) as f32 * 11.0).clamp(12.0, 72.0),
-        )
-    };
-    let font = match ab_glyph::FontRef::try_from_slice(font_data) {
-        Ok(f) => f,
-        Err(_) => return,
-    };
-    // Zebra's interpretation line font scales with the barcode module width.
-    // At module_width=2 (default), the standard font is ~23px to match reference width.
-    let scale = PxScale {
-        x: font_size,
-        y: font_size,
-    };
-    // Where the ink top sits inside the draw buffer, relative to the pen origin
-    // ab_glyph uses: the old Helvetica substitute's cap equaled its ascent, so ink
-    // started at the
-    // buffer top (plus the 4px Labelary line gap); Roboto's cap sits 0.243 em
-    // below its ascent, so the offset compensates to keep the same 4px gap.
-    let ink_top_off: f32 = if ucc_ean_font {
-        4.0 - 0.2429 * font_size
-    } else {
-        0.0
-    };
-    let text_y_off: i32 = ink_top_off.round() as i32;
-
-    // Strip control characters (like FNC1 escape) from display text
+) -> Result<(), String> {
     let display: String = text
         .chars()
-        .filter(|c| !c.is_control() && *c != '\u{00F1}')
+        .filter(|c| !c.is_control() && *c != barcodes::code128::ESCAPE_FNC_1)
         .collect();
-
-    let text_width = measure_text_width(&display, &font, scale, SubstMetrics::PLAIN);
+    if display.is_empty() {
+        return Ok(());
+    }
     let bw = barcode_img.width() as i32;
     let bh = barcode_img.height() as i32;
-
-    // Supersampled crisp text: render at 3× then box-filter downsample and threshold.
-    // This gives sub-pixel shape accuracy before the binary threshold, producing
-    // crisper strokes than direct thresholding of a single-resolution render.
-    let render_text_crisp = |w: u32, h: u32| -> TextImage {
-        const SS: u32 = 3;
-        let ss_scale = PxScale {
-            x: scale.x * SS as f32,
-            y: scale.y * SS as f32,
-        };
-        let ss_w = (w * SS).max(1);
-        let ss_h = (h * SS).max(1);
-        let mut big = RgbaImage::from_pixel(ss_w, ss_h, Rgba([0, 0, 0, 0]));
-        drawing::draw_text_mut(
-            &mut big,
-            Rgba([0, 0, 0, 255]),
-            0,
-            text_y_off * SS as i32,
-            ss_scale,
-            &font,
-            &display,
-        );
-        // Box-filter downsample: average the SS×SS block's alpha, then threshold at 50%
-        let mut out = RgbaImage::from_pixel(w, h, Rgba([0, 0, 0, 0]));
-        for y in 0..h {
-            for x in 0..w {
-                let mut sum = 0u32;
-                for dy in 0..SS {
-                    for dx in 0..SS {
-                        let sx = x * SS + dx;
-                        let sy = y * SS + dy;
-                        if sx < ss_w && sy < ss_h {
-                            sum += big.get_pixel(sx, sy)[3] as u32;
-                        }
-                    }
-                }
-                let avg = sum / (SS * SS);
-                if avg > 127 {
-                    out.put_pixel(x, y, Rgba([0, 0, 0, 255]));
-                }
-            }
-        }
-        TextImage::new(
-            out,
-            LayoutFont::Resident(if ucc_ean_font {
-                FontFace::CondensedBold
-            } else {
-                FontFace::Mono
-            }),
-            plain_glyphs(&font, scale, &display, 0, text_y_off),
-        )
+    let (buf, advance, above) = if style == CaptionStyle::FitWidth {
+        gs1_caption(&display, bw)?
+    } else {
+        mono_caption(&display, module_width, style == CaptionStyle::SixModule)?
     };
 
-    match orientation {
-        FieldOrientation::Normal => {
-            // Interpretation lines center on the barcode by default (the
-            // ZPL/Labelary calibration); languages with an explicit
-            // alignment parameter (TSPL BARCODE) select left/right.
-            use crate::elements::field_alignment::FieldAlignment as FA;
-            let cx = match line_alignment {
-                FA::Left => pos.x,
-                FA::Right => pos.x + bw - text_width as i32,
-                _ => pos.x + (bw - text_width as i32) / 2,
-            };
-            let ty = if line_above {
-                // ink bottom (4 + 0.706 em of parens/digits) must sit ~2px above
-                // the barcode top, mirroring the 4px gap of the below case
-                pos.y - (4.0 + 0.706 * font_size) as i32 - 4
-            } else {
-                pos.y + bh + 2
-            };
-            let buf_w = (text_width.ceil() as u32).max(1) + 2;
-            let buf_h = if ucc_ean_font {
-                // ink spans 4px gap + 0.706 em of paren extent
-                (4.0 + 0.72 * font_size).ceil() as u32 + 2
-            } else {
-                font_size.ceil() as u32 + 2
-            };
-            let buf = render_text_crisp(buf_w, buf_h);
-            overlay_at(canvas, &buf, cx, ty);
+    use crate::elements::field_alignment::FieldAlignment as FA;
+    let x = match line_alignment {
+        FA::Left => 0,
+        FA::Right => bw - advance,
+        FA::Center if style == CaptionStyle::SixModule => (bw - advance - module_width + 1) / 2,
+        _ => (bw - advance) / 2,
+    };
+    let y = if style == CaptionStyle::SixModule {
+        // At pitches 1–6 the reference digit tops are six dots below the
+        // bars or (9 * pitch + 8) dots above. Account for the substitute
+        // face's own top bearing, which grows with the module width.
+        let pitch = module_width.clamp(1, 7);
+        let bearing = (1.8 * pitch as f32).round() as i32;
+        if line_above {
+            -9 * pitch - 8 - bearing
+        } else {
+            bh + 6 - bearing
         }
-        _ => {
-            // Render text to buffer, rotate to match barcode orientation, then overlay
-            let buf_w = (text_width.ceil() as u32).max(1) + 2;
-            let buf_h = if ucc_ean_font {
-                (4.0 + 0.72 * font_size).ceil() as u32 + 2
-            } else {
-                font_size.ceil() as u32 + 2
-            };
-            let buf = render_text_crisp(buf_w, buf_h);
+    } else if line_above {
+        -above
+    } else {
+        bh + 2
+    };
+    // Rotate both the buffer and its origin about the bars. Alignment
+    // follows the reading direction, including at 180 and 270 degrees.
+    let w = buf.raster.width() as i32;
+    let h = buf.raster.height() as i32;
+    let (dx, dy) = match orientation {
+        FieldOrientation::Normal => (x, y),
+        FieldOrientation::Rotated90 => (bh - y - h, x),
+        FieldOrientation::Rotated180 => (bw - x - w, bh - y - h),
+        FieldOrientation::Rotated270 => (y, bw - x - w),
+    };
+    let buf = if orientation == FieldOrientation::Normal {
+        buf
+    } else {
+        rotated(&buf, orientation)
+    };
+    overlay_at(canvas, &buf, pos.x + dx, pos.y + dy);
+    Ok(())
+}
 
-            let rotated = match orientation {
-                FieldOrientation::Rotated90 => rotate_90(&buf),
-                FieldOrientation::Rotated180 => rotate_180(&buf),
-                FieldOrientation::Rotated270 => rotate_270(&buf),
-                _ => buf,
-            };
+/// Return the raster and glyph layout, pen advance, and distance above a symbol.
+fn gs1_caption(display: &str, bar_width: i32) -> Result<(TextImage, i32, i32), String> {
+    use crate::tuning::{FONT0_CAP_SCALE, FONT0_RATIO};
+    let font = FontRef::try_from_slice(FONT_ZERO).map_err(|e| e.to_string())?;
+    let metrics = SubstMetrics {
+        f0: true,
+        ..SubstMetrics::PLAIN
+    };
+    let unit = PxScale {
+        x: FONT0_RATIO as f32,
+        y: FONT0_CAP_SCALE as f32,
+    };
+    // Fit the complete caption, including parentheses and spaces omitted
+    // from the bars. Measurements across 1–4 dot modules give a whole-dot
+    // cell height and about 1.5% clear space at each end.
+    let ems = measure_text_width(display, &font, unit, metrics);
+    let cell = (bar_width as f32 * 0.972 / ems.max(0.01))
+        .floor()
+        .clamp(1.0, 100.0);
+    let scale = PxScale {
+        x: cell * unit.x,
+        y: cell * unit.y,
+    };
+    let advance = measure_text_width(display, &font, scale, metrics);
+    let w = advance.ceil() as u32 + 2;
+    let h = (4.0 + 0.76 * scale.y).ceil() as u32 + 2;
+    let mut raster = barcodes::checked_image(w, h)?;
+    let mut glyphs = Vec::new();
+    text_layout::draw_text_snapped(
+        &mut glyphs,
+        Rgba([0, 0, 0, 255]),
+        0,
+        4,
+        scale,
+        &font,
+        display,
+        metrics,
+    );
+    let mut layout = TextLayout {
+        fonts: text_layout::PaintFonts::new(LayoutFont::Resident(FontFace::CondensedBold)),
+        glyphs,
+        buffer: None,
+    };
+    layout.calibrate_latin(&Default::default())?;
+    // The interpretation font has shorter parentheses than the resident
+    // substitute. Keep both backends on the same baseline and advances.
+    for placed in &mut layout.glyphs {
+        let g = &mut placed.glyph;
+        if matches!(placed.character, '(' | ')') {
+            g.scale.y *= 0.865;
+            g.position.y -= 0.02 * scale.y;
+        } else {
+            g.scale.y *= 0.978;
+        }
+        g.position.y -= 0.75;
+    }
+    layout.draw_glyphs(&mut raster)?;
+    for pixel in raster.pixels_mut() {
+        pixel[3] = if pixel[3] > 127 { 255 } else { 0 };
+    }
+    let above = (0.72 * scale.y + 12.0).round() as i32;
+    Ok((
+        TextImage::with_layout(raster, layout),
+        advance.round() as i32,
+        above,
+    ))
+}
 
-            // Position: center text along the barcode edge
-            let (tx, ty) = match orientation {
-                FieldOrientation::Rotated90 => {
-                    let cy = pos.y + (bw - text_width as i32) / 2;
-                    if line_above {
-                        (pos.x + bh + 2, cy)
-                    } else {
-                        (pos.x - rotated.width() as i32 - 2, cy)
-                    }
-                }
-                FieldOrientation::Rotated180 => {
-                    let cx = pos.x + (bw - text_width as i32) / 2;
-                    if line_above {
-                        (cx, pos.y + bh + 2)
-                    } else {
-                        (cx, pos.y - rotated.height() as i32 - 2)
-                    }
-                }
-                FieldOrientation::Rotated270 => {
-                    let cy = pos.y + (bw - text_width as i32) / 2;
-                    if line_above {
-                        (pos.x - rotated.width() as i32 - 2, cy)
-                    } else {
-                        (pos.x + bh + 2, cy)
-                    }
-                }
-                _ => (0, 0),
-            };
-            overlay_at(canvas, &rotated, tx, ty);
+fn mono_caption(
+    display: &str,
+    module_width: i32,
+    six_modules: bool,
+) -> Result<(TextImage, i32, i32), String> {
+    let font = FontRef::try_from_slice(FONT_DEJAVU_MONO).map_err(|e| e.to_string())?;
+    let mw = module_width.max(1) as f32;
+    let height = (11.0 * mw).clamp(12.0, 72.0);
+    let scale = PxScale {
+        x: if six_modules {
+            (11.6 * mw).min(76.0)
+        } else {
+            height
+        },
+        y: height,
+    };
+    let advance = measure_text_width(display, &font, scale, SubstMetrics::PLAIN);
+    let w = advance.ceil() as u32 + 2;
+    let h = scale.y.ceil() as u32 + 2;
+    let mut out = barcodes::checked_image(w, h)?;
+    // Supersample the ink and threshold the box-filtered coverage.
+    const SS: u32 = 3;
+    let mut big = barcodes::checked_image(w * SS, h * SS)?;
+    let ss_scale = PxScale {
+        x: scale.x * SS as f32,
+        y: scale.y * SS as f32,
+    };
+    drawing::draw_text_mut(
+        &mut big,
+        Rgba([0, 0, 0, 255]),
+        0,
+        0,
+        ss_scale,
+        &font,
+        display,
+    );
+    for (x, y, pixel) in out.enumerate_pixels_mut() {
+        let mut sum = 0u32;
+        for dy in 0..SS {
+            for dx in 0..SS {
+                sum += big.get_pixel(x * SS + dx, y * SS + dy)[3] as u32;
+            }
+        }
+        if sum / (SS * SS) > 127 {
+            *pixel = Rgba([0, 0, 0, 255]);
         }
     }
+    let image = TextImage::new(
+        out,
+        LayoutFont::Resident(FontFace::Mono),
+        plain_glyphs(&font, scale, display, 0, 0),
+    );
+    let width = if six_modules {
+        advance.ceil()
+    } else {
+        advance.floor()
+    };
+    Ok((image, width as i32, scale.y as i32 + 8))
 }
 
 /// Preserve the compact mono captions below one- and two-dot EAN and UPC-A

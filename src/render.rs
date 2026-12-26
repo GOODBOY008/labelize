@@ -198,7 +198,7 @@ mod tests {
     #[test]
     fn parse_errors_carry_the_parser_message() {
         let err = render_png(
-            b"N\nq812\nB10,10,0,9,2,4,80,B,\"x\"\nP1\n",
+            b"N\nq812\nB10,10,0,J,2,4,80,B,\"x\"\nP1\n",
             RenderOptions::default(),
         )
         .expect_err("invalid EPL must fail");

@@ -6,15 +6,15 @@
 //! conversion, and Zebra font-size adjustment all happen here, on the parser
 //! side of the language boundary.
 
-use crate::elements::barcode_128::Barcode128WithData;
+use crate::elements::barcode_128::{Barcode128WithData, BarcodeMode};
 use crate::elements::barcode_2of5::Barcode2of5WithData;
 use crate::elements::barcode_39::Barcode39WithData;
-use crate::elements::barcode_aztec::BarcodeAztecWithData;
 use crate::elements::barcode_datamatrix::BarcodeDatamatrixWithData;
 use crate::elements::barcode_ean13::BarcodeEan13WithData;
 use crate::elements::barcode_ean8::BarcodeEan8WithData;
 use crate::elements::barcode_pdf417::BarcodePdf417WithData;
 use crate::elements::barcode_qr::BarcodeQrWithData;
+use crate::elements::barcode_symbol::CaptionStyle;
 use crate::elements::barcode_upca::BarcodeUcaWithData;
 use crate::elements::barcode_upce::BarcodeUcpeWithData;
 use crate::elements::field_alignment::FieldAlignment;
@@ -200,21 +200,45 @@ pub(super) fn resolve_field(
             })))
         }
         Some(LabelElement::BarcodePdf417Config(bc)) => {
-            Ok(Some(LabelElement::BarcodePdf417(BarcodePdf417WithData {
-                reverse_print: field.reverse_print.clone(),
-                barcode: bc.clone(),
-                position: field.position.clone(),
-                data: text.clone(),
-            })))
+            let payload = super::barcode_commands::pdf417_field(
+                f.data_bytes.as_deref().unwrap_or(text.as_bytes()),
+            );
+            // A ZPL field with impossible dimensions is omitted. Other
+            // frontends may treat explicit rows as a minimum instead.
+            let Ok((columns, rows)) = crate::barcodes::pdf417_encoding::dimensions(
+                &payload,
+                bc.security,
+                bc.columns,
+                bc.rows,
+            ) else {
+                return Ok(None);
+            };
+            if (bc.columns > 0 && bc.columns != columns) || (bc.rows > 0 && bc.rows != rows) {
+                return Ok(None);
+            }
+            Ok(Some(LabelElement::BarcodePdf417(
+                BarcodePdf417WithData::from_bytes(
+                    bc.clone(),
+                    field.position.clone(),
+                    field.reverse_print.clone(),
+                    payload,
+                ),
+            )))
         }
         Some(LabelElement::Barcode128Config(bc)) => {
             Ok(Some(LabelElement::Barcode128(Barcode128WithData {
+                caption_style: if bc.mode == BarcodeMode::Ean {
+                    CaptionStyle::FitWidth
+                } else {
+                    CaptionStyle::SixModule
+                },
+                codewords: None,
                 reverse_print: field.reverse_print.clone(),
                 barcode: bc.clone(),
                 width: field.width,
                 position: field.position.clone(),
                 line_alignment: FieldAlignment::Center,
-                data: text.clone(),
+                data: super::barcode_commands::code128_field(bc, text),
             })))
         }
         Some(LabelElement::BarcodeEan13Config(bc)) => {
@@ -246,10 +270,12 @@ pub(super) fn resolve_field(
         }
         Some(LabelElement::Barcode2of5Config(bc)) => {
             Ok(Some(LabelElement::Barcode2of5(Barcode2of5WithData {
+                caption_style: CaptionStyle::SixModule,
+                check_handling: Default::default(),
                 reverse_print: field.reverse_print.clone(),
                 barcode: bc.clone(),
                 width: field.width,
-                width_ratio: field.width_ratio,
+                width_ratio: super::barcode_commands::wide_ratio(field.width, field.width_ratio),
                 position: field.position.clone(),
                 line_alignment: FieldAlignment::Center,
                 data: text.clone(),
@@ -268,23 +294,21 @@ pub(super) fn resolve_field(
         ))),
         Some(LabelElement::Barcode39Config(bc)) => {
             Ok(Some(LabelElement::Barcode39(Barcode39WithData {
+                caption_style: CaptionStyle::SixModule,
                 reverse_print: field.reverse_print.clone(),
                 barcode: bc.clone(),
                 width: field.width,
-                width_ratio: field.width_ratio,
+                width_ratio: super::barcode_commands::wide_ratio(field.width, field.width_ratio),
                 position: field.position.clone(),
                 line_alignment: FieldAlignment::Center,
-                data: text.clone(),
+                data: super::barcode_commands::code39_field(text)?,
             })))
         }
-        Some(LabelElement::BarcodeAztecConfig(bc)) => {
-            Ok(Some(LabelElement::BarcodeAztec(BarcodeAztecWithData {
-                reverse_print: field.reverse_print.clone(),
-                barcode: bc.clone(),
-                position: field.position.clone(),
-                data: text.clone(),
-            })))
-        }
+        Some(LabelElement::BarcodeAztecConfig(bc)) => Ok(Some(bc.clone().with_bytes(
+            f.data_bytes.as_deref().unwrap_or(text.as_bytes()).to_vec(),
+            field.position.clone(),
+            field.reverse_print.clone(),
+        ))),
         Some(LabelElement::BarcodeDatamatrixConfig(bc)) => Ok(Some(
             LabelElement::BarcodeDatamatrix(BarcodeDatamatrixWithData {
                 reverse_print: field.reverse_print.clone(),
@@ -295,10 +319,16 @@ pub(super) fn resolve_field(
             }),
         )),
         Some(LabelElement::BarcodeQrConfig(bc)) => {
-            let (data, error_correction, _) = parse_qr_fd_payload(text)?;
+            let mut barcode = bc.clone();
+            let (data, error_correction) = super::qr_payload::field_data(
+                &mut barcode.encoding,
+                text,
+                f.data_bytes.as_deref(),
+                field.current_charset,
+            )?;
             let mut qr = BarcodeQrWithData {
                 reverse_print: field.reverse_print.clone(),
-                barcode: bc.clone(),
+                barcode,
                 height: field.height,
                 position: field.position.clone(),
                 data,

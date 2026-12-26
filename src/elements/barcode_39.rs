@@ -23,5 +23,6 @@ pub struct Barcode39WithData {
     /// to the barcode (ZPL/Labelary calibration centers it; TSC BARCODE
     /// exposes left/center/right).
     pub line_alignment: FieldAlignment,
+    pub caption_style: super::barcode_symbol::CaptionStyle,
     pub data: String,
 }

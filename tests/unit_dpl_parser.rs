@@ -241,7 +241,7 @@ fn linear_barcodes_map_types_hri_and_defaults() {
 
 #[test]
 fn unsupported_barcode_types_error_explicitly() {
-    for bad in ["I", "K", "O", "T", "v"] {
+    for bad in ["T", "v"] {
         let src = dpl(&["L", &rec(b'1', bad, b'2', b'1', 40, 10, 10, "X"), "E"]);
         let err = DplParser::new()
             .parse(&src)
@@ -594,6 +594,9 @@ fn qr_binary_counts_preserve_commas_and_reject_unrepresentable_modes() {
         ("M,hello  ", "hello  "),
         ("2,HM,B0005a,b c,N12", "a,b c12"),
         ("MM,B0002é,AEND", "éEND"),
+        ("Ma,4142", "AB"),
+        ("Mm,B00024142", "AB"),
+        ("a384A384B384C384D384E384F", "8J8K8L8M8N8O"),
     ] {
         assert_eq!(resolve(source).unwrap().0, expected);
     }
@@ -601,8 +604,11 @@ fn qr_binary_counts_preserve_commas_and_reject_unrepresentable_modes() {
         "MM,B0008short",
         "MM,B0001é",
         "D010203,MA,x",
-        "Ma,4142",
-        "Mm,B00024142",
+        "Ma,4F3",
+        "Ma,GG",
+        "Mm,B00034142",
+        "Mm,K81",
+        "Ma,FF",
     ] {
         assert!(resolve(bad).is_err(), "{bad}");
     }

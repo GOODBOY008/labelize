@@ -99,6 +99,7 @@ pub enum ElementType {
     DiagonalLine,
     GraphicField,
     GraphicSymbol,
+    Barcode,
     Barcode128,
     BarcodeEan13,
     Barcode2of5,
@@ -208,7 +209,8 @@ impl FixCategory {
     pub fn from_element_type(et: &ElementType) -> Self {
         match et {
             ElementType::Text => FixCategory::FontMetrics,
-            ElementType::Barcode128
+            ElementType::Barcode
+            | ElementType::Barcode128
             | ElementType::BarcodeEan13
             | ElementType::Barcode2of5
             | ElementType::Barcode39

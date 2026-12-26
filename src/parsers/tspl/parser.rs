@@ -11,19 +11,17 @@
 //!
 //! Semantics follow #13 (littlecxm's TSPL implementation) with the open
 //! questions listed in the PR description; unknown or ambiguous syntax
+use super::super::retail::Retail;
 /// errors out instead of silently misrendering.
 use super::{aztec, quoted};
-use crate::elements::barcode_128::{Barcode128, Barcode128WithData, BarcodeMode};
+use crate::elements::barcode_128::{Barcode128, Barcode128WithData};
 use crate::elements::barcode_2of5::{Barcode2of5, Barcode2of5WithData};
 use crate::elements::barcode_39::{Barcode39, Barcode39WithData};
 use crate::elements::barcode_datamatrix::{
     BarcodeDatamatrix, BarcodeDatamatrixWithData, DatamatrixRatio,
 };
-use crate::elements::barcode_ean13::{BarcodeEan13, BarcodeEan13WithData};
-use crate::elements::barcode_ean8::{BarcodeEan8, BarcodeEan8WithData};
 use crate::elements::barcode_pdf417::{BarcodePdf417, BarcodePdf417WithData};
 use crate::elements::barcode_qr::{BarcodeQr, BarcodeQrWithData, QrErrorCorrectionLevel};
-use crate::elements::barcode_upca::{BarcodeUca, BarcodeUcaWithData};
 use crate::elements::field_alignment::FieldAlignment;
 use crate::elements::field_orientation::FieldOrientation;
 use crate::elements::font::FontInfo;
@@ -98,9 +96,8 @@ impl TsplParser {
                 TsplCommand::Bitmap { header, data } => {
                     self.parse_bitmap(&header, data, &mut state)?
                 }
-                TsplCommand::Pdf417 { header, data } => {
-                    parse_pdf417_raw(&header, &data, &mut state)?
-                }
+                TsplCommand::Pdf417 { header, data } => parse_pdf417(&header, data, &mut state)?,
+                TsplCommand::Qr { header, data } => parse_qrcode(&header, data, &mut state)?,
             }
         }
 
@@ -156,8 +153,6 @@ impl TsplParser {
             "ERASE" => parse_region_box(line, state, LineColor::White, false),
             "REVERSE" => parse_reverse_region(line, state),
             "BARCODE" => parse_barcode(line, state),
-            "QRCODE" => parse_qrcode(line, state),
-            "PDF417" => parse_pdf417(line, state),
             "DMATRIX" => parse_dmatrix(line, state),
             "PUTPCX" | "PUTBMP" => Err(format!("unsupported TSPL command {}", name)),
             _ => Ok(()),
@@ -270,6 +265,7 @@ enum TsplCommand {
     Aztec { args: Vec<i32>, data: Vec<u8> },
     Bitmap { header: String, data: Vec<u8> },
     Pdf417 { header: String, data: Vec<u8> },
+    Qr { header: String, data: Vec<u8> },
 }
 
 fn split_tspl_commands(data: &[u8]) -> Result<Vec<TsplCommand>, String> {
@@ -366,15 +362,20 @@ fn split_tspl_commands(data: &[u8]) -> Result<Vec<TsplCommand>, String> {
 
         idx = scan_plain_command(data, line_start, &token, &mut encoding);
         let bytes = &data[line_start..idx];
+        if token == "QRCODE" || token == "PDF417" {
+            let (header, data) = barcode_payload(bytes)?;
+            commands.push(if token == "QRCODE" {
+                TsplCommand::Qr { header, data }
+            } else {
+                TsplCommand::Pdf417 { header, data }
+            });
+            continue;
+        }
         let line = if token == "TEXT" {
             encoding
                 .decode(bytes)
                 .map_err(|e| format!("TSPL TEXT: {e}"))?
                 .into_owned()
-        } else if token == "PDF417" {
-            std::str::from_utf8(bytes)
-                .map_err(|_| "TSPL PDF417 non-UTF-8 binary payloads are not supported")?
-                .to_owned()
         } else {
             String::from_utf8_lossy(bytes).into_owned()
         };
@@ -489,6 +490,28 @@ fn command_name(line: &str) -> String {
 pub(super) fn command_args(line: &str, name: &str) -> Vec<String> {
     let rest = line.get(name.len()..).unwrap_or("").trim_start();
     split_tspl_args(rest)
+}
+
+/// Match the quote and escape grammar used by the formatter. The last
+/// argument can contain arbitrary bytes, including commas and invalid UTF-8.
+fn barcode_payload(line: &[u8]) -> Result<(String, Vec<u8>), String> {
+    let mut start = 0;
+    loop {
+        let end = quoted::argument_end(line, start);
+        if end == line.len() {
+            break;
+        }
+        start = end + 1;
+    }
+    let header =
+        std::str::from_utf8(&line[..start.checked_sub(1).ok_or("missing barcode payload")?])
+            .map_err(|_| "invalid TSPL barcode header")?;
+    let value = line[start..].trim_ascii();
+    let raw = value
+        .strip_prefix(b"\"")
+        .and_then(|s| s.strip_suffix(b"\""))
+        .unwrap_or(value);
+    Ok((header.to_owned(), quoted::decode(raw)))
 }
 
 fn split_tspl_args(input: &str) -> Vec<String> {
@@ -865,38 +888,59 @@ fn parse_barcode(line: &str, state: &mut TsplState) -> Result<(), String> {
     let position = state.position(x, y);
     let width_ratio = (wide as f64 / narrow as f64).max(1.0);
 
+    let retail = match code_type.as_str() {
+        "EAN13" => Some((Retail::Ean13, 0)),
+        "EAN13+2" => Some((Retail::Ean13, 2)),
+        "EAN13+5" => Some((Retail::Ean13, 5)),
+        "EAN8" => Some((Retail::Ean8, 0)),
+        "EAN8+2" => Some((Retail::Ean8, 2)),
+        "EAN8+5" => Some((Retail::Ean8, 5)),
+        "UPCA" => Some((Retail::Upca, 0)),
+        "UPCA+2" => Some((Retail::Upca, 2)),
+        "UPCA+5" | "UPA+5" => Some((Retail::Upca, 5)),
+        "UPCE" => Some((Retail::Upce { check_digit: true }, 0)),
+        "UPCE+2" => Some((Retail::Upce { check_digit: true }, 2)),
+        "UPCE+5" | "UPE+5" => Some((Retail::Upce { check_digit: true }, 5)),
+        _ => None,
+    };
+    let field = |position| super::super::linear::LinearField {
+        position,
+        orientation,
+        module: narrow,
+        height,
+        ratio: width_ratio,
+        caption: line.then_some(line_alignment),
+    };
+    if let Some((kind, extra)) = retail {
+        state
+            .elements
+            .extend(kind.elements(field(position), data, extra)?);
+        return Ok(());
+    }
+
     let element = match code_type.as_str() {
-        "128" | "128M" => LabelElement::Barcode128(Barcode128WithData {
-            reverse_print: ReversePrint::default(),
-            barcode: Barcode128 {
-                orientation,
-                height,
-                line,
-                line_above: false,
-                check_digit: false,
-                mode: BarcodeMode::Automatic,
-            },
-            width: narrow,
-            position,
-            line_alignment,
-            data,
-        }),
-        "EAN128" | "EAN128M" => LabelElement::Barcode128(Barcode128WithData {
-            reverse_print: ReversePrint::default(),
-            barcode: Barcode128 {
-                orientation,
-                height,
-                line,
-                line_above: false,
-                check_digit: false,
-                mode: BarcodeMode::Ucc,
-            },
-            width: narrow,
-            position,
-            line_alignment,
-            data,
-        }),
-        "39" | "39C" => LabelElement::Barcode39(Barcode39WithData {
+        "128" | "128M" | "EAN128" | "EAN128M" | "EAN14" => {
+            let (mode, codewords, data) = super::barcode::code128(&code_type, data)?;
+            LabelElement::Barcode128(Barcode128WithData {
+                caption_style: Default::default(),
+                reverse_print: ReversePrint::default(),
+                barcode: Barcode128 {
+                    orientation,
+                    height,
+                    line,
+                    line_above: false,
+                    check_digit: false,
+                    mode,
+                },
+                width: narrow,
+                position,
+                line_alignment,
+                codewords,
+                data,
+            })
+        }
+        "39" | "39C" | "39S" => LabelElement::Barcode39(Barcode39WithData {
+            caption_style: Default::default(),
             reverse_print: ReversePrint::default(),
             barcode: Barcode39 {
                 orientation,
@@ -909,61 +953,51 @@ fn parse_barcode(line: &str, state: &mut TsplState) -> Result<(), String> {
             width_ratio,
             position,
             line_alignment,
-            data,
-        }),
-        "EAN13" => LabelElement::BarcodeEan13(BarcodeEan13WithData {
-            reverse_print: ReversePrint::default(),
-            barcode: BarcodeEan13 {
-                orientation,
-                height,
-                line,
-                line_above: false,
+            // PLUS printers switch to Full ASCII when the basic alphabet
+            // cannot represent the field. 39S always uses the basic set.
+            data: if code_type != "39S"
+                && data.bytes().any(|c| {
+                    !c.is_ascii_uppercase() && !c.is_ascii_digit() && !b" -.$/+%".contains(&c)
+                }) {
+                super::super::linear::full_code39(&data)?
+            } else {
+                data
             },
-            width: narrow,
-            position,
-            data,
         }),
-        "EAN8" => LabelElement::BarcodeEan8(BarcodeEan8WithData {
-            reverse_print: ReversePrint::default(),
-            barcode: BarcodeEan8 {
-                orientation,
-                height,
-                line,
-                line_above: false,
-            },
-            width: narrow,
-            position,
-            data,
-        }),
-        "UPCA" => LabelElement::BarcodeUca(BarcodeUcaWithData {
-            reverse_print: ReversePrint::default(),
-            barcode: BarcodeUca {
-                orientation,
-                height,
-                line,
-                line_above: false,
-            },
-            width: narrow,
-            position,
-            data,
-        }),
-        // The shared encoder adds a check digit to odd-length input. Plain
-        // TSPL "25" accepts digit pairs and must encode them verbatim.
+        // Plain interleaved data already consists of complete digit pairs.
         "25" if data.is_empty()
             || !data.len().is_multiple_of(2)
             || !data.bytes().all(|b| b.is_ascii_digit()) =>
         {
             return Err("TSPL BARCODE 25 requires an even number of decimal digits".into());
         }
-        // ITF14 includes a check digit; its bearer bars are not modeled.
-        "25" | "ITF14" => LabelElement::Barcode2of5(Barcode2of5WithData {
+        "25C" if data.len().is_multiple_of(2) || !data.bytes().all(|b| b.is_ascii_digit()) => {
+            return Err("TSPL BARCODE 25C requires an odd number of decimal digits".into());
+        }
+        "ITF14" if !matches!(data.len(), 13 | 14) || !data.bytes().all(|b| b.is_ascii_digit()) => {
+            return Err("TSPL ITF14 requires thirteen digits or a complete GTIN-14".into());
+        }
+        "ITF14"
+            if data.len() == 14
+                && !data.ends_with(crate::barcodes::code128::gs1_mod10_check(&data[..13])) =>
+        {
+            return Err("TSPL ITF14 check digit does not match its data".into());
+        }
+        // ITF14 bearer bars are not modeled.
+        "25" | "25C" | "ITF14" => LabelElement::Barcode2of5(Barcode2of5WithData {
+            caption_style: Default::default(),
+            check_handling: if code_type == "ITF14" && data.len() == 14 {
+                crate::elements::barcode_2of5::CheckDigitHandling::Supplied
+            } else {
+                Default::default()
+            },
             reverse_print: ReversePrint::default(),
             barcode: Barcode2of5 {
                 orientation,
                 height,
                 line,
                 line_above: false,
-                check_digit: code_type == "ITF14",
+                check_digit: code_type != "25",
             },
             width: narrow,
             width_ratio,
@@ -971,7 +1005,26 @@ fn parse_barcode(line: &str, state: &mut TsplState) -> Result<(), String> {
             line_alignment,
             data,
         }),
-        _ => return Err(format!("unsupported TSPL barcode type {}", code_type)),
+        "CODA" => field(position).codabar(&data, false)?,
+        _ => {
+            use crate::elements::barcode_symbol::{BarcodeKind::*, PostalCode};
+            let kind = match code_type.as_str() {
+                "93" => Code93,
+                "11" => Code11 {
+                    checks: if data.len() <= 10 { 1 } else { 2 },
+                },
+                "25I" => Industrial2of5,
+                "25S" => Standard2of5,
+                "MSI" => Msi { check: b'A' },
+                "MSIC" => Msi { check: b'B' },
+                "PLESSEY" => Plessey,
+                "POST" if matches!(data.len(), 5 | 9 | 11) => Postal(PostalCode::Postnet),
+                "POST" => return Err("TSPL POST requires 5, 9 or 11 digits".into()),
+                "PLANET" => Postal(PostalCode::Planet),
+                _ => return Err(format!("unsupported TSPL barcode type {}", code_type)),
+            };
+            field(position).symbol(kind, &data)?
+        }
     };
 
     state.elements.push(element);
@@ -1076,12 +1129,12 @@ fn parse_dmatrix(line: &str, state: &mut TsplState) -> Result<(), String> {
     Ok(())
 }
 
-fn parse_qrcode(line: &str, state: &mut TsplState) -> Result<(), String> {
+fn parse_qrcode(line: &str, content: Vec<u8>, state: &mut TsplState) -> Result<(), String> {
     let args = command_args(line, "QRCODE");
-    if args.len() < 7 {
+    if args.len() < 6 {
         return Err(format!(
             "TSPL QRCODE command requires at least 7 parameters, got {}",
-            args.len()
+            args.len() + 1
         ));
     }
     let x = parse_i32_arg(&args[0]).unwrap_or(0);
@@ -1090,22 +1143,32 @@ fn parse_qrcode(line: &str, state: &mut TsplState) -> Result<(), String> {
     // fall back to M as well (see apply path below).
     let level = args[2].chars().next().unwrap_or('M').to_ascii_uppercase();
     let magnification = parse_i32_arg(&args[3]).unwrap_or(1).clamp(1, 10);
-    // Input mode (A/N/M automatic-numeric-alphanumeric/B): the encoder
-    // selects compaction automatically, so the mode is accepted and unused.
     let orientation = tspl_rotation(&args[5]);
-    let content = args.last().cloned().unwrap_or_default();
     if content.is_empty() {
         return Ok(());
     }
+
+    let mut barcode = BarcodeQr::new(magnification, orientation);
+    for option in &args[6..] {
+        if let [b'S' | b's', digit @ b'0'..=b'7'] = option.trim().as_bytes() {
+            barcode.encoding.mask = Some(*digit - b'0');
+        }
+    }
+    let content = if args[4].eq_ignore_ascii_case("M") {
+        use super::super::qr_segments::{manual, SegmentInput};
+        let parsed = manual(&content, Some(b'!'), SegmentInput::UnicodeKanji)?;
+        let text = parsed.text();
+        barcode.encoding.segments = parsed.segments;
+        text
+    } else {
+        super::super::qr_segments::automatic(&content, &mut barcode.encoding)
+    };
 
     state
         .elements
         .push(LabelElement::BarcodeQr(BarcodeQrWithData {
             reverse_print: ReversePrint::default(),
-            barcode: BarcodeQr {
-                magnification,
-                orientation,
-            },
+            barcode,
             height: 0,
             position: state.position(x, y),
             data: content,
@@ -1213,50 +1276,21 @@ pub(super) fn counted_payload(
     (start..end, end)
 }
 
-fn parse_pdf417_raw(header: &str, data: &[u8], state: &mut TsplState) -> Result<(), String> {
+fn parse_pdf417(header: &str, content: Vec<u8>, state: &mut TsplState) -> Result<(), String> {
     let flat = header.replace(['\r', '\n'], " ");
     let args = command_args(&flat, "PDF417");
-    if args.len() < 6 {
+    if args.len() < 5 {
         return Err(format!(
             "TSPL PDF417 command requires at least 6 parameters, got {}",
-            args.len()
+            args.len() + 1
         ));
     }
-    let content = std::str::from_utf8(data)
-        .map_err(|_| "TSPL PDF417 non-UTF-8 binary payloads are not supported")?
-        .to_owned();
-    push_pdf417(&args, content, args.len(), state)
-}
-
-fn parse_pdf417(line: &str, state: &mut TsplState) -> Result<(), String> {
-    let args = command_args(line, "PDF417");
-    if args.len() < 6 {
-        return Err(format!(
-            "TSPL PDF417 command requires at least 6 parameters, got {}",
-            args.len()
-        ));
-    }
-
-    let content = args.last().cloned().unwrap_or_default();
-    let options_end = args.len().saturating_sub(1);
-    push_pdf417(&args, content, options_end, state)
-}
-
-/// `options_end` is where the option list stops inside `args`: for the
-/// comma form the trailing argument is the content, so it is
-/// `args.len() - 1`; for the raw `L<len>` form every remaining argument is
-/// an option (the content came from the byte cursor).
-fn push_pdf417(
-    args: &[String],
-    content: String,
-    options_end: usize,
-    state: &mut TsplState,
-) -> Result<(), String> {
     let x = parse_i32_arg(&args[0]).unwrap_or(0);
     let y = parse_i32_arg(&args[1]).unwrap_or(0);
     let expected_height = parse_i32_arg(&args[3]).unwrap_or(10).max(1);
     let orientation = tspl_rotation(&args[4]);
     let mut barcode = BarcodePdf417 {
+        binary_compaction: false,
         orientation,
         row_height: 0,
         security: 0,
@@ -1267,18 +1301,21 @@ fn push_pdf417(
         by_height: expected_height,
     };
 
-    for option in &args[5..options_end] {
+    for option in &args[5..] {
         apply_pdf417_option(option, &mut barcode);
     }
 
-    state
-        .elements
-        .push(LabelElement::BarcodePdf417(BarcodePdf417WithData {
-            reverse_print: ReversePrint::default(),
+    if !barcode.binary_compaction && std::str::from_utf8(&content).is_err() {
+        return Err("TSPL PDF417 non-UTF-8 payload requires P1".into());
+    }
+    state.elements.push(LabelElement::BarcodePdf417(
+        BarcodePdf417WithData::from_bytes(
             barcode,
-            position: state.position(x, y),
-            data: content,
-        }));
+            state.position(x, y),
+            ReversePrint::default(),
+            content,
+        ),
+    ));
     Ok(())
 }
 
@@ -1324,6 +1361,7 @@ fn apply_pdf417_pair(letter: u8, digits: &str, barcode: &mut BarcodePdf417) {
     }
     let value = digits.parse::<i32>().unwrap_or(0);
     match letter {
+        b'P' => barcode.binary_compaction = value == 1,
         b'E' => barcode.security = value.clamp(0, 8),
         b'W' => barcode.module_width = value.max(1),
         b'H' => barcode.row_height = value.max(1),

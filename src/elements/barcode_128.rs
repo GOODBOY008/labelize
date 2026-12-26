@@ -1,3 +1,4 @@
+use super::barcode_symbol::CaptionStyle;
 use super::field_alignment::FieldAlignment;
 use super::field_orientation::FieldOrientation;
 use super::label_position::LabelPosition;
@@ -32,5 +33,9 @@ pub struct Barcode128WithData {
     /// to the barcode (ZPL/Labelary calibration centers it; TSC BARCODE
     /// exposes left/center/right).
     pub line_alignment: FieldAlignment,
+    pub caption_style: CaptionStyle,
+    /// Explicit start and data codewords, without Mod 103 or the stop pattern.
+    /// When present, `data` provides the human-readable caption.
+    pub codewords: Option<Vec<u8>>,
     pub data: String,
 }

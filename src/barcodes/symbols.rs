@@ -265,7 +265,7 @@ pub(crate) fn encode(
     caption.retain(|c| !c.is_control());
     match *kind {
         Code93 if caption_checks => caption.push_str(&super::check_text::code93(data)),
-        Msi { check } if caption_checks => caption.push_str(&super::check_text::msi(data, check)),
+        Msi { check } if caption_checks => caption.push_str(&super::check_text::msi(data, check)?),
         Plessey if caption_checks => caption.push_str(&super::check_text::plessey(data)),
         Logmars => caption.push(super::check_text::mod43(data)),
         _ => {}

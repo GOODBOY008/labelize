@@ -1581,6 +1581,7 @@ impl ZplParser {
         let parts = self.parameters(command, "^B7");
         let scale = self.printer.unit_scale();
         let mut bc = BarcodePdf417 {
+            binary_compaction: false,
             orientation: self.printer.default_orientation,
             row_height: 0,
             security: 0,
@@ -1598,13 +1599,13 @@ impl ZplParser {
         if let Some(v) = parts.get(1).and_then(|s| parse_int_scaled(s, scale)) {
             bc.row_height = v;
         }
-        if let Some(v) = parts.get(2).and_then(|s| parse_int(s)) {
+        if let Some(v @ 0..=8) = parts.get(2).and_then(|s| parse_int(s)) {
             bc.security = v;
         }
-        if let Some(v) = parts.get(3).and_then(|s| parse_int(s)) {
+        if let Some(v @ 1..=30) = parts.get(3).and_then(|s| parse_int(s)) {
             bc.columns = v;
         }
-        if let Some(v) = parts.get(4).and_then(|s| parse_int(s)) {
+        if let Some(v @ 3..=90) = parts.get(4).and_then(|s| parse_int(s)) {
             bc.rows = v;
         }
         if let Some(s) = parts.get(5)
@@ -1620,7 +1621,7 @@ impl ZplParser {
         let parts = self.parameters(command, "^BO");
         let mut bc = BarcodeAztec {
             orientation: self.printer.default_orientation,
-            magnification: 0,
+            magnification: self.printer.matrix_magnification(),
             size: 0,
         };
         if let Some(s) = parts.first()
@@ -1628,7 +1629,7 @@ impl ZplParser {
         {
             bc.orientation = to_field_orientation(s.as_bytes()[0]);
         }
-        if let Some(v) = parts.get(1).and_then(|s| parse_int(s)) {
+        if let Some(v @ 1..=10) = parts.get(1).and_then(|s| parse_int(s)) {
             bc.magnification = v;
         }
         if let Some(v) = parts.get(3).and_then(|s| parse_int(s)) {
@@ -1691,13 +1692,20 @@ impl ZplParser {
 
     fn parse_barcode_qr(&mut self, command: &str) {
         let parts = self.parameters(command, "^BQ");
-        let mut bc = BarcodeQr {
-            magnification: 1,
-            orientation: FieldOrientation::Normal,
-        };
-        if let Some(v) = parts.get(2).and_then(|s| parse_int(s)) {
-            bc.magnification = v.clamp(1, 100);
+        let mut bc = BarcodeQr::new(
+            self.printer.matrix_magnification(),
+            FieldOrientation::Normal,
+        );
+        if let Some(v @ 1..=100) = parts.get(2).and_then(|s| parse_int(s)) {
+            bc.magnification = v;
         }
+        bc.encoding.default_level = parts
+            .get(3)
+            .map(|s| super::qr_payload::command_level(s.trim()));
+        bc.encoding.mask = parts
+            .get(4)
+            .and_then(|s| s.trim().parse::<u8>().ok())
+            .filter(|&index| index < 8);
         self.printer.next_element_field_element = Some(Box::new(LabelElement::BarcodeQrConfig(bc)));
     }
 

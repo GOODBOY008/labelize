@@ -169,6 +169,7 @@ pub fn encode(content: &str, height: i32, bar_width: i32) -> Result<Ean13Symbol,
     // End guard: modules 92-94
     let is_guard_module = |m: usize| -> bool { m <= 2 || (45..=49).contains(&m) || m >= 92 };
 
+    super::check_dimensions(module_count as u64 * bw as u64, total_height as u64)?;
     let iw = module_count * bw;
     let black = Rgba([0, 0, 0, 255]);
     let mut img = RgbaImage::from_pixel(iw as u32, total_height as u32, Rgba([0, 0, 0, 0]));

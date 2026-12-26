@@ -186,8 +186,8 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `aztec_ec_3_ec70` | Aztec encoder pattern differences, EC 70% |
 | `aztec_ec_4_ec95` | Aztec encoder pattern differences, EC 95% |
 | `barcode128_default_width` | Sub-pixel barcode bars |
-| `barcode128_line` | Sub-pixel positioning |
-| `barcode128_line_above` | Sub-pixel positioning |
+| `barcode128_line` | Six-module interpretation line below the bars |
+| `barcode128_line_above` | Six-module interpretation line above the bars |
 | `barcode128_mode_a` | Sub-pixel positioning |
 | `barcode128_mode_d` | Sub-pixel barcode bars |
 | `barcode128_mode_n` | Sub-pixel positioning |
@@ -198,7 +198,8 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `cf_font_designator` | ^CF default font metrics |
 | `cf_font_no_orientation` | ^CF default font metrics |
 | `cjk_font0_ci28` | With `^CI28`, font 0 advances through blank CJK glyphs like Labelary. See `tuning::FONT0_MISSING_GLYPH_ADVANCE_EM`. The Latin prefix has different font metrics. |
-| `code128_mode_d_fnc1` | Code128 mode D FNC1 display |
+| `code128_invocations` | Literal escapes, functions, subset switches and shifts. Differences remain in the captions. |
+| `code128_mode_d_fnc1` | Mode D hides FNC1 in the fitted interpretation line. |
 | `cp850_hex_chars` | Code page 850 hex escapes |
 | `datamatrix_dimensions` | [ECC 200 dimensions](DATAMATRIX.md#ecc-200-dimensions) and row-only capacity boundary |
 | `dein_ticket_packliste` | Real German packing list with font-1 ^FB L/J text and font 0. Glyph shapes and edge coverage differ. |
@@ -223,6 +224,7 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `font_t` | Bitmap font T (48x42 base, DejaVu Mono Bold substitute) |
 | `font_u` | Bitmap font U (59x53 base, DejaVu Mono Bold substitute) |
 | `font_v` | Bitmap font V (80x71 base, DejaVu Mono Bold substitute) |
+| `fractional_widths` | Exact wide and narrow runs for 48 ZPL fields at fractional `^BY` ratios |
 | `gb_0_height` | Horizontal graphic box with zero height |
 | `gb_0_width` | Vertical graphic box with zero width |
 | `gb_normal` | Graphic box with nonzero width and height |
@@ -233,9 +235,12 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `gd_thin_r` | Sub-pixel positioning |
 | `ge_ellipse` | The `^GE` ring matches. The Labelary rasterizer cap differs slightly. |
 | `gs` | Graphic symbol font |
+| `gs1_modes` | Shipping case, GTIN and SSCC checks with grouped and rotated captions |
 | `inpost_qr` | Isolated InPost pickup code, version 3-Q |
+| `linear_checks` | Interleaved 2 of 5 Mod 10 and Code 39 Mod 43 with captions and rotations |
 | `lowercase_orientation` | Lowercase single-letter params (^FWr, ^BCr, ^A0r, ^FB c, y/n) — issue #104 |
 | `lt_ls` | `^LT` and `^LS` also shift UPC-E. Residual differences are in text and caption edges. |
+| `matrix_modes` | Exact QR and Aztec defaults, Runes and compact/full layers |
 | `maxicode_default_mode2` | MaxiCode mode 2 module placement |
 | `maxicode_mode3_bytes` | Labelary mode 3 reference with a space-padded postcode and three high bytes in the secondary message |
 | `maxicode_mode4` | MaxiCode mode 4 module placement |
@@ -243,6 +248,8 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `mu_dpi_conversion` | ^MU dpi conversion + font metrics |
 | `mu_millimeters` | ^MU millimeter units + font metrics |
 | `pdf417_basic` | PDF417 compaction matches the Labelary reference |
+| `pdf417_modes` | Exact full and truncated symbols, explicit control bytes, quoted backslashes and binary data |
+| `pdf417_shapes` | Exact row and column constraints, padding and omission of impossible symbols |
 | `postnl_qr` | Isolated PostNL QR |
 | `print_mirror` | [Print mirror](RENDERING_NOTES.md#print-mirror) on the full label |
 | `print_mirror_inverted` | [Print mirror](RENDERING_NOTES.md#print-mirror) with inverted orientation |
@@ -308,7 +315,7 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `tspl_real_probe_full` | Labelixa skips the `REVERSE` band (about 2.4 percentage points). See [TSPL baselines](TSPL_BASELINES.md) for the vertical multiplier issue. |
 | `tspl_real_probe_text` | labelixa reference (filament-db probe) |
 | `tspl_real_sklad` | Labelixa capture with literal `${placeholder}` text |
-| `tspl_real_te210` | TSC TE210 hardware capture. Labelixa skips ITF14. |
+| `tspl_real_te210` | Labelixa skips ITF14. Labelize prints the symbol and the complete 14-digit caption including the calculated check digit. |
 | `tspl_shipping` | Renderer snapshot on an 812×480 canvas |
 | `tspl_spec_direction_0` | Analytical 41×27 dot mask for the offset mark rotated 180° |
 | `tspl_spec_direction_1` | Analytical 41×27 dot mask for the upright offset mark |

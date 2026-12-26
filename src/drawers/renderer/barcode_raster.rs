@@ -67,7 +67,9 @@ fn raster(
                 0
             };
             let w = if postal.is_some() {
-                (m.width() as u32 / 2).saturating_mul(bar_pitch) + module
+                (m.width() as u32 / 2)
+                    .saturating_mul(bar_pitch)
+                    .saturating_add(module)
             } else {
                 (m.width() as u32).saturating_mul(module)
             };
