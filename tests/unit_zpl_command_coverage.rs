@@ -146,6 +146,33 @@ fn each_extra_barcode_draws_a_symbol() {
 }
 
 #[test]
+fn ean13_wide_modules_use_ocr_b_below_the_bars() {
+    let page = pixels(b"^XA^FO60,40^BY4^BEN,200,Y^FD590123412345^FS^XZ");
+    // Labelary places the leading 5 to the left of the start guard at x=60.
+    let leading = image::imageops::crop_imm(&page, 0, 240, 60, 40).to_image();
+    assert_eq!(crop_ink(leading).dimensions(), (12, 21));
+
+    let bars = pixels(b"^XA^FO60,40^BY4^BEN,200,N^FD590123412345^FS^XZ");
+    let end = (240 * page.width()) as usize;
+    assert!(page.as_raw()[..end] == bars.as_raw()[..end]);
+}
+
+#[test]
+fn msi_uses_the_current_wide_to_narrow_ratio() {
+    let page = pixels(
+        b"^XA^FO40,40^BY2,3^BMN,B,80,Y^FD123456^FS\
+          ^FO40,160^BY2,2^BMN,B,80,Y^FD123456^FS\
+          ^FO40,280^BY2,2.5^BMN,B,80,Y^FD123456^FS^XZ",
+    );
+    // Six digits, a Mod 10 check digit and the guards give 31 narrow and 30 wide runs.
+    for (y, width) in [(80, 242), (200, 182), (320, 212)] {
+        let mut ink = (0..page.width()).filter(|&x| page.get_pixel(x, y)[0] == 0);
+        assert_eq!(ink.next(), Some(40));
+        assert_eq!(ink.next_back(), Some(40 + width - 1), "row {y}");
+    }
+}
+
+#[test]
 fn downloaded_objects_and_true_type_faces_reach_the_renderer() {
     let font = include_bytes!("../src/assets/fonts/DejaVuSansMono.ttf");
     let hex: String = font.iter().map(|x| format!("{x:02x}")).collect();

@@ -327,9 +327,9 @@ fn draw_barcode_ean13(
     bc: &crate::elements::barcode_ean13::BarcodeEan13WithData,
 ) -> Result<(), String> {
     let sym = barcodes::ean13::encode(&bc.data, bc.barcode.height, bc.width)?;
-    let img = sym.image.clone();
+    let img = &sym.image;
     let pos =
-        adjust_image_typeset_position(&img, &bc.position, bc.barcode.orientation, canvas.height());
+        adjust_image_typeset_position(img, &bc.position, bc.barcode.orientation, canvas.height());
     // For 90°/180° rotations the guard extension hangs on the far side of the
     // data block, keeping the data-block origin at the field origin (Labelary).
     let mut bar_pos = pos.clone();
@@ -338,9 +338,9 @@ fn draw_barcode_ean13(
         FieldOrientation::Rotated180 => bar_pos.y -= sym.guard_height as i32,
         _ => {}
     }
-    overlay_with_rotation(canvas, &img, &bar_pos, bc.barcode.orientation);
+    overlay_with_rotation(canvas, img, &bar_pos, bc.barcode.orientation);
 
-    if bc.barcode.line {
+    if bc.barcode.line && bc.width <= 2 && !bc.barcode.line_above {
         let mw = bc.width.max(1) as f32;
         let chars: Vec<char> = sym.digits.iter().map(|d| char::from(b'0' + d)).collect();
         // Number-system digit left of the bars; digits 2..7 and 8..13 (incl.
@@ -348,17 +348,26 @@ fn draw_barcode_ean13(
         let mut centers = vec![pos.x as f32 - 6.5 * mw];
         centers.extend((0..6).map(|i| pos.x as f32 + mw * (7.0 + 6.6 * i as f32)));
         centers.extend((0..6).map(|j| pos.x as f32 + mw * (53.2 + 6.6 * j as f32)));
-        draw_module_centered_interpretation_line(
+        draw_narrow_retail_caption(
             canvas,
             &chars,
             &centers,
             &pos,
-            &img,
+            img,
             bc.barcode.orientation,
-            bc.barcode.line_above,
             bc.width,
             sym.image.height() as i32 - sym.guard_height as i32,
         );
+    } else if bc.barcode.line {
+        let mut caption = RetailCaption::new(
+            bc.width,
+            bc.barcode.line_above.then_some(10.5),
+            img.height() - sym.guard_height,
+        );
+        caption.number_system(sym.digits[0]);
+        caption.group(&sym.digits[1..7], 5..44);
+        caption.group(&sym.digits[7..], 51..90);
+        caption.draw(canvas, &pos, img.width(), bc.barcode.orientation)?;
     }
     Ok(())
 }
@@ -368,9 +377,9 @@ fn draw_barcode_ean8(
     bc: &crate::elements::barcode_ean8::BarcodeEan8WithData,
 ) -> Result<(), String> {
     let sym = barcodes::ean8::encode(&bc.data, bc.barcode.height, bc.width)?;
-    let img = sym.image.clone();
+    let img = &sym.image;
     let pos =
-        adjust_image_typeset_position(&img, &bc.position, bc.barcode.orientation, canvas.height());
+        adjust_image_typeset_position(img, &bc.position, bc.barcode.orientation, canvas.height());
     // 90°/180°: guard hangs on the far side; data origin stays at the field
     // origin (Labelary behavior).
     let mut bar_pos = pos.clone();
@@ -379,9 +388,9 @@ fn draw_barcode_ean8(
         FieldOrientation::Rotated180 => bar_pos.y -= sym.guard_height as i32,
         _ => {}
     }
-    overlay_with_rotation(canvas, &img, &bar_pos, bc.barcode.orientation);
+    overlay_with_rotation(canvas, img, &bar_pos, bc.barcode.orientation);
 
-    if bc.barcode.line {
+    if bc.barcode.line && bc.width <= 2 && !bc.barcode.line_above {
         let mw = bc.width.max(1) as f32;
         let chars: Vec<char> = sym.digits.iter().map(|d| char::from(b'0' + d)).collect();
         // Left digits under modules 3..30, right digits under 36..63.
@@ -389,17 +398,25 @@ fn draw_barcode_ean8(
             .map(|i| pos.x as f32 + mw * (6.5 + 7.0 * i as f32))
             .chain((0..4).map(|j| pos.x as f32 + mw * (39.5 + 7.0 * j as f32)))
             .collect();
-        draw_module_centered_interpretation_line(
+        draw_narrow_retail_caption(
             canvas,
             &chars,
             &centers,
             &pos,
-            &img,
+            img,
             bc.barcode.orientation,
-            bc.barcode.line_above,
             bc.width,
             sym.image.height() as i32 - sym.guard_height as i32,
         );
+    } else if bc.barcode.line {
+        let mut caption = RetailCaption::new(
+            bc.width,
+            bc.barcode.line_above.then_some(11.5),
+            img.height() - sym.guard_height,
+        );
+        caption.group(&sym.digits[..4], 5..30);
+        caption.group(&sym.digits[4..], 37..62);
+        caption.draw(canvas, &pos, img.width(), bc.barcode.orientation)?;
     }
     Ok(())
 }
@@ -409,9 +426,9 @@ fn draw_barcode_upca(
     bc: &crate::elements::barcode_upca::BarcodeUcaWithData,
 ) -> Result<(), String> {
     let sym = barcodes::upca::encode(&bc.data, bc.barcode.height, bc.width)?;
-    let img = sym.image.clone();
+    let img = &sym.image;
     let pos =
-        adjust_image_typeset_position(&img, &bc.position, bc.barcode.orientation, canvas.height());
+        adjust_image_typeset_position(img, &bc.position, bc.barcode.orientation, canvas.height());
     // 90°/180°: guard hangs on the far side; data origin stays at the field
     // origin (Labelary behavior).
     let mut bar_pos = pos.clone();
@@ -420,9 +437,9 @@ fn draw_barcode_upca(
         FieldOrientation::Rotated180 => bar_pos.y -= sym.guard_height as i32,
         _ => {}
     }
-    overlay_with_rotation(canvas, &img, &bar_pos, bc.barcode.orientation);
+    overlay_with_rotation(canvas, img, &bar_pos, bc.barcode.orientation);
 
-    if bc.barcode.line {
+    if bc.barcode.line && bc.width <= 2 && !bc.barcode.line_above {
         let mw = bc.width.max(1) as f32;
         let chars: Vec<char> = sym
             .digits
@@ -437,17 +454,27 @@ fn draw_barcode_upca(
         centers.extend((0..5).map(|i| pos.x as f32 + mw * (13.5 + 7.0 * i as f32)));
         centers.extend((0..5).map(|j| pos.x as f32 + mw * (53.5 + 7.0 * j as f32)));
         centers.push(pos.x as f32 + 99.0 * mw);
-        draw_module_centered_interpretation_line(
+        draw_narrow_retail_caption(
             canvas,
             &chars,
             &centers,
             &pos,
-            &img,
+            img,
             bc.barcode.orientation,
-            bc.barcode.line_above,
             bc.width,
             sym.image.height() as i32 - sym.guard_height as i32,
         );
+    } else if bc.barcode.line {
+        let mut caption = RetailCaption::new(
+            bc.width,
+            bc.barcode.line_above.then_some(13.5),
+            img.height() - sym.guard_height,
+        );
+        caption.number_system(sym.digits[0]);
+        caption.group(&sym.digits[1..6], 12..44);
+        caption.group(&sym.digits[6..], 51..83);
+        caption.check_digit(sym.check_digit, 97);
+        caption.draw(canvas, &pos, img.width(), bc.barcode.orientation)?;
     }
     Ok(())
 }
@@ -472,138 +499,168 @@ fn draw_barcode_upce(
     overlay_with_rotation(canvas, img, &bar_pos, bc.barcode.orientation);
 
     if bc.barcode.line {
-        draw_upce_caption(canvas, bc, &sym, &pos)?;
+        let mut caption = RetailCaption::new(
+            bc.width,
+            bc.barcode.line_above.then_some(3.5),
+            sym.data_height,
+        );
+        caption.number_system(sym.number_system);
+        caption.group(&sym.digits, 5..44);
+        if bc.barcode.check_digit {
+            caption.check_digit(sym.check_digit, 53);
+        }
+        caption.draw(canvas, &pos, img.width(), bc.barcode.orientation)?;
     }
     Ok(())
 }
 
-/// Digit centers in local dots relative to the top-left of the data bars.
-struct UpceCaption {
+/// EAN/UPC interpretation lines share a font and baseline. Positions are
+/// relative to the data bars so the entire caption rotates with the symbol.
+struct RetailCaption {
+    mw: f32,
+    above_first: Option<f32>,
+    data_height: i32,
+    cell: f32,
+    inset: f32,
+    digits: Vec<(u8, f32)>,
     face: LayoutFont,
     scale: PxScale,
     baseline: i32,
-    number_system: f32,
-    first: f32,
-    pitch: f32,
-    check: f32,
 }
 
-fn upce_caption(module_width: i32, above: bool, data_height: i32) -> UpceCaption {
-    let mw = module_width.max(1) as f32;
-    // Small captions use a dotted mono zero and seven ink rows per module.
-    let size = mw.min(10.0);
-    let mono = PxScale {
-        x: 11.3 * size,
-        y: 11.1 * size,
-    };
-    if above {
-        // All eight cells sit above the symbol in one evenly spaced row.
-        UpceCaption {
-            face: LayoutFont::Resident(FontFace::Mono),
-            scale: mono,
-            baseline: -8 - 2 * size as i32,
-            number_system: 3.5 * mw,
-            first: 9.5 * mw,
-            pitch: 6.0 * mw,
-            check: 45.5 * mw,
-        }
-    } else if mw <= 2.0 {
-        UpceCaption {
-            face: LayoutFont::Resident(FontFace::Mono),
-            scale: mono,
-            baseline: data_height + 4 + 7 * mw as i32,
-            number_system: -8.5 * mw,
-            first: 7.5 * mw,
-            pitch: 6.6 * mw,
-            check: 55.5 * mw,
-        }
-    } else {
-        // Below the bars Labelary uses two fixed OCR-B sizes. Distribute
-        // the six inner cells between the guards, independently of the
-        // number system and the optional check digit outside them.
-        let (factor, baseline) = if mw < 8.0 { (1.0, 27) } else { (2.0, 50) };
-        let cell = 20.0 * factor;
-        UpceCaption {
-            face: LayoutFont::Supplied(crate::assets::FONT_OCR_B_DIGITS.clone()),
-            scale: PxScale::from(35.4 * factor),
-            baseline: data_height + baseline,
-            number_system: -5.0 * mw - 12.5 * factor,
-            first: 5.0 * mw + 7.5 * factor,
-            pitch: (39.0 * mw - cell) / 5.0,
-            check: 53.0 * mw + 7.5 * factor,
+impl RetailCaption {
+    /// Above the bars, all digits form one row at a six-module pitch.
+    /// Below, Labelary uses small mono cells or one of two fixed OCR-B sizes.
+    fn new(module_width: i32, above_first: Option<f32>, data_height: u32) -> Self {
+        let mw = module_width.max(1) as f32;
+        let data_height = data_height as i32;
+        let (face, scale, baseline, cell, inset) = if above_first.is_some() || mw <= 2.0 {
+            let size = mw.min(10.0);
+            let baseline = if above_first.is_some() {
+                -8 - 2 * size as i32
+            } else {
+                data_height + 4 + 7 * size as i32
+            };
+            (
+                LayoutFont::Resident(FontFace::Mono),
+                PxScale {
+                    x: 11.3 * size,
+                    y: 11.1 * size,
+                },
+                baseline,
+                6.0 * mw,
+                2.5 * mw,
+            )
+        } else {
+            let (factor, baseline) = if mw < 8.0 { (1.0, 27) } else { (2.0, 50) };
+            (
+                LayoutFont::Supplied(crate::assets::FONT_OCR_B_DIGITS.clone()),
+                PxScale::from(35.4 * factor),
+                data_height + baseline,
+                20.0 * factor,
+                7.45 * factor,
+            )
+        };
+        Self {
+            mw,
+            above_first,
+            data_height,
+            cell,
+            inset,
+            digits: Vec::with_capacity(13),
+            face,
+            scale,
+            baseline,
         }
     }
-}
 
-/// Rotate about the data bars so hiding the check digit does not move
-/// the other digits or change the gap to the data bars.
-fn draw_upce_caption(
-    canvas: &mut BarcodeLayout,
-    bc: &crate::elements::barcode_upce::BarcodeUcpeWithData,
-    sym: &barcodes::upce::UpceSymbol,
-    pos: &LabelPosition,
-) -> Result<(), String> {
-    let caption = upce_caption(bc.width, bc.barcode.line_above, sym.data_height as i32);
-    let font = FontRef::try_from_slice(caption.face.ttf_data()).map_err(|e| e.to_string())?;
-    let scaled = font.as_scaled(caption.scale);
-    let half_cell = scaled.h_advance(font.glyph_id('0')) / 2.0;
-    let left = (caption.number_system - half_cell).floor() as i32;
-    let width = (caption.check + half_cell).ceil() as i32 - left;
-    let ascent = scaled.ascent().ceil();
-    let top = caption.baseline - ascent as i32;
-    let height = (ascent - scaled.descent()).ceil() as i32;
-    let digits = std::iter::once((sym.number_system, caption.number_system))
-        .chain(
-            sym.digits
-                .iter()
-                .enumerate()
-                .map(|(i, &d)| (d, caption.first + (i as f32 * caption.pitch).round())),
-        )
-        .chain(
-            bc.barcode
-                .check_digit
-                .then_some((sym.check_digit, caption.check)),
+    fn push(&mut self, digit: u8, below: f32) {
+        let center = match self.above_first {
+            Some(first) => (first + 6.0 * self.digits.len() as f32) * self.mw,
+            None => below,
+        };
+        self.digits.push((digit, center));
+    }
+
+    fn number_system(&mut self, digit: u8) {
+        self.push(digit, -5.0 * self.mw + self.inset - self.cell);
+    }
+
+    /// Spread one group between the guards, rounding offsets independently
+    /// so fractional pitches don't accumulate a shift across the group.
+    fn group(&mut self, digits: &[u8], modules: std::ops::Range<u32>) {
+        let first = modules.start as f32 * self.mw + self.inset;
+        let pitch = (modules.len() as f32 * self.mw - self.cell) / (digits.len() - 1) as f32;
+        for (i, &digit) in digits.iter().enumerate() {
+            self.push(digit, first + (i as f32 * pitch).round());
+        }
+    }
+
+    fn check_digit(&mut self, digit: u8, module: u32) {
+        self.push(digit, module as f32 * self.mw + self.inset);
+    }
+
+    fn draw(
+        self,
+        canvas: &mut BarcodeLayout,
+        pos: &LabelPosition,
+        data_width: u32,
+        orientation: FieldOrientation,
+    ) -> Result<(), String> {
+        let [(_, first), .., (_, last)] = self.digits.as_slice() else {
+            return Err("EAN/UPC caption requires a group of digits".into());
+        };
+        let font = FontRef::try_from_slice(self.face.ttf_data()).map_err(|e| e.to_string())?;
+        let scaled = font.as_scaled(self.scale);
+        let half_cell = scaled.h_advance(font.glyph_id('0')) / 2.0;
+        let left = (first - half_cell).floor() as i32;
+        let width = (last + half_cell).ceil() as i32 - left;
+        let ascent = scaled.ascent().ceil();
+        let top = self.baseline - ascent as i32;
+        let height = (ascent - scaled.descent()).ceil() as i32;
+        let glyphs = self
+            .digits
+            .into_iter()
+            .map(|(digit, center)| {
+                let character = char::from(b'0' + digit);
+                let id = font.glyph_id(character);
+                let x = center - left as f32 - half_cell;
+                PlacedGlyph {
+                    alternate: false,
+                    extracted: None,
+                    character,
+                    glyph: id.with_scale_and_position(self.scale, ab_glyph::point(x, ascent)),
+                    x: 0,
+                    y: 0,
+                    color: Rgba([0, 0, 0, 255]),
+                    dedot: false,
+                    line_start: false,
+                    logical_line: 0,
+                }
+            })
+            .collect();
+        let mut text = TextImage::new(
+            RgbaImage::new(width as u32, height as u32),
+            self.face,
+            glyphs,
         );
-    let glyphs = digits
-        .map(|(digit, center)| {
-            let character = char::from(b'0' + digit);
-            let id = font.glyph_id(character);
-            let x = center - left as f32 - half_cell;
-            PlacedGlyph {
-                alternate: false,
-                extracted: None,
-                character,
-                glyph: id.with_scale_and_position(caption.scale, ab_glyph::point(x, ascent)),
-                x: 0,
-                y: 0,
-                color: Rgba([0, 0, 0, 255]),
-                dedot: false,
-                line_start: false,
-                logical_line: 0,
-            }
-        })
-        .collect();
-    let mut text = TextImage::new(
-        RgbaImage::new(width as u32, height as u32),
-        caption.face,
-        glyphs,
-    );
-    text.layout.draw_glyphs(&mut text.raster)?;
-    for pixel in text.raster.pixels_mut() {
-        pixel[3] = if pixel[3] > 127 { 255 } else { 0 };
-    }
+        text.layout.draw_glyphs(&mut text.raster)?;
+        for pixel in text.raster.pixels_mut() {
+            pixel[3] = if pixel[3] > 127 { 255 } else { 0 };
+        }
 
-    let right = sym.image.width() as i32 - left - width;
-    let bottom = sym.data_height as i32 - top - height;
-    let (dx, dy) = match bc.barcode.orientation {
-        FieldOrientation::Normal => (left, top),
-        FieldOrientation::Rotated90 => (bottom, left),
-        FieldOrientation::Rotated180 => (right, bottom),
-        FieldOrientation::Rotated270 => (top, right),
-    };
-    let text = rotated(&text, bc.barcode.orientation);
-    overlay_at(canvas, &text, pos.x + dx, pos.y + dy);
-    Ok(())
+        let right = data_width as i32 - left - width;
+        let bottom = self.data_height - top - height;
+        let (dx, dy) = match orientation {
+            FieldOrientation::Normal => (left, top),
+            FieldOrientation::Rotated90 => (bottom, left),
+            FieldOrientation::Rotated180 => (right, bottom),
+            FieldOrientation::Rotated270 => (top, right),
+        };
+        let text = rotated(&text, orientation);
+        overlay_at(canvas, &text, pos.x + dx, pos.y + dy);
+        Ok(())
+    }
 }
 
 fn draw_barcode_2of5(
@@ -1042,23 +1099,21 @@ fn draw_barcode_interpretation_line(
     }
 }
 
-/// EAN and UPC-A digits are centered on their individual module groups.
+/// Preserve the compact mono captions below one- and two-dot EAN and UPC-A
+/// symbols, including their supersampled raster and vector glyph placement.
 #[allow(clippy::too_many_arguments)]
-fn draw_module_centered_interpretation_line(
+fn draw_narrow_retail_caption(
     canvas: &mut BarcodeLayout,
     chars: &[char],
     centers: &[f32],
     pos: &LabelPosition,
     barcode_img: &RgbaImage,
     orientation: FieldOrientation,
-    line_above: bool,
     module_width: i32,
     data_height: i32,
 ) {
     let mw = module_width.max(1) as f32;
-    // The interpretation font scales 9.5px per module width, capped at
-    // ~28.5px (ink height measured 14px at mw=2, 21px at mw>=3).
-    let font_size = (9.5 * mw).min(28.5);
+    let font_size = 9.5 * mw;
     let font = match FontRef::try_from_slice(FONT_DEJAVU_MONO) {
         Ok(f) => f,
         Err(_) => return,
@@ -1108,7 +1163,6 @@ fn draw_module_centered_interpretation_line(
         out
     };
 
-    let _buf_w = (font_size.ceil() as u32).max(1) + 2;
     let buf_h = font_size.ceil() as u32 + 2;
     let mut glyphs: Vec<(RgbaImage, f32)> = Vec::with_capacity(chars.len());
     let mut min_x = f32::MAX;
@@ -1124,8 +1178,6 @@ fn draw_module_centered_interpretation_line(
         glyphs.push((gbuf, left));
     }
 
-    // Strip dimensions and the demo text baseline spacing used by Labelary: glyph
-    // top sits 4px below the data bars (6px for the capped 28.5px font).
     let strip_w = (max_x - min_x).ceil() as i32 + 2;
     let mut strip = RgbaImage::from_pixel(strip_w.max(1) as u32, buf_h, Rgba([0, 0, 0, 0]));
     for (gbuf, left) in &glyphs {
@@ -1149,55 +1201,20 @@ fn draw_module_centered_interpretation_line(
     }
     let strip = TextImage::new(strip, LayoutFont::Resident(FontFace::Mono), positioned);
 
-    let bh = barcode_img.height() as i32;
-    let top_off: i32 = if font_size > 19.0 { 2 } else { 0 };
-    let text_h = buf_h as i32;
-
-    match orientation {
-        FieldOrientation::Normal => {
-            // Text top sits top_off below the DATA bars, not the guard extension.
-            let ty = if line_above {
-                pos.y - text_h - 2
-            } else {
-                pos.y + data_height + top_off
-            };
-            overlay_at(canvas, &strip, min_x.round() as i32 - 1, ty);
-        }
-        _ => {
-            let rotated = match orientation {
-                FieldOrientation::Rotated90 => rotate_90(&strip),
-                FieldOrientation::Rotated180 => rotate_180(&strip),
-                FieldOrientation::Rotated270 => rotate_270(&strip),
-                _ => strip,
-            };
-            let (tx, ty) = match orientation {
-                FieldOrientation::Rotated90 => {
-                    let cy = pos.y + (barcode_img.width() as i32 - strip_w) / 2;
-                    if line_above {
-                        (pos.x + bh + 2, cy)
-                    } else {
-                        (pos.x - rotated.width() as i32 - 2, cy)
-                    }
-                }
-                FieldOrientation::Rotated180 => {
-                    let cx = pos.x + (barcode_img.width() as i32 - strip_w) / 2;
-                    if line_above {
-                        (cx, pos.y + bh + 2)
-                    } else {
-                        (cx, pos.y - rotated.height() as i32 - 2)
-                    }
-                }
-                FieldOrientation::Rotated270 => {
-                    let cy = pos.y + (barcode_img.width() as i32 - strip_w) / 2;
-                    if line_above {
-                        (pos.x - rotated.width() as i32 - 2, cy)
-                    } else {
-                        (pos.x + bh + 2, cy)
-                    }
-                }
-                _ => (0, 0),
-            };
-            overlay_at(canvas, &rotated, tx, ty);
-        }
-    }
+    let (tx, ty) = match orientation {
+        FieldOrientation::Normal => (min_x.round() as i32 - 1, pos.y + data_height),
+        FieldOrientation::Rotated90 => (
+            pos.x - buf_h as i32 - 2,
+            pos.y + (barcode_img.width() as i32 - strip_w) / 2,
+        ),
+        FieldOrientation::Rotated180 => (
+            pos.x + (barcode_img.width() as i32 - strip_w) / 2,
+            pos.y - buf_h as i32 - 2,
+        ),
+        FieldOrientation::Rotated270 => (
+            pos.x + barcode_img.height() as i32 + 2,
+            pos.y + (barcode_img.width() as i32 - strip_w) / 2,
+        ),
+    };
+    overlay_at(canvas, &rotated(&strip, orientation), tx, ty);
 }

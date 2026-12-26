@@ -2,9 +2,9 @@
 
 [All reports](../README.md) · [Comparison rules](../../../docs/DIFF_THRESHOLDS.md)
 
-**135 fixtures · 131 passed · 0 failed · 4 report only**
+**137 fixtures · 133 passed · 0 failed · 4 report only**
 
-[ZPL (102)](#zpl) · [EPL (2)](#epl) · [TSPL (14)](#tspl) · [CPCL (10)](#cpcl) · [DPL (7)](#dpl)
+[ZPL (104)](#zpl) · [EPL (2)](#epl) · [TSPL (14)](#tspl) · [CPCL (10)](#cpcl) · [DPL (7)](#dpl)
 
 Select a fixture for its source or a reference size for the expected PNG. **Pair** shows the reference on the left and Labelize on the right. **Mask** marks differences in red.
 
@@ -36,8 +36,9 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [dein_ticket_packliste.zpl](../../unit/dein_ticket_packliste.zpl) | PASS | 1.200056% | 1.50% | 813x1626 | [813x1626](../../unit/dein_ticket_packliste.png) | [Pair](zpl/dein_ticket_packliste.png) · [Mask](zpl/dein_ticket_packliste_diff.png) |
 | [dhlparceluk_dhl_text.zpl](../../unit/dhlparceluk_dhl_text.zpl) | PASS | 0.118614% | 5.50% | 813x1626 | [813x1626](../../unit/dhlparceluk_dhl_text.png) | [Pair](zpl/dhlparceluk_dhl_text.png) · [Mask](zpl/dhlparceluk_dhl_text_diff.png) |
 | [dhlparceluk_ver.zpl](../../unit/dhlparceluk_ver.zpl) | PASS | 0.057870% | 5.50% | 813x1626 | [813x1626](../../unit/dhlparceluk_ver.png) | [Pair](zpl/dhlparceluk_ver.png) · [Mask](zpl/dhlparceluk_ver_diff.png) |
-| [ean13.zpl](../../unit/ean13.zpl) | PASS | 0.706690% | 2.00% | 813x1626 | [813x1626](../../unit/ean13.png) | [Pair](zpl/ean13.png) · [Mask](zpl/ean13_diff.png) |
+| [ean13.zpl](../../unit/ean13.zpl) | PASS | 0.509857% | 0.56% | 813x1626 | [813x1626](../../unit/ean13.png) | [Pair](zpl/ean13.png) · [Mask](zpl/ean13_diff.png) |
 | [ean8_upca.zpl](../../unit/ean8_upca.zpl) | PASS | 0.412576% | 2.00% | 813x1626 | [813x1626](../../unit/ean8_upca.png) | [Pair](zpl/ean8_upca.png) · [Mask](zpl/ean8_upca_diff.png) |
+| [ean_wide.zpl](../../unit/ean_wide.zpl) | PASS | 0.522188% | 0.60% | 813x1626 | [813x1626](../../unit/ean_wide.png) | [Pair](zpl/ean_wide.png) · [Mask](zpl/ean_wide_diff.png) |
 | [edi_triangle.zpl](../../unit/edi_triangle.zpl) | PASS | 0.012633% | 2.00% | 813x1626 | [813x1626](../../unit/edi_triangle.png) | [Pair](zpl/edi_triangle.png) · [Mask](zpl/edi_triangle_diff.png) |
 | [empty_barcodes.zpl](../../unit/empty_barcodes.zpl) | PASS | 0.000000% | 1.00% | 813x1626 | [813x1626](../../unit/empty_barcodes.png) | [Pair](zpl/empty_barcodes.png) · [Mask](zpl/empty_barcodes_diff.png) |
 | [encodings_013.zpl](../../unit/encodings_013.zpl) | PASS | 1.559982% | 2.50% | 813x1626 | [813x1626](../../unit/encodings_013.png) | [Pair](zpl/encodings_013.png) · [Mask](zpl/encodings_013_diff.png) |
@@ -70,6 +71,7 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [maxicode_default_mode2.zpl](../../unit/maxicode_default_mode2.zpl) | PASS | 0.282388% | 0.35% | 813x1626 | [813x1626](../../unit/maxicode_default_mode2.png) | [Pair](zpl/maxicode_default_mode2.png) · [Mask](zpl/maxicode_default_mode2_diff.png) |
 | [maxicode_mode3_bytes.zpl](../../unit/maxicode_mode3_bytes.zpl) | PASS | 0.313479% | 0.40% | 813x1626 | [813x1626](../../unit/maxicode_mode3_bytes.png) | [Pair](zpl/maxicode_mode3_bytes.png) · [Mask](zpl/maxicode_mode3_bytes_diff.png) |
 | [maxicode_mode4.zpl](../../unit/maxicode_mode4.zpl) | PASS | 0.273916% | 0.35% | 813x1626 | [813x1626](../../unit/maxicode_mode4.png) | [Pair](zpl/maxicode_mode4.png) · [Mask](zpl/maxicode_mode4_diff.png) |
+| [msi_ratio.zpl](../../unit/msi_ratio.zpl) | PASS | 0.055222% | 0.07% | 813x1626 | [813x1626](../../unit/msi_ratio.png) | [Pair](zpl/msi_ratio.png) · [Mask](zpl/msi_ratio_diff.png) |
 | [mu_dpi_conversion.zpl](../../unit/mu_dpi_conversion.zpl) | PASS | 0.042816% | 2.00% | 813x1626 | [813x1626](../../unit/mu_dpi_conversion.png) | [Pair](zpl/mu_dpi_conversion.png) · [Mask](zpl/mu_dpi_conversion_diff.png) |
 | [mu_millimeters.zpl](../../unit/mu_millimeters.zpl) | PASS | 2.869272% | 8.00% | 813x1626 | [813x1626](../../unit/mu_millimeters.png) | [Pair](zpl/mu_millimeters.png) · [Mask](zpl/mu_millimeters_diff.png) |
 | [pdf417_basic.zpl](../../unit/pdf417_basic.zpl) | PASS | 0.000000% | 1.00% | 813x1626 | [813x1626](../../unit/pdf417_basic.png) | [Pair](zpl/pdf417_basic.png) · [Mask](zpl/pdf417_basic_diff.png) |
@@ -100,7 +102,7 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [text_ft_r.zpl](../../unit/text_ft_r.zpl) | PASS | 0.029351% | 1.00% | 813x1626 | [813x1626](../../unit/text_ft_r.png) | [Pair](zpl/text_ft_r.png) · [Mask](zpl/text_ft_r_diff.png) |
 | [text_multiline.zpl](../../unit/text_multiline.zpl) | PASS | 0.185183% | 1.50% | 813x1626 | [813x1626](../../unit/text_multiline.png) | [Pair](zpl/text_multiline.png) · [Mask](zpl/text_multiline_diff.png) |
 | [thick_rotated_fb_text.zpl](../../unit/thick_rotated_fb_text.zpl) | PASS | 0.130793% | 1.00% | 813x1626 | [813x1626](../../unit/thick_rotated_fb_text.png) | [Pair](zpl/thick_rotated_fb_text.png) · [Mask](zpl/thick_rotated_fb_text_diff.png) |
-| [upce.zpl](../../unit/upce.zpl) | PASS | 0.201068% | 0.22% | 813x1626 | [813x1626](../../unit/upce.png) | [Pair](zpl/upce.png) · [Mask](zpl/upce_diff.png) |
+| [upce.zpl](../../unit/upce.zpl) | PASS | 0.200993% | 0.22% | 813x1626 | [813x1626](../../unit/upce.png) | [Pair](zpl/upce.png) · [Mask](zpl/upce_diff.png) |
 | [ups_maxicode.zpl](../../unit/ups_maxicode.zpl) | PASS | 0.307654% | 0.40% | 813x1626 | [813x1626](../../unit/ups_maxicode.png) | [Pair](zpl/ups_maxicode.png) · [Mask](zpl/ups_maxicode_diff.png) |
 | [usps_priority_mail.zpl](../../unit/usps_priority_mail.zpl) | REPORT ONLY | 0.435800% | — | 813x1626 | [813x1626](../../unit/usps_priority_mail.png) | [Pair](zpl/usps_priority_mail.png) · [Mask](zpl/usps_priority_mail_diff.png) |
 | [usps_test_merchant.zpl](../../unit/usps_test_merchant.zpl) | REPORT ONLY | 0.082909% | — | 813x1626 | [813x1626](../../unit/usps_test_merchant.png) | [Pair](zpl/usps_test_merchant.png) · [Mask](zpl/usps_test_merchant_diff.png) |

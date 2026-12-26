@@ -1,4 +1,4 @@
-"""Build the ten UPC-E caption digits from the Tsukurimashou OCR 0.3.1 release."""
+"""Build the ten EAN and UPC caption digits from the Tsukurimashou OCR 0.3.1 release."""
 
 import hashlib
 import io

@@ -67,6 +67,13 @@ curl --fail --silent --show-error -H 'Accept: image/png' \
 
 ## ZPL and EPL
 
+[`msi_ratio.zpl`](../testdata/unit/msi_ratio.zpl) reproduces
+[#202](https://github.com/GOODBOY008/labelize/issues/202) with two MSI ratios.
+[`ean_wide.zpl`](../testdata/unit/ean_wide.zpl) starts with the EAN-13 example
+from [#203](https://github.com/GOODBOY008/labelize/issues/203) and adds rotations,
+an above-bar caption, EAN-8 and UPC-A. Both PNGs are unmodified Labelary
+responses to the adjacent ZPL at 8 dots/mm and 4.005 × 8.01 inches (813 × 1626 dots).
+
 Seven synthetic `testdata/unit/zpl_*.zpl` fixtures cover the `^B0` Aztec alias,
 `^IM` recall, `^IS` bitmap saving, `^A@` orientation/filename parameters and
 counted `^GFB` payloads. The Labelary captures from November 17–18, 2026 use
