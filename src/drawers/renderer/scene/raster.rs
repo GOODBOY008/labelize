@@ -73,6 +73,18 @@ pub(super) fn encode(
     Ok(out)
 }
 
+/// A full-page clip is already enforced by the pixmap. A rotated or skewed
+/// rectangle can have a page-sized bounding box without covering the page.
+fn covers_canvas(bounds: Rect, transform: Transform, pixmap: &Pixmap) -> bool {
+    !transform.has_skew()
+        && bounds.transform(transform).is_some_and(|area| {
+            area.left() <= 0.0
+                && area.top() <= 0.0
+                && area.right() >= pixmap.width() as f32
+                && area.bottom() >= pixmap.height() as f32
+        })
+}
+
 fn draw_ops(
     ops: &[Op],
     pixmap: &mut Pixmap,
@@ -105,21 +117,25 @@ fn draw_ops(
                 ops,
             } => {
                 let transform = transform.pre_concat(*local);
-                let mut mask = clip.cloned();
-                if let Some(bounds) = bounds {
-                    let path = PathBuilder::from_rect(*bounds);
-                    if let Some(mask) = &mut mask {
-                        mask.intersect_path(&path, FillRule::Winding, !preview, transform);
-                    } else {
-                        let mut created =
-                            Mask::new(pixmap.width(), pixmap.height()).ok_or_else(|| {
-                                LabelizeError::Render("could not allocate clip mask".into())
-                            })?;
-                        created.fill_path(&path, FillRule::Winding, !preview, transform);
-                        mask = Some(created);
-                    }
-                }
-                draw_ops(ops, pixmap, transform, mask.as_ref(), preview)?;
+                // Symbol groups only change the transform. Borrowing the
+                // parent mask saves a full-page copy per barcode.
+                let Some(bounds) = bounds.filter(|r| !covers_canvas(*r, transform, pixmap)) else {
+                    draw_ops(ops, pixmap, transform, clip, preview)?;
+                    continue;
+                };
+                let path = PathBuilder::from_rect(bounds);
+                let mask = if let Some(parent) = clip {
+                    let mut mask = parent.clone();
+                    mask.intersect_path(&path, FillRule::Winding, !preview, transform);
+                    mask
+                } else {
+                    let mut mask = Mask::new(pixmap.width(), pixmap.height()).ok_or_else(|| {
+                        LabelizeError::Render("could not allocate clip mask".into())
+                    })?;
+                    mask.fill_path(&path, FillRule::Winding, !preview, transform);
+                    mask
+                };
+                draw_ops(ops, pixmap, transform, Some(&mask), preview)?;
             }
             Op::Image { image, x, y } => {
                 let mut source = Pixmap::new(image.width(), image.height())
@@ -175,4 +191,57 @@ fn draw_ops(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clip_coverage_uses_device_edges_and_rejects_skew() {
+        let page = Pixmap::new(24, 18).unwrap();
+        let rect = Rect::from_xywh(0.0, 0.0, 8.0, 6.0).unwrap();
+        assert!(covers_canvas(rect, Transform::from_scale(3.0, 3.0), &page));
+        assert!(covers_canvas(
+            rect,
+            Transform::from_row(-3.0, 0.0, 0.0, 3.0, 24.0, 0.0),
+            &page,
+        ));
+        // A fractional last pixel still needs a clip. A skewed bounding
+        // box can also cover both horizontal edges but miss the corners.
+        for transform in [
+            Transform::from_scale(2.99, 3.0),
+            Transform::from_row(3.0, 0.0, 0.0, 3.0, 0.5, 0.0),
+            Transform::from_row(3.0, 0.0, 1.0, 3.0, 0.0, 0.0),
+        ] {
+            assert!(!covers_canvas(rect, transform, &page));
+        }
+    }
+
+    #[test]
+    fn symbol_groups_keep_partial_parent_clips() {
+        let bounds = Rect::from_xywh(0.0, 0.0, 8.0, 6.0).unwrap();
+        for child_clip in [None, Some(bounds)] {
+            let mut page = Pixmap::new(8, 6).unwrap();
+            let ops = [Op::Group {
+                transform: Transform::identity(),
+                clip: Rect::from_xywh(2.0, 1.0, 4.0, 3.0),
+                ops: vec![Op::Group {
+                    transform: Transform::identity(),
+                    clip: child_clip,
+                    ops: vec![Op::Path {
+                        path: PathBuilder::from_rect(bounds),
+                        binary: true,
+                        color: 0,
+                        rule: FillRule::Winding,
+                    }],
+                }],
+            }];
+            draw_ops(&ops, &mut page, Transform::identity(), None, true).unwrap();
+            for (i, pixel) in page.pixels().iter().enumerate() {
+                let inside = (2..6).contains(&(i % 8)) && (1..4).contains(&(i / 8));
+                assert_eq!(pixel.alpha(), if inside { 255 } else { 0 });
+            }
+        }
+    }
 }
