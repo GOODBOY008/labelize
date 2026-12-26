@@ -207,7 +207,7 @@ fn unsupported_barcode_type_errors_explicitly() {
         .parse(
             br#"SIZE 4,2
 CLS
-BARCODE 10,10,"93",80,1,0,2,3,"X"
+BARCODE 10,10,"TELEPEN",80,1,0,2,3,"X"
 PRINT 1
 "#,
         )

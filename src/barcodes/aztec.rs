@@ -107,43 +107,31 @@ pub(super) fn modules(data: &[u8], size: i32, inverted: bool) -> Result<BitMatri
 ///   1-99    = error correction percentage
 ///   101-104 = compact Aztec with 1-4 layers
 ///   201-232 = full-range Aztec with 1-32 layers
-///   300     = Aztec Rune (not yet supported, falls back to default)
+///   300     = 11 × 11 Aztec Rune, one decimal value from 0 through 255
 ///
 /// Empty content renders the same fixed 11×11-module core as Labelary.
 pub fn encode(content: &str, magnification: i32, ec_symbol_size: i32) -> Result<RgbaImage, String> {
     let mag = magnification.max(1) as u32;
 
-    if content.is_empty() {
+    if content.is_empty() && ec_symbol_size != 300 {
+        let side = 15 * u64::from(mag);
+        super::check_dimensions(side, side)?;
         return Ok(empty_core_image(mag));
     }
-
-    let (ec, layers) = parameters(ec_symbol_size);
-    let code = aztec_encoder::encode(content, ec, layers)
-        .map_err(|e| format!("Aztec encoding failed: {e}"))?;
-    let bit_matrix = code.getMatrix();
-    let bm_width = bit_matrix.getWidth();
-    let bm_height = bit_matrix.getHeight();
-
-    // Render at magnification
-    let img_width = bm_width * mag;
-    let img_height = bm_height * mag;
-
-    let mut img = RgbaImage::from_pixel(img_width, img_height, Rgba([0, 0, 0, 0]));
-    let black = Rgba([0, 0, 0, 255]);
-
-    for y in 0..bm_height {
-        for x in 0..bm_width {
-            if bit_matrix.get(x, y) {
-                let px = x * mag;
-                let py = y * mag;
-                for dy in 0..mag {
-                    for dx in 0..mag {
-                        img.put_pixel(px + dx, py + dy, black);
-                    }
-                }
-            }
+    // The text API has always used Latin-1. The byte-oriented API avoids
+    // transcoding binary fields and shares the same Rune encoder.
+    let bytes = content
+        .chars()
+        .map(u8::try_from)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| "Aztec text requires ISO-8859-1")?;
+    let matrix = modules(&bytes, ec_symbol_size, false)?;
+    let side = (matrix.width() as u32).saturating_mul(mag);
+    let mut img = super::checked_image(side, side)?;
+    for (x, y, pixel) in img.enumerate_pixels_mut() {
+        if matrix.get((x / mag) as usize, (y / mag) as usize) {
+            *pixel = Rgba([0, 0, 0, 255]);
         }
     }
-
     Ok(img)
 }

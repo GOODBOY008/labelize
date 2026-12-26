@@ -381,7 +381,7 @@ fn silence_ends_a_job_on_an_open_connection() {
 #[test]
 fn failed_jobs_are_listed_and_the_printer_keeps_working() {
     let server = Server::start(true, &[]);
-    let invalid = b"N\nq812\nB10,10,0,9,2,4,80,B,\"x\"\nP1\n";
+    let invalid = b"N\nq812\nB10,10,0,J,2,4,80,B,\"x\"\nP1\n";
     server.print(invalid);
     let failed = &server.wait_for(1)[0];
     assert_eq!(failed["labels"], 0);

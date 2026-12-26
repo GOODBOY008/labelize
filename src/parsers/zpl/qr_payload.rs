@@ -1,12 +1,13 @@
 //! ^FD payload conventions for `^BQ` QR fields.
 //!
-//! ZPL embeds the error-correction level (and an optional character-mode
-//! descriptor) in the field data: `QA,HELLO`, `HM,N123`, `QM,B0012…`. This
-//! module owns that syntax; the QR element carries only the raw payload plus
-//! the resolved level.
+//! Resolve field switches after variable substitution. Count binary
+//! segments against printer bytes, including escaped delimiters and NULs.
 
+use super::super::qr_segments::{append_header, manual, SegmentInput};
 use crate::barcodes::qrcode::symbol_modules;
-use crate::elements::barcode_qr::{BarcodeQrWithData, QrCharacterMode, QrErrorCorrectionLevel};
+use crate::elements::barcode_qr::{
+    BarcodeQrWithData, QrCharacterMode, QrEncoding, QrErrorCorrectionLevel,
+};
 use qrcode::{optimize::Parser, types::Mode};
 
 /// Resolve printer-specific choices after the field data (including any
@@ -16,17 +17,20 @@ pub(super) fn resolve_qr_layout(qr: &mut BarcodeQrWithData) {
 
     // Even version 40-L cannot hold more than 7089 digits. Leave oversized
     // payloads to the renderer's normal error path without sizing them here.
-    if qr.data.is_empty() || qr.data.len() > 7089 {
+    if qr.barcode.encoding.segments.is_empty() && (qr.data.is_empty() || qr.data.len() > 7089) {
         return;
     }
     let typeset = qr.position.calculate_from_bottom;
-    let boost = qr.error_correction != H
+    let options = &qr.barcode.encoding;
+    let boost = options.segments.is_empty()
+        && options.structured_append.is_none()
+        && qr.error_correction != H
         && Parser::new(qr.data.as_bytes())
             .all(|run| matches!(run.mode, Mode::Numeric | Mode::Alphanumeric));
     if !typeset && !boost {
         return;
     }
-    let Some(side) = symbol_modules(&qr.data, qr.error_correction) else {
+    let Some(side) = symbol_modules(&qr.data, qr.error_correction, options) else {
         return;
     };
 
@@ -38,7 +42,7 @@ pub(super) fn resolve_qr_layout(qr: &mut BarcodeQrWithData) {
             if level == qr.error_correction {
                 break;
             }
-            if symbol_modules(&qr.data, level) == Some(side) {
+            if symbol_modules(&qr.data, level, options) == Some(side) {
                 qr.error_correction = level;
                 break;
             }
@@ -51,80 +55,122 @@ pub(super) fn resolve_qr_layout(qr: &mut BarcodeQrWithData) {
     }
 }
 
-/// Split a `^BQ` field's data into the raw QR payload and error-correction
-/// level (plus the character mode, which only governs how the payload is
-/// read here — the encoder re-selects automatically).
-///
-/// Only the two format bytes (error-correction char + mode char) are
-/// required; a prefix-only field like `QA,` parses to an empty payload,
-/// which the renderer skips like Labelary instead of failing the label.
-/// Binary mode (`QM,B…`) prefixes the raw bytes with a four-digit decimal
-/// length; an overlong declared length truncates to the available bytes.
+fn level(indicator: u8) -> Option<QrErrorCorrectionLevel> {
+    use QrErrorCorrectionLevel::*;
+    match indicator {
+        b'H' => Some(H),
+        b'Q' => Some(Q),
+        b'M' => Some(M),
+        b'L' => Some(L),
+        _ => None,
+    }
+}
+
+pub(super) fn command_level(value: &str) -> QrErrorCorrectionLevel {
+    match value.as_bytes() {
+        [] => QrErrorCorrectionLevel::Q,
+        [byte] => level(byte.to_ascii_uppercase()).unwrap_or(QrErrorCorrectionLevel::M),
+        _ => QrErrorCorrectionLevel::M,
+    }
+}
+
+/// Read a UTF-8 field. For mixed input the returned text concatenates the
+/// segments and the mode is Automatic. The byte-oriented printer path below
+/// also accepts binary segments that are not UTF-8.
 pub fn parse_qr_fd_payload(
     field: &str,
 ) -> Result<(String, QrErrorCorrectionLevel, QrCharacterMode), String> {
-    // An entirely empty ^FD is a no-field skip decided by the renderer, not a
-    // payload error.
+    let (bytes, ec, mode) = parse(field.as_bytes(), None, &mut QrEncoding::default(), true)?;
+    let content = String::from_utf8(bytes)
+        .map_err(|_| "qr barcode byte mode length splits a UTF-8 character")?;
+    Ok((content, ec, mode))
+}
+
+pub(super) fn field_data(
+    options: &mut QrEncoding,
+    text: &str,
+    raw: Option<&[u8]>,
+    charset: i32,
+) -> Result<(String, QrErrorCorrectionLevel), String> {
+    let (bytes, ec, _) = parse(text.as_bytes(), raw, options, matches!(charset, 28..=30))?;
+    if options.segments.is_empty() {
+        return Ok((super::super::qr_segments::automatic(&bytes, options), ec));
+    }
+    // Labelary compacts a counted, all-digit byte field like a serial
+    // number. Keep existing preview sizes when the command leaves encoding
+    // options implicit. Explicit options and structured input retain B mode.
+    if options.structured_append.is_none()
+        && options.default_level.is_none()
+        && options.mask.is_none()
+        && matches!(options.segments.as_slice(), [segment] if segment.mode == QrCharacterMode::Binary)
+        && bytes.iter().all(u8::is_ascii_digit)
+    {
+        options.segments[0].mode = QrCharacterMode::Numeric;
+    }
+    Ok((String::from_utf8_lossy(&bytes).into_owned(), ec))
+}
+
+fn parse(
+    mut field: &[u8],
+    raw: Option<&[u8]>,
+    options: &mut QrEncoding,
+    unicode: bool,
+) -> Result<(Vec<u8>, QrErrorCorrectionLevel, QrCharacterMode), String> {
+    let initial_len = field.len();
+    use QrCharacterMode::*;
+    let default = options.default_level.unwrap_or(QrErrorCorrectionLevel::H);
     if field.is_empty() {
-        return Ok((
-            String::new(),
-            QrErrorCorrectionLevel::H,
-            QrCharacterMode::Automatic,
-        ));
+        return Ok((Vec::new(), default, Automatic));
     }
-    if field.len() < 2 {
-        return Err("invalid qr barcode data".to_string());
+    if field.starts_with(b"D")
+        && (field.get(1).is_some_and(u8::is_ascii_digit) || field.get(7) == Some(&b','))
+    {
+        options.structured_append = Some(append_header(field)?);
+        field = &field[8..];
     }
-
-    let bytes = field.as_bytes();
-    let mut data = field
-        .get(3..)
-        .ok_or_else(|| "invalid qr barcode data prefix".to_string())?;
-    let mut mode = QrCharacterMode::Automatic;
-    let level = match bytes[0] {
-        b'H' => QrErrorCorrectionLevel::H,
-        b'Q' => QrErrorCorrectionLevel::Q,
-        b'M' => QrErrorCorrectionLevel::M,
-        b'L' => QrErrorCorrectionLevel::L,
-        // Unrecognized format indicator: Labelary defaults to H error correction
-        _ => QrErrorCorrectionLevel::H,
+    let mixed = options.structured_append.is_some();
+    // Accept a command-level fallback when the level was omitted in ^FD.
+    // Keep the historical three-byte fallback for unknown format indicators.
+    let (ec, is_manual, data) = match field {
+        [input @ (b'A' | b'M'), b',', body @ ..] => (default, *input == b'M', body),
+        [indicator, input, separator, body @ ..]
+            if indicator.is_ascii() && input.is_ascii() && separator.is_ascii() =>
+        {
+            (level(*indicator).unwrap_or(default), *input == b'M', body)
+        }
+        _ => return Err("invalid qr barcode data prefix".into()),
     };
-
-    if bytes[1] == b'M' && !data.is_empty() {
-        mode = match data.as_bytes()[0] {
-            b'B' => QrCharacterMode::Binary,
-            b'N' => QrCharacterMode::Numeric,
-            b'A' => QrCharacterMode::Alphanumeric,
-            b'K' => QrCharacterMode::Kanji,
-            _ => QrCharacterMode::Automatic,
-        };
-        data = data
-            .get(1..)
-            .ok_or_else(|| "invalid qr barcode character mode".to_string())?;
+    // Prefixes are ASCII. Count bytes after the same prefix in the original
+    // field, even when the decoded text contains replacement characters.
+    let start = initial_len - data.len();
+    let input = raw.and_then(|bytes| bytes.get(start..)).unwrap_or(data);
+    if !is_manual || data.is_empty() {
+        let mut bytes = input.to_vec();
+        if mixed && bytes.iter().filter(|&&b| b == b',').count() >= 200 {
+            return Err("too many QR segments".into());
+        }
+        bytes.retain(|&b| b != b'|' && !(mixed && b == b','));
+        return Ok((bytes, ec, Automatic));
     }
-
-    if mode != QrCharacterMode::Binary {
-        // Zebra printers treat `|` as a field separator in QR data; it is stripped
-        // from the encoded content (not included in the QR symbol), matching Labelary behavior.
-        let content = data.replace('|', "");
-        return Ok((content, level, mode));
+    if !mixed && let Some((&switch, value)) = input.split_first() {
+        // Legacy carrier fields use | as an alphanumeric separator and
+        // expect automatic compaction after the separators are removed.
+        let unknown = switch.is_ascii() && !matches!(switch, b'A' | b'B' | b'K' | b'N');
+        if unknown || (switch == b'A' && value.contains(&b'|')) {
+            let bytes = value.iter().copied().filter(|&b| b != b'|').collect();
+            return Ok((bytes, ec, if unknown { Automatic } else { Alphanumeric }));
+        }
     }
-
-    if data.len() < 5 {
-        return Err("invalid qr barcode byte mode data".to_string());
-    }
-
-    let data_len: usize = data
-        .get(..4)
-        .ok_or_else(|| "invalid qr barcode byte mode data length".to_string())?
-        .parse()
-        .map_err(|_| "invalid qr barcode byte mode data length".to_string())?;
-
-    let data = &data[4..];
-    let data_len = data_len.min(data.len());
-
-    let content = data
-        .get(..data_len)
-        .ok_or_else(|| "qr barcode byte mode length splits a UTF-8 character".to_string())?;
-    Ok((content.to_string(), level, mode))
+    let format = if unicode {
+        SegmentInput::UnicodeKanji
+    } else {
+        SegmentInput::Raw
+    };
+    let parsed = manual(input, mixed.then_some(b','), format)?;
+    let mode = match parsed.segments.as_slice() {
+        [segment] => segment.mode,
+        _ => Automatic,
+    };
+    options.segments = parsed.segments;
+    Ok((parsed.bytes, ec, mode))
 }

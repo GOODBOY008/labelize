@@ -1,60 +1,55 @@
-//! QR payload conventions for DPL `W1D` (manual-format) fields.
-//!
-//! The manual form is `[model,]<EC>[mask]<mode>,<segment>…` — the same
-//! segment shape as the CPCL/ZPL conventions, optionally prefixed by a
-//! model selector (`1,`/`2,`) and by a structured-append header
-//! (`D aatt pp`, currently rejected). This module resolves that syntax; the QR element
-//! carries only the raw payload plus the resolved level.
+//! QR payload conventions for DPL W1D (manual-format) records.
+use super::super::qr_segments::{configured, header, SegmentInput};
+use crate::elements::barcode_qr::{QrEncoding, QrErrorCorrectionLevel};
 
-use crate::elements::barcode_qr::QrErrorCorrectionLevel;
-
+/// The text-only helper cannot return structured-append metadata. Parse
+/// complete DPL jobs to preserve the sequence and parity of each symbol.
 pub fn resolve_dpl_qr_payload(data: &str) -> Result<(String, QrErrorCorrectionLevel), String> {
-    let mut data = data;
-    if data.is_empty() {
-        return Ok((String::new(), QrErrorCorrectionLevel::M));
+    if without_model(data.as_bytes()).starts_with(b"D") {
+        return Err("DPL QR structured append requires a complete barcode field".into());
     }
+    let mut options = QrEncoding::default();
+    let parsed = field_data(data.as_bytes(), &mut options)?;
+    if options
+        .segments
+        .iter()
+        .any(|s| std::str::from_utf8(&s.bytes).is_err())
+    {
+        return Err("DPL QR binary input requires a complete barcode field".into());
+    }
+    Ok(parsed)
+}
 
-    // The encoder cannot preserve structured-append metadata.
-    if data.starts_with('D') {
-        return Err("DPL QR structured append is not supported".to_string());
+fn without_model(data: &[u8]) -> &[u8] {
+    match data {
+        [b'1' | b'2', b',', rest @ ..] => rest,
+        [b'1' | b'2', b'H' | b'Q' | b'M' | b'L', ..] => &data[1..],
+        _ => data,
     }
-    for model in ["1,", "2,"] {
-        if let Some(rest) = data.strip_prefix(model) {
-            data = rest;
-            break;
-        }
-    }
+}
 
-    let bytes = data.as_bytes();
-    let level = match bytes.first() {
-        Some(b'H') => QrErrorCorrectionLevel::H,
-        Some(b'Q') => QrErrorCorrectionLevel::Q,
-        Some(b'L') => QrErrorCorrectionLevel::L,
-        _ => QrErrorCorrectionLevel::M,
+pub(super) fn field_data(
+    raw: &[u8],
+    options: &mut QrEncoding,
+) -> Result<(String, QrErrorCorrectionLevel), String> {
+    // Appendix G also shows compact records without commas, including
+    // L8mK814081418142 and a384A384B. The latter uses the default M level.
+    let raw = without_model(raw);
+    let (level, rest) = match raw {
+        [b'a' | b'm' | b'A', ..] | [] => (QrErrorCorrectionLevel::M, raw),
+        _ => header(raw, options)?,
     };
-
-    // Optional mask digit between the level and the mode letter.
-    let mut idx = 1;
-    if bytes.get(idx).is_some_and(|b| b.is_ascii_digit()) {
-        idx += 1;
-    }
-    let mode = bytes.get(idx).copied().unwrap_or(b',');
-    if matches!(mode, b'a' | b'm') {
-        return Err("DPL QR hex-ASCII input is not supported".to_string());
-    }
-    let manual = matches!(mode, b'M' | b'm');
-    if matches!(mode, b'A' | b'a' | b'M' | b'm') {
-        idx += 1;
-    }
-    let rest = data
-        .get(idx..)
-        .and_then(|s| s.strip_prefix(','))
-        .ok_or("invalid DPL QR data format")?;
-
-    if !manual {
-        return Ok((rest.to_string(), level));
-    }
-
-    let payload = super::super::qr_segments::decode_manual_segments(rest)?;
-    Ok((payload, level))
+    let (manual, format, data) = match rest {
+        [mode @ (b'A' | b'a' | b'M' | b'm'), data @ ..] => {
+            let format = if mode.is_ascii_lowercase() {
+                SegmentInput::Hex
+            } else {
+                SegmentInput::Raw
+            };
+            (mode.eq_ignore_ascii_case(&b'M'), format, data)
+        }
+        _ => (false, SegmentInput::Raw, rest),
+    };
+    let data = data.strip_prefix(b",").unwrap_or(data);
+    Ok((configured(data, options, manual, format)?, level))
 }

@@ -10,7 +10,9 @@ visible effect. A successful preview does not certify a printer's output.
 Zebra labels usually start with `^XA` and end with `^XZ`. Most positions use
 printer dots. Start with the annotated [first label](GETTING_STARTED.md),
 then use the [ZPL command reference](ZPL_COMMANDS_REFERENCE.md) for support
-and parameter details. Set the canvas explicitly: `^LL` is not parsed.
+and parameter details. Set the canvas explicitly unless your caller opts
+into declared dimensions. The [barcode reference](ZPL_COMMANDS_REFERENCE.md#barcodes)
+includes Code 128 and GS1 examples, QR segments and PDF417 escapes.
 
 ### ZPL font 0
 
@@ -115,6 +117,20 @@ Inside quoted text (`A`) and barcode data (`B` or `b`), use `\"` for a
 literal double quote and `\\` for a literal backslash. For example,
 `"A\"B\\C"` prints `A"B\C`. Upload binary `GW` graphics as bytes.
 
+For EPL2 `B`, type `1` chooses Code 128 subsets automatically. `1A`, `1B` and
+`1C` select the starting subset. Write `FCN1` through `FCN4` between quoted
+strings. Inside quotes those letters are ordinary data. For example,
+`B40,20,0,1E,2,4,80,N,"10LOT"FCN1"211234"` inserts a GS1 separator before
+`21`. Type `1E` also accepts byte 06 for the separator. In `1C` only FCN1 is
+valid. For PDF417 the lowercase `b` command supports `c1` byte compaction.
+
+Other types include `9` (Code 93), `K` (Codabar), `L` (MSI-1 with Mod 10),
+`P` (Postnet) and `PL` (PLANET). Interleaved 2 of 5 types `2C` and `2D` both encode a Mod 10 check
+digit. Only `2D` shows it in the caption. For EAN-13, EAN-8, UPC-A and UPC-E,
+replace the final zero of `E30`, `E80`, `UA0` or `UE0` with `2` or `5` to
+attach a supplement. Supply 12, 7, 11 or 6 data digits respectively,
+then the supplement. The renderer calculates the main check digit separately.
+
 ## TSPL / TSC
 
 TSPL mixes physical dimensions (`SIZE`) and dot coordinates (`TEXT`, `BAR`).
@@ -136,11 +152,18 @@ uses 24-dot cells. The setting applies to subsequent text fields across
 encoding produces a parse error. Send the original file bytes when a job
 also contains binary graphics. [TSC programming manual](https://fs.tscprinters.com/system/files/31-0000001-00_tspl_tspl2_programming_3_0.pdf)
 
-`BARCODE` accepts Code 128/39, EAN-13, EAN-8 (`EAN8`), UPC-A (`UPCA`),
-Interleaved 2 of 5 (`25`) and ITF-14. Supply seven data digits for EAN-8 or
-eleven for UPC-A to generate the retail check digit. Type `25` takes an even
-number of digits, including leading zeros. A narrow width of 2 dots and a wide
-width of 4 dots gives a 2:1 ratio that both ZBar and ZXing-C++ can scan.
+`BARCODE` accepts these common forms.
+
+| Type | Input |
+| --- | --- |
+| `128`, `128M` | Automatic Code 128 or manual control words `!096` through `!105`. `!1051234!100AB` starts in C and switches to B. |
+| `EAN128`, `EAN128M` | GS1-128 with an initial FNC1. Use `~1` for a field separator in automatic mode and `!102` in manual mode. |
+| `EAN14` | 13 data digits. Adds application identifier 01 and the GTIN check digit. |
+| `EAN13`, `EAN8`, `UPCA`, `UPCE` | Use 12, 7, 11 or 6 digits respectively. For `+2` or `+5` append the supplement directly, e.g. `"EAN13+2"` with `"40063813339303"` prints `4006381333931` and `03`. |
+| `25`, `25C`, `ITF14` | Even digit count, odd count with Mod 10, or a 13-digit body / verified 14-digit GTIN. Bearer bars are omitted. |
+| `39`, `39C`, `39S` | Code 39, Code 39 with Mod 43, or the standard alphabet. |
+| `11`, `93`, `25I`, `25S`, `CODA` | Code 11, Code 93, Industrial or Standard 2 of 5, and Codabar. |
+| `MSI`, `MSIC`, `PLESSEY`, `POST`, `PLANET` | MSI with optional Mod 10, Plessey and postal codes. |
 
 The 2D commands are `QRCODE`, `DMATRIX`, `PDF417` and `AZTEC`. For example,
 `AZTEC 10,10,0,3,0,0,0,0,0,"ABC123"` prints a single symbol at (10, 10)
@@ -162,8 +185,11 @@ line of its own after the field. [TSC Programming Manual](https://fs.tscprinters
 
 For `PDF417`, commas inside quoted data are literal. In the counted form,
 the comma after `L<n>` separates the length from the payload. For example,
-`L5,,ABCD` encodes the five bytes `,ABCD`. The rotation parameter of
-`QRCODE` accepts 0, 90, 180 or 270 degrees clockwise.
+`L5,,ABCD` encodes the five bytes `,ABCD`. Use `P1` for PDF417 byte
+compaction, including non-UTF-8 payloads. The rotation parameter of
+`QRCODE` accepts 0, 90, 180 or 270 degrees clockwise. In manual QR input
+use `!` between segments. In `B0005A!N,B!N0123` the first five bytes
+are `A!N,B`, followed by four digits. `S0` through `S7` select a mask.
 
 Text, boxes, lines and raw `BITMAP` graphics are also supported. Send binary
 payloads as bytes. `MPDF417`, `PUTPCX` and `PUTBMP` return unsupported-command
@@ -196,9 +222,33 @@ Labelize previews these CPCL fonts and the TSPL `TSS`, `TST` and `TTT`
 full cell and ASCII uses half a cell. The 24-dot preview scales the 16-dot
 outlines. Glyph shapes can differ from the fonts installed on the printer.
 
+Code 128 accepts `128`, `128A`, `128B`, `128C` and `128E`. Use `UCCEAN128`
+or `UCCEAN128E` for GS1. Printer bytes 128–134 select codewords 96–102,
+and bytes 135–137 stand for NUL, LF and CR. Additional linear types include
+`F39`, `F39C`, `93`, `CODABAR`, `NW7`, `NW7HEX`, `INDUST2OF5`,
+`INDUST2OF5C`, `MSI`, `MSI10`, `MSI1010`, `MSI1110`, `PLESSEY`,
+`POSTNET`, `PLUS2` and `PLUS5`.
+
+`CODABAR16` adds a Mod 16 check before the stop letter. Both guard letters
+count toward the sum. For example, `B CODABAR16 2 1 80 40 20 A123B` produces
+the same bars as `B CODABAR 2 1 80 40 20 A1239B`.
+
+For retail symbols, use `EAN13`, `EAN8`, `UPCA` or `UPCE`. Append `2` or
+`5` to the type and separate the supplement from the primary digits with
+a space. For example, `B EAN132 2 1 120 40 40 4006381333931 03` prints
+an EAN-13 with its supplied check digit and a two-digit supplement.
+Keep leading zeros in the supplement. CPCL also accepts six digits for
+EAN-8 and pads them on the left with a zero before computing the check.
+
 Text, resident fonts, scalable text, multiline fields, several 1D/2D barcodes
 and counted `EG`/`CG` graphics are supported. `VBARCODE QR` rotates the
-symbol 90 degrees counterclockwise from `BARCODE QR`. For Data Matrix, use
+symbol 90 degrees counterclockwise from `BARCODE QR`. A manual QR data line
+such as `QM,N123,B0003a,b,AEND` keeps the comma in the three-byte segment.
+Structured append uses a `D` header with two-digit position, total and
+hexadecimal parity. The Rust parser's `with_explicit_qr_masks()` option
+applies masks 0–7. The default preview chooses a mask automatically.
+
+For Data Matrix, use
 `B DATAMATRIX x y H scale S 200`, followed by the data and a separate
 `ENDDATAMATRIX` line. Data lines are joined without line breaks. The default
 module is six printer dots. `C` or `R` can select a fixed square size.
@@ -228,6 +278,26 @@ digits before the payload. For example, after the position fields,
 count `0012` covers the four option digits and the eight payload bytes.
 Use the counted form when the payload contains the record terminator.
 Set ECI to `0` for ordinary data. ECI mode `1` returns an explicit error.
+
+For Code 128 (`E` or `e`), a leading `A`, `B` or `C` selects the subset.
+Use `BABC` to encode the literal string `ABC`. The pairs `&A` through `&G`
+select codewords 96–102. Without a selector or controls the preview keeps
+automatic compaction. Type `Q` prints a 19-digit shipping case with a check
+digit. Type `S` keeps the full random-weight record of 34 or more digits.
+Other types include `I` (Codabar), `K` (MSI Plessey), `M`/`N` (two/five
+supplement digits), `O` (Code 93), `p` (Postnet) and `W1G`/`W1g` (Code 11).
+Type `K` accepts 1–14 digits and appends a Mod 10 check. A trailing `+`
+requests a second check using Mod 11 over the digits and the first check.
+For example, `246810+` encodes `24681068`. CPCL `MSI1110` applies the checks
+in reverse order and encodes `246810` as `24681074`.
+
+`W1d` takes raw QR data. In `W1D`, use uppercase `A` for automatic input
+or `M` for comma-separated manual segments. Lowercase `a` decodes all the
+data as hexadecimal byte pairs. Lowercase `m` decodes only binary and
+Kanji data, keeping counts and other segments in ASCII. For example,
+`Mm,N123,B00032CFF00` encodes the digits `123` followed by the three bytes
+`2C FF 00`. Structured append and the Rust parser's
+`with_explicit_qr_masks()` option work as in CPCL.
 
 Bitmap/smooth fonts, common linear barcodes, QR, DataMatrix, PDF417, Aztec,
 MaxiCode and line/box records are supported. To print in-job artwork, download

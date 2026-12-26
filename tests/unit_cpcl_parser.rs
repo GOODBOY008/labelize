@@ -216,9 +216,9 @@ fn linear_barcodes_map_types_ratio_and_hri() {
 #[test]
 fn unsupported_barcode_types_error_explicitly() {
     let err = CpclParser::new()
-        .parse(b"! 0 200 200 200 1\r\nBARCODE MSI 2 1 40 10 10 1234\r\nPRINT\r\n")
+        .parse(b"! 0 200 200 200 1\r\nBARCODE FIM 2 1 40 10 10 A\r\nPRINT\r\n")
         .unwrap_err();
-    assert!(err.contains("unsupported CPCL barcode type MSI"), "{err}");
+    assert!(err.contains("unsupported CPCL barcode type FIM"), "{err}");
 
     let err = CpclParser::new()
         .parse(b"! 0 200 200 200 1\r\nBARCODE EAN132 2 1 40 10 10 123\r\nPRINT\r\n")

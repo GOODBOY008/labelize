@@ -503,7 +503,7 @@ mod tests {
     #[test]
     fn lz_validate_detects_and_forces_language() {
         // EPL sample detected from content; `lang` left empty = auto-detect.
-        let json = lz_validate(b"N\nq812\nB10,10,0,9,2,4,80,B,\"oops\"\nP1\n", 8, "");
+        let json = lz_validate(b"N\nq812\nB10,10,0,J,2,4,80,B,\"oops\"\nP1\n", 8, "");
         assert!(
             json.starts_with(r#"{"language":"epl","ok":false,"labels":0,"error":"#),
             "got: {json}"

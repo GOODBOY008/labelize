@@ -430,6 +430,88 @@ pub struct Pdf417Symbol {
     pub rows: Vec<Vec<bool>>,
 }
 
+/// Compute the shape before padding or allocating any image. Row and
+/// column hints may be adjusted for frontends that allow a taller symbol.
+fn prepare_symbol(
+    data: &[u8],
+    security: i32,
+    column_count: i32,
+    row_count: i32,
+    binary_compaction: bool,
+) -> Result<(Vec<u16>, u32, usize, usize), String> {
+    if data.is_empty() {
+        return Err("PDF417: empty content".into());
+    }
+    // Even pure numeric compaction can encode at most 2710 digits.
+    if data.len() > 2710 {
+        return Err("PDF417: input exceeds symbol capacity".into());
+    }
+    let payload = if binary_compaction {
+        let mut words = Vec::new();
+        emit_byte_block(data, 0, data.len(), false, &mut words);
+        words
+    } else {
+        encode_high_level(data)
+    };
+    let level = if security < 0 {
+        match payload.len() {
+            0..=31 => 1,
+            32..=63 => 2,
+            64..=127 => 3,
+            128..=255 => 4,
+            256..=511 => 5,
+            _ => 6,
+        }
+    } else {
+        security.clamp(0, 8)
+    } as u32;
+    let ecc_count = 2u32 << level;
+
+    let total = payload.len() + 1 + ecc_count as usize;
+    if total > 928 {
+        return Err(format!(
+            "PDF417: {total} codewords exceed 928-codeword limit"
+        ));
+    }
+
+    let mut cols = column_count.clamp(0, 30) as usize;
+    let mut rows = row_count.clamp(0, 90) as usize;
+    if rows > 0 {
+        rows = rows.max(3);
+        if cols == 0 {
+            cols = total.div_ceil(rows);
+        } else {
+            rows = rows.max(total.div_ceil(cols));
+        }
+    } else {
+        if cols == 0 {
+            cols = ((0.5 + ((total as f64) / 3.0).sqrt()) as usize).max(1);
+        }
+        rows = total.div_ceil(cols).max(3);
+        while (rows > 90 || rows * cols > 928) && cols < 30 {
+            cols += 1;
+            rows = total.div_ceil(cols).max(3);
+        }
+    }
+    // A fixed short symbol may require more than 30 columns. Silently
+    // clamping to 30 would underflow the padding calculation.
+    if cols > 30 || rows > 90 || rows * cols > 928 || rows * cols < total {
+        return Err(format!("PDF417: {cols} columns x {rows} rows cannot hold {total} codewords within symbol limits"));
+    }
+    Ok((payload, level, cols, rows))
+}
+
+/// Return the actual data columns and rows without constructing the matrix.
+pub(crate) fn dimensions(
+    data: &[u8],
+    security: i32,
+    column_count: i32,
+    row_count: i32,
+) -> Result<(i32, i32), String> {
+    let (_, _, cols, rows) = prepare_symbol(data, security, column_count, row_count, false)?;
+    Ok((cols as i32, rows as i32))
+}
+
 /// Build the complete symbol for `data`.
 ///
 /// * `security` — ^B7 error-correction level, used verbatim including 0
@@ -445,80 +527,21 @@ pub fn build_symbol(
     row_count: i32,
     truncated: bool,
 ) -> Result<Pdf417Symbol, String> {
-    if data.is_empty() {
-        return Err("PDF417: empty content".to_string());
-    }
-    let payload = encode_high_level(data);
-    let level = if security < 0 {
-        match payload.len() {
-            0..=31 => 1,
-            32..=63 => 2,
-            64..=127 => 3,
-            128..=255 => 4,
-            256..=511 => 5,
-            _ => 6,
-        }
-    } else {
-        security.clamp(0, 8)
-    } as u32;
-    let ecc_count = 2u32 << level;
+    build_with_compaction(data, security, column_count, row_count, truncated, false)
+}
 
-    let payload_len = payload.len();
-    let total = payload_len + 1 + ecc_count as usize;
-    if total > 928 {
-        return Err(format!(
-            "PDF417: {} codewords exceed 928-codeword limit",
-            total
-        ));
-    }
-
-    // symbol dimensions (ISO/IEC 15438 symbol-size rules; columns clamp at 30)
-    let mut cols = column_count.clamp(0, 30) as usize;
-    let (cols, rows) = if row_count > 0 {
-        let mut rows = row_count.clamp(3, 90) as usize;
-        if cols > 0 {
-            while rows <= 90 && rows * cols < total {
-                rows += 1;
-            }
-        } else {
-            cols = total.div_ceil(rows).clamp(1, 30);
-            while cols > 30 && rows < 90 {
-                rows += 1;
-                cols = total.div_ceil(rows).clamp(1, 30);
-            }
-        }
-        if rows > 90 || rows * cols > 928 {
-            return Err(format!(
-                "PDF417: {} columns x {} rows exceeds the 928-codeword limit",
-                cols, rows
-            ));
-        }
-        (cols, rows)
-    } else {
-        if cols == 0 {
-            // classic near-cubic automatic shape; bump columns to keep rows
-            // within the 90-row limit
-            cols = (0.5 + ((total as f64) / 3.0).sqrt()) as usize;
-            if cols == 0 {
-                cols = 1;
-            }
-            while total.div_ceil(cols) > 90 && cols < 30 {
-                cols += 1;
-            }
-        }
-        let mut rows = total.div_ceil(cols).max(3);
-        while rows * cols > 928 && cols < 30 {
-            cols += 1;
-            rows = total.div_ceil(cols);
-        }
-        if rows * cols > 928 {
-            return Err(format!(
-                "PDF417: {} codewords exceed 928-codeword limit",
-                total
-            ));
-        }
-        (cols, rows)
-    };
+pub(super) fn build_with_compaction(
+    data: &[u8],
+    security: i32,
+    column_count: i32,
+    row_count: i32,
+    truncated: bool,
+    binary_compaction: bool,
+) -> Result<Pdf417Symbol, String> {
+    let (payload, level, cols, rows) =
+        prepare_symbol(data, security, column_count, row_count, binary_compaction)?;
+    let ecc_count = 2usize << level;
+    let total = payload.len() + 1 + ecc_count;
     let padding = cols * rows - total;
 
     let mut codewords: Vec<u16> = Vec::with_capacity(cols * rows);
@@ -534,7 +557,7 @@ pub fn build_symbol(
     let ec = pdf_417_error_correction::generateErrorCorrection(&data_str, level)
         .map_err(|e| format!("PDF417: error correction failed: {}", e))?;
     let ec_words: Vec<u16> = ec.chars().map(|c| c as u16).collect();
-    if ec_words.len() != ecc_count as usize {
+    if ec_words.len() != ecc_count {
         return Err("PDF417: unexpected error-correction codeword count".to_string());
     }
     codewords.extend_from_slice(&ec_words);

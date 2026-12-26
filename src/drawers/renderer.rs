@@ -6,7 +6,6 @@ use image::{Pixel, Rgba, RgbaImage};
 use imageproc::drawing;
 
 use crate::barcodes;
-use crate::elements::barcode_128::BarcodeMode;
 use crate::elements::drawer_options::DrawerOptions;
 use crate::elements::field_orientation::FieldOrientation;
 use crate::elements::font_face::FontFace;

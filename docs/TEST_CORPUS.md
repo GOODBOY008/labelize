@@ -74,6 +74,26 @@ from [#203](https://github.com/GOODBOY008/labelize/issues/203) and adds rotation
 an above-bar caption, EAN-8 and UPC-A. Both PNGs are unmodified Labelary
 responses to the adjacent ZPL at 8 dots/mm and 4.005 × 8.01 inches (813 × 1626 dots).
 
+Seven more synthetic jobs in `testdata/unit/` use the same Labelary settings.
+The PNGs were captured on 2026-12-26 by posting each adjacent ZPL file
+unchanged. The jobs contain synthetic data only.
+
+| Source | What the reference exercises |
+| --- | --- |
+| [fractional_widths.zpl](../testdata/unit/fractional_widths.zpl) | 16 combinations of module width and ratio for Interleaved 2 of 5, Code 39 and MSI |
+| [linear_checks.zpl](../testdata/unit/linear_checks.zpl) | Optional Mod 10 and Mod 43, odd counts, case, captions and rotation |
+| [code128_invocations.zpl](../testdata/unit/code128_invocations.zpl) | Subsets, shifts, FNCs, malformed digit pairs and escaped punctuation |
+| [gs1_modes.zpl](../testdata/unit/gs1_modes.zpl) | SSCC, GTIN, leading check placeholders, spacing, rotation and caption suppression |
+| [matrix_modes.zpl](../testdata/unit/matrix_modes.zpl) | QR and Aztec defaults, compact/full layers and Runes 0, 50 and 255 |
+| [pdf417_modes.zpl](../testdata/unit/pdf417_modes.zpl) | Truncation, quoting, control characters, binary data and row height |
+| [pdf417_shapes.zpl](../testdata/unit/pdf417_shapes.zpl) | Padding, minimum capacity, fixed rows/columns and impossible shapes |
+
+Independent tests read the resulting symbols as well as comparing images.
+They inspect Code 128 data and control words, extract MSI bar/space pairs,
+and verify QR mode bits, mask, correction level, sequence and parity.
+The retail tests check the main EAN/UPC result and the extension metadata
+separately so a missing supplement cannot pass as a successful scan.
+
 Seven synthetic `testdata/unit/zpl_*.zpl` fixtures cover the `^B0` Aztec alias,
 `^IM` recall, `^IS` bitmap saving, `^A@` orientation/filename parameters and
 counted `^GFB` payloads. The Labelary captures from November 17–18, 2026 use
@@ -282,11 +302,13 @@ The existing `dpl_2d_graphics` fixture now specifies `200` explicitly for its
 ECC 200 symbol, correcting the previous `000` command without replacing its
 reference PNG. Its `W1f` Aztec record includes the four default option digits
 before `AZTEC DATA`. Legacy DPL DataMatrix qualities and unequal horizontal/vertical
-modules remain unsupported and now fail explicitly. QR structured append and
-DPL QR hex-ASCII modes also fail explicitly. PDF417 accepts UTF-8 and embedded
-control characters; non-UTF-8 PDF417 payloads are rejected because its shared
-encoder currently takes text. Font substitution and the previously documented
-printer-only/unsupported commands remain limitations of these frontends.
+modules remain unsupported and fail explicitly. CPCL and DPL QR tests
+cover structured append and embedded delimiters. DPL also covers the
+hexadecimal `a` and `m` examples in the I & W Class Programmer's Manual,
+Appendix G, pp. 122–126. The Code 128 cases use its subset table G-1 and
+the Q and S examples on pp. 113–114. The printed examples independently
+decode to GS1-128 with 20 and 44 digits respectively. Byte-oriented
+PDF417 tests verify binary input after formatting and rendering.
 
 The `dpl_text_styles` renderer baseline was regenerated after removing the
 erroneously printed scalable-size fields (`P015P015`). Its 0.01% tolerance is

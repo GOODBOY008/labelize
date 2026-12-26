@@ -59,16 +59,28 @@ pub(super) fn mod43(data: &[u8]) -> char {
         .sum();
     BASE[sum % 43] as char
 }
-pub(super) fn msi(data: &[u8], scheme: u8) -> String {
-    let mut digits: Vec<u32> = data.iter().map(|c| u32::from(c - b'0')).collect();
-    let count = match scheme {
-        b'A' => 0,
-        b'C' | b'D' => 2,
-        _ => 1,
+pub(super) fn msi(data: &[u8], scheme: u8) -> Result<String, String> {
+    let steps: &[u8] = match scheme {
+        b'A' => &[],
+        b'C' => &[10, 10],
+        b'D' => &[11, 10],
+        _ => &[10],
     };
+    msi_checks(data, steps)
+}
+
+pub(crate) fn msi_mod10_then_11(data: &[u8]) -> Result<String, String> {
+    msi_checks(data, &[10, 11])
+}
+
+fn msi_checks(data: &[u8], steps: &[u8]) -> Result<String, String> {
+    if !data.iter().all(u8::is_ascii_digit) {
+        return Err("MSI requires decimal digits".into());
+    }
+    let mut digits: Vec<u32> = data.iter().map(|c| u32::from(c - b'0')).collect();
     let mut result = String::new();
-    for i in 0..count {
-        let digit = if i == 0 && scheme == b'D' {
+    for &modulus in steps {
+        let digit = if modulus == 11 {
             let s: u32 = digits
                 .iter()
                 .rev()
@@ -91,10 +103,13 @@ pub(super) fn msi(data: &[u8], scheme: u8) -> String {
                 .sum();
             (10 - s % 10) % 10
         };
+        if digit == 10 {
+            return Err("MSI mod-11 check digit is 10".into());
+        }
         digits.push(digit);
-        result.push_str(&digit.to_string());
+        result.push(char::from(b'0' + digit as u8));
     }
-    result
+    Ok(result)
 }
 pub(super) fn plessey(data: &[u8]) -> String {
     let mut bits: Vec<u8> = data

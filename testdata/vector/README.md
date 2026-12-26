@@ -8,6 +8,12 @@ probe and PDF structural baselines extend that coverage without changing the
 original images. They preserve the reviewed implementation; they are not new
 printer-vendor reference images.
 
+The barcode caption update based on `15f15a8` refreshes the 1× and 3×
+PNG and PDFium snapshots for `labels-bpost-001` and `labels-canadapost-001`.
+Pixel changes are confined to the human-readable line under each barcode.
+The decoded payloads, PDF structure expectations and external printer
+references are unchanged.
+
 `cases.json` selects twelve cases spanning all five languages: native glyph
 placement, source bitmap QR/barcodes, shipping labels, crossing EPL lines,
 TSPL physical dimensions and compositing, CPCL barcodes, DPL bottom-origin

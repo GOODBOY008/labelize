@@ -246,7 +246,7 @@ travels in the report:
 ```rust
 use labelize::{validate, Language};
 
-let report = validate(b"N\nq812\nB10,10,0,9,2,4,80,B,\"oops\"\nP1\n", 8, None);
+let report = validate(b"N\nq812\nB10,10,0,J,2,4,80,B,\"oops\"\nP1\n", 8, None);
 
 assert_eq!(report.language, Language::Epl); // auto-detected
 assert!(!report.ok);

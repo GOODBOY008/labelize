@@ -76,7 +76,7 @@ impl PaintFonts {
 impl TextLayout {
     /// Apply after wrapping and shaping, before clipping or painting. The
     /// base glyph ID check excludes ligatures and alternate shaped glyphs.
-    fn calibrate_latin(&mut self, options: &crate::TextOptions) -> Result<(), String> {
+    pub(super) fn calibrate_latin(&mut self, options: &crate::TextOptions) -> Result<(), String> {
         use crate::tuning::{condensed, FONT0_CAP_SCALE, FONT0_RATIO};
         use std::sync::{Arc, LazyLock};
         if self.fonts.base != LayoutFont::Resident(FontFace::CondensedBold)
@@ -1271,7 +1271,7 @@ fn expand_buffer_for_face(
 /// (advance added before kerning, kern arguments in `(current, prev)` order, kerning
 /// only applied for glyphs that outline), so for a plain `SubstMetrics` this renders
 /// exactly what the upstream helper renders.
-fn draw_text_snapped(
+pub(super) fn draw_text_snapped(
     glyphs: &mut Vec<PlacedGlyph>,
     color: Rgba<u8>,
     x: i32,

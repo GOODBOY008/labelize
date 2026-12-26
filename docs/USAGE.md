@@ -348,9 +348,9 @@ curl -X POST http://localhost:8080/validate \
 # {"language":"zpl","ok":true,"labels":1}
 
 curl -X POST http://localhost:8080/validate -d 'N
-B10,10,0,9,2,4,80,B,"oops"
+B10,10,0,J,2,4,80,B,"oops"
 P1'
-# {"language":"epl","ok":false,"labels":0,"error":"Parse error: EPL B command: unsupported bar code type \"9\" (Code 93)"}
+# {"language":"epl","ok":false,"labels":0,"error":"Parse error: EPL B command: unsupported bar code type \"J\" (Japanese Postnet)"}
 ```
 
 | Parameter  | Default | Description                            |

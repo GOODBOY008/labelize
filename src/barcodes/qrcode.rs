@@ -1,10 +1,10 @@
 use image::{Rgba, RgbaImage};
 use qrcode::bits::{encode_auto, Bits};
 use qrcode::optimize::{total_encoded_len, Optimizer, Parser, Segment};
-use qrcode::types::{EcLevel, Mode, QrResult, Version};
+use qrcode::types::{EcLevel, Mode, QrError, QrResult, Version};
 use qrcode::{canvas::Canvas, ec::construct_codewords};
 
-use crate::elements::barcode_qr::QrErrorCorrectionLevel;
+use crate::elements::barcode_qr::{QrEncoding, QrErrorCorrectionLevel};
 
 fn encoder_level(level: QrErrorCorrectionLevel) -> EcLevel {
     match level {
@@ -17,10 +17,25 @@ fn encoder_level(level: QrErrorCorrectionLevel) -> EcLevel {
 
 /// Size the symbol with the same segmentation as the renderer, without
 /// constructing error-correction codewords, evaluating masks or drawing it.
-pub(crate) fn symbol_modules(content: &str, level: QrErrorCorrectionLevel) -> Option<i32> {
-    encode_payload(content.as_bytes(), encoder_level(level))
+pub(crate) fn symbol_modules(
+    content: &str,
+    level: QrErrorCorrectionLevel,
+    options: &QrEncoding,
+) -> Option<i32> {
+    codewords(content.as_bytes(), encoder_level(level), options)
         .ok()
-        .map(|bits| i32::from(bits.version().width()))
+        .map(|(version, _)| i32::from(version.width()))
+}
+
+fn codewords(data: &[u8], ec: EcLevel, options: &QrEncoding) -> QrResult<(Version, Vec<u8>)> {
+    if !options.segments.is_empty() || options.structured_append.is_some() {
+        return super::qr_segments::codewords(data, ec, options);
+    }
+    if data.len() > 7089 {
+        return Err(QrError::DataTooLong);
+    }
+    let bits = encode_payload(data, ec)?;
+    Ok((bits.version(), bits.into_bytes()))
 }
 
 /// Generate a QR code image using a proper QR code encoder.
@@ -29,7 +44,17 @@ pub fn encode(
     magnification: i32,
     ec_level: QrErrorCorrectionLevel,
 ) -> Result<RgbaImage, String> {
-    if content.is_empty() {
+    encode_with_options(content, magnification, ec_level, &QrEncoding::default())
+}
+
+/// Encode a Model 2 symbol. Explicit segments carry their own data bytes.
+pub fn encode_with_options(
+    content: &str,
+    magnification: i32,
+    ec_level: QrErrorCorrectionLevel,
+    options: &QrEncoding,
+) -> Result<RgbaImage, String> {
+    if content.is_empty() && options.segments.is_empty() {
         return Err("QR code: empty content".to_string());
     }
 
@@ -37,21 +62,23 @@ pub fn encode(
 
     let ec = encoder_level(ec_level);
 
-    let bits = encode_payload(content.as_bytes(), ec)
+    let (version, words) = codewords(content.as_bytes(), ec, options)
         .map_err(|e| format!("QR code encoding failed: {}", e))?;
-    let version = bits.version();
     let side = version.width() as u32;
-    let (data, ecc) = construct_codewords(&bits.into_bytes(), version, ec)
+    let (data, ecc) = construct_codewords(&words, version, ec)
         .map_err(|e| format!("QR code encoding failed: {e}"))?;
     let mut canvas = Canvas::new(version, ec);
     canvas.draw_all_functional_patterns();
     canvas.draw_data(&data, &ecc);
-    let modules = super::qr_mask::select(&canvas, side as usize);
+    let modules = match options.mask {
+        Some(index) => super::qr_mask::explicit(canvas, index)?,
+        None => super::qr_mask::select(&canvas, side as usize),
+    };
 
     // Render to image with quiet zone — ZPL ^BQ includes a 4-module quiet zone
     let quiet_zone = 4u32;
-    let img_side = side * mag + 2 * quiet_zone * mag;
-    let mut img = RgbaImage::from_pixel(img_side, img_side, Rgba([0, 0, 0, 0]));
+    let img_side = (side + 2 * quiet_zone).saturating_mul(mag);
+    let mut img = super::checked_image(img_side, img_side)?;
 
     let black = Rgba([0, 0, 0, 255]);
     for (idx, &color) in modules.iter().enumerate() {

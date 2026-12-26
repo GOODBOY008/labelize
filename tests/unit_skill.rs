@@ -15,6 +15,45 @@ fn carrier_mask(name: &str) -> std::path::PathBuf {
 }
 
 #[test]
+fn barcode_regions_use_the_rotated_modules_and_real_dimensions() {
+    for (field, command, expected) in [
+        ("^FO40,60^BY2^BCN,70,N^FD>;123456", "^BC", (40, 60, 136, 70)),
+        ("^FO40,60^BY2^BCR,70,N^FD>;123456", "^BC", (40, 60, 70, 136)),
+        ("^FT40,200^BQN,2,4^FDHM,N12345678", "^BQ", (40, 104, 84, 84)),
+        (
+            "^FT40,200^BQN,2,4,H^FDHM,B000812345678",
+            "^BQ",
+            (40, 72, 100, 100),
+        ),
+        ("^FO40,60^B0N,5,N,300^FD255", "^BO", (40, 60, 55, 55)),
+        ("^FO40,60^BON,5,N,102^FH^FD_FF_00", "^BO", (40, 60, 95, 95)),
+        ("^FO40,60^BY2^B7R,6,2,4,8,Y^FDABC", "^B7", (40, 60, 48, 206)),
+    ] {
+        let labels = render_helpers::parse_zpl(format!("^XA{field}^FS^XZ").as_bytes());
+        let bbox = element_analyzer::compute_element_bbox(&labels[0].elements[0], 0).unwrap();
+        assert_eq!(bbox.zpl_command, command);
+        assert_eq!(
+            (bbox.x, bbox.y, bbox.width, bbox.height),
+            expected,
+            "{field}"
+        );
+    }
+}
+
+#[test]
+fn barcode_regions_include_interpretation_lines_and_msi() {
+    for (field, command) in [("BCN,65,Y,Y", "^BC"), ("BMN,B,65,Y,Y", "^BM")] {
+        let labels =
+            render_helpers::parse_zpl(format!("^XA^FO50,100^{field}^FD123456^FS^XZ").as_bytes());
+        let bbox = element_analyzer::compute_element_bbox(&labels[0].elements[0], 3).unwrap();
+        assert_eq!(bbox.element_index, 3);
+        assert_eq!(bbox.zpl_command, command);
+        assert!(bbox.y < 100);
+        assert_eq!(bbox.y + bbox.height, 165);
+    }
+}
+
+#[test]
 fn test_load_and_parse_real_diff_report() {
     let testdata = render_helpers::testdata_dir();
     let report = diff_scanner::load_diff_report(&testdata).unwrap();

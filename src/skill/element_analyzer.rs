@@ -11,6 +11,12 @@ use super::models::{ElementBBox, ElementDiffContribution, ElementType};
 
 /// Compute bounding box for a rendered element.
 pub fn compute_element_bbox(element: &LabelElement, index: usize) -> Option<ElementBBox> {
+    let options = crate::DrawerOptions::default();
+    let height = crate::drawers::renderer::canvas_dots(options.label_height_mm, options.dpmm);
+    compute_bbox(element, index, height as u32)
+}
+
+fn compute_bbox(element: &LabelElement, index: usize, height: u32) -> Option<ElementBBox> {
     match element {
         LabelElement::Text(t) => {
             let font = &t.font;
@@ -81,137 +87,75 @@ pub fn compute_element_bbox(element: &LabelElement, index: usize) -> Option<Elem
                 zpl_command: "^GF".to_string(),
             })
         }
-        LabelElement::Barcode128(b) => {
-            // Width is pre-calculated by the parser
-            let w = (b.width * 11 + 35).max(1); // rough estimate: 11 modules per char + start/stop
-            Some(ElementBBox {
-                x: b.position.x,
-                y: b.position.y,
-                width: w,
-                height: b.barcode.height.max(1),
-                element_index: index,
-                element_type: ElementType::Barcode128,
-                zpl_command: "^BC".to_string(),
-            })
-        }
-        LabelElement::BarcodeEan13(b) => {
-            // EAN-13 is always 95 modules wide
-            let w = 95 * b.width.max(1);
-            Some(ElementBBox {
-                x: b.position.x,
-                y: b.position.y,
-                width: w,
-                height: b.barcode.height.max(1),
-                element_index: index,
-                element_type: ElementType::BarcodeEan13,
-                zpl_command: "^BE".to_string(),
-            })
-        }
-        LabelElement::Barcode2of5(b) => {
-            let data_len = b.data.len() as i32;
-            let w = ((data_len * 2 + 3) * b.width.max(1) * 3).max(1);
-            Some(ElementBBox {
-                x: b.position.x,
-                y: b.position.y,
-                width: w,
-                height: b.barcode.height.max(1),
-                element_index: index,
-                element_type: ElementType::Barcode2of5,
-                zpl_command: "^B2".to_string(),
-            })
-        }
-        LabelElement::Barcode39(b) => {
-            let data_len = b.data.len() as i32;
-            let w = ((data_len + 2) * 13 * b.width.max(1)).max(1);
-            Some(ElementBBox {
-                x: b.position.x,
-                y: b.position.y,
-                width: w,
-                height: b.barcode.height.max(1),
-                element_index: index,
-                element_type: ElementType::Barcode39,
-                zpl_command: "^B3".to_string(),
-            })
-        }
-        LabelElement::BarcodePdf417(b) => {
-            let cols = b.barcode.columns.max(1);
-            let rows = b.barcode.rows.max(3);
-            let mw = b.barcode.module_width.max(1);
-            let w = (cols * 17 + 69) * mw;
-            let h = rows * b.barcode.row_height.max(1);
-            Some(ElementBBox {
-                x: b.position.x,
-                y: b.position.y,
-                width: w.max(1),
-                height: h.max(1),
-                element_index: index,
-                element_type: ElementType::BarcodePdf417,
-                zpl_command: "^B7".to_string(),
-            })
-        }
-        LabelElement::BarcodeAztec(b) => {
-            let mag = b.barcode.magnification.max(1);
-            // Aztec default size depends on data; estimate conservatively
-            let size = if b.barcode.size > 0 {
-                b.barcode.size * mag
-            } else {
-                // Default: roughly 50 modules
-                50 * mag
-            };
-            Some(ElementBBox {
-                x: b.position.x,
-                y: b.position.y,
-                width: size.max(1),
-                height: size.max(1),
-                element_index: index,
-                element_type: ElementType::BarcodeAztec,
-                zpl_command: "^BO".to_string(),
-            })
-        }
-        LabelElement::BarcodeDatamatrix(b) => {
-            let h = b.barcode.height.max(1);
-            // DataMatrix is roughly square; height parameter controls module size
-            let size = h * 10; // rough estimate
-            Some(ElementBBox {
-                x: b.position.x,
-                y: b.position.y,
-                width: size.max(1),
-                height: size.max(1),
-                element_index: index,
-                element_type: ElementType::BarcodeDatamatrix,
-                zpl_command: "^BX".to_string(),
-            })
-        }
-        LabelElement::BarcodeQr(b) => {
-            let mag = b.barcode.magnification.max(1);
-            // QR size depends on data; estimate
-            let size = (21 + 4) * mag; // Version 1 + quiet zone
-            Some(ElementBBox {
-                x: b.position.x,
-                y: b.position.y,
-                width: size.max(1) * b.height.max(1),
-                height: size.max(1) * b.height.max(1),
-                element_index: index,
-                element_type: ElementType::BarcodeQr,
-                zpl_command: "^BQ".to_string(),
-            })
-        }
-        LabelElement::Maxicode(m) => {
-            // MaxiCode is always 1 inch square at any DPI
-            // At 8 dpmm ≈ 200 DPI: ~200 pixels
-            Some(ElementBBox {
-                x: m.position.x,
-                y: m.position.y,
-                width: 200,
-                height: 200,
-                element_index: index,
-                element_type: ElementType::Maxicode,
-                zpl_command: "^BD".to_string(),
-            })
-        }
-        // Config and template elements are not drawn
-        _ => None,
+        _ => barcode_bbox(element, index, height),
     }
+}
+
+/// Use the renderer's positions, encoded dimensions and caption buffers.
+/// In particular, a QR gap is a displacement, not a scale factor. Transparent
+/// quiet zones must not attribute nearby fields to a QR symbol.
+fn barcode_bbox(element: &LabelElement, index: usize, height: u32) -> Option<ElementBBox> {
+    use crate::drawers::renderer::barcode_layout;
+    use crate::elements::barcode_symbol::{BarcodeKind, PostalCode};
+    let (element_type, command) = match element {
+        LabelElement::Barcode128(_) => (ElementType::Barcode128, "^BC"),
+        LabelElement::BarcodeEan13(_) => (ElementType::BarcodeEan13, "^BE"),
+        LabelElement::BarcodeEan8(_) => (ElementType::Barcode, "^B8"),
+        LabelElement::BarcodeUca(_) => (ElementType::Barcode, "^BU"),
+        LabelElement::BarcodeUcpe(_) => (ElementType::Barcode, "^B9"),
+        LabelElement::Barcode2of5(_) => (ElementType::Barcode2of5, "^B2"),
+        LabelElement::Barcode39(_) => (ElementType::Barcode39, "^B3"),
+        LabelElement::BarcodePdf417(_) => (ElementType::BarcodePdf417, "^B7"),
+        LabelElement::BarcodeAztec(_) => (ElementType::BarcodeAztec, "^BO"),
+        LabelElement::BarcodeDatamatrix(_) => (ElementType::BarcodeDatamatrix, "^BX"),
+        LabelElement::BarcodeQr(_) => (ElementType::BarcodeQr, "^BQ"),
+        LabelElement::Maxicode(_) => (ElementType::Maxicode, "^BD"),
+        LabelElement::BarcodeSymbol(b) => match b.symbol.kind {
+            BarcodeKind::Aztec { .. } => (ElementType::BarcodeAztec, "^BO"),
+            BarcodeKind::Code11 { .. } => (ElementType::Barcode, "^B1"),
+            BarcodeKind::Code49 { .. } => (ElementType::Barcode, "^B4"),
+            BarcodeKind::Code93 => (ElementType::Barcode, "^BA"),
+            BarcodeKind::Codablock { .. } => (ElementType::Barcode, "^BB"),
+            BarcodeKind::MicroPdf417 { .. } => (ElementType::Barcode, "^BF"),
+            BarcodeKind::Industrial2of5 => (ElementType::Barcode, "^BI"),
+            BarcodeKind::Standard2of5 => (ElementType::Barcode, "^BJ"),
+            BarcodeKind::Codabar { .. } => (ElementType::Barcode, "^BK"),
+            BarcodeKind::Logmars => (ElementType::Barcode, "^BL"),
+            BarcodeKind::Msi { .. } => (ElementType::Barcode, "^BM"),
+            BarcodeKind::Plessey => (ElementType::Barcode, "^BP"),
+            BarcodeKind::DataBar { .. } => (ElementType::Barcode, "^BR"),
+            BarcodeKind::EanSupplement => (ElementType::Barcode, "^BS"),
+            BarcodeKind::Tlc39 { .. } => (ElementType::Barcode, "^BT"),
+            BarcodeKind::Postal(PostalCode::Planet) => (ElementType::Barcode, "^B5"),
+            BarcodeKind::Postal(_) => (ElementType::Barcode, "^BZ"),
+        },
+        _ => return None,
+    };
+
+    let layout = barcode_layout::layout(element, height, &Default::default()).ok()?;
+    let mut bounds = layout.parts.iter().filter_map(|part| part.bounds());
+    let first = bounds.next()?;
+    let mut area = bounds.try_fold(first, |area, other| {
+        tiny_skia::IntRect::from_ltrb(
+            area.left().min(other.left()),
+            area.top().min(other.top()),
+            area.right().max(other.right()),
+            area.bottom().max(other.bottom()),
+        )
+    })?;
+    if let LabelElement::BarcodeQr(qr) = element {
+        let margin = 4 * qr.barcode.magnification.max(1);
+        area = area.inset(margin, margin)?;
+    }
+    Some(ElementBBox {
+        x: area.left(),
+        y: area.top(),
+        width: area.width() as i32,
+        height: area.height() as i32,
+        element_index: index,
+        element_type,
+        zpl_command: command.into(),
+    })
 }
 
 /// Count red diff pixels (R>200, G<50, B<50, A>200) in the entire image.
@@ -306,24 +250,24 @@ pub fn analyze_label(
     label: &LabelInfo,
     diff_image_path: &Path,
 ) -> Result<Vec<ElementDiffContribution>, AnalyzeError> {
-    // Compute bounding boxes
-    let bboxes: Vec<ElementBBox> = label
-        .elements
-        .iter()
-        .enumerate()
-        .filter_map(|(i, el)| compute_element_bbox(el, i))
-        .collect();
-
-    if bboxes.is_empty() {
-        return Err(AnalyzeError::NoElements);
-    }
-
     // Load diff image
     let diff_img = image::open(diff_image_path)
         .map_err(|_| AnalyzeError::DiffImageNotFound {
             path: diff_image_path.display().to_string(),
         })?
         .to_rgba8();
+
+    // Compute bounding boxes
+    let bboxes: Vec<ElementBBox> = label
+        .elements
+        .iter()
+        .enumerate()
+        .filter_map(|(i, el)| compute_bbox(el, i, diff_img.height()))
+        .collect();
+
+    if bboxes.is_empty() {
+        return Err(AnalyzeError::NoElements);
+    }
 
     Ok(correlate_diff_regions(&diff_img, &bboxes))
 }

@@ -64,6 +64,7 @@ pub struct BarcodeSymbol {
     pub height: u32,
     pub ratio: f64,
     pub caption: bool,
+    pub caption_alignment: super::field_alignment::FieldAlignment,
     pub caption_above: bool,
     pub caption_checks: bool,
 }
@@ -74,4 +75,13 @@ pub struct BarcodeSymbolWithData {
     pub data: Vec<u8>,
     pub position: LabelPosition,
     pub reverse_print: ReversePrint,
+}
+
+/// Resolved metrics for the interpretation line, independent of the subset.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CaptionStyle {
+    #[default]
+    Monospace,
+    SixModule,
+    FitWidth,
 }
