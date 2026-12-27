@@ -7,6 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.16.1] - 2026-12-27
+
+### Rust SDK migration
+
+**This patch includes source-breaking changes for low-level barcode users.**
+Parsing and rendering entry points retain their signatures. To defer the
+migration, pin `labelize = "=1.16.0"` in `Cargo.toml`. If you build
+[barcode elements](docs/ARCHITECTURE.md#constructing-barcode-elements-in-rust)
+directly, update your struct literals as follows. Use `..` in patterns that
+ignore the new fields.
+
+| Type | Migration from 1.16.0 |
+| --- | --- |
+| `Barcode128WithData` | Add `codewords: None` and `caption_style: Default::default()`. |
+| `Barcode39WithData` | Add `caption_style: Default::default()`. |
+| `Barcode2of5WithData` | Add `caption_style: Default::default()` and `check_handling: Default::default()`. |
+| `BarcodeSymbol` | Add `caption_alignment: FieldAlignment::Center`. |
+| `BarcodeQr` | Use `BarcodeQr::new(magnification, orientation)` or add `encoding: Default::default()`. |
+| `BarcodePdf417` | Add `binary_compaction: false`. |
+| `BarcodePdf417WithData` | Add `data_bytes: None` for text. Use `from_bytes` for binary data and `payload()` to read either form. |
+
+With the `skill` feature, handle `ElementType::Barcode` in exhaustive matches.
+Its new value is 6. If you stored numeric casts of `ElementType`, migrate the
+1.16.0 values 6–14 (`Barcode128` through `Maxicode`) to 7–15 before reading
+them as 1.16.1 values.
+
+### Fixed
+
+- Correct Code 128 subset switches and escapes, GS1 separators and check
+  digits, retail supplements and linear barcode captions across ZPL, EPL,
+  TSPL, CPCL and DPL. Some decoded values change. For example, ZPL Code 128
+  mode D now corrects the final check digit of `(00)123456789012345670`
+  and encodes `00123456789012345675`.
+- Honor the configured MSI bar ratio and improve digit widths and rotation
+  for EAN and UPC captions.
+- Preserve manual QR segments, structured append and binary payloads.
+  Correct Aztec Rune encoding and PDF417 row counts, capacity and truncation.
+  Explicit CPCL and DPL QR masks remain opt-in.
+
+### Performance
+
+- Reuse clip masks when drawing transformed barcode groups in scaled PNG
+  previews. Partial and nested clips still apply.
+
 ## [1.16.0] - 2026-12-25
 
 ### Added
