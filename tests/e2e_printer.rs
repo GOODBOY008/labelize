@@ -744,3 +744,78 @@ fn complete_job_review_precedes_history_truncation() {
     drop(server);
     assert!(Server::start(true, &[]).labels().is_empty());
 }
+
+#[test]
+fn a_missing_pdf417_rejects_the_entire_job_before_history_eviction() {
+    let server = Server::start(true, &["--printer-history", "1"]);
+    let a = "^XA^PW480^LL320^FO10,10^GB32,32,32^FS^XZ";
+    let symbol = "^B7N,5,2,3,3,Y^FD344566700123456789012345678901234567890123456789^FS";
+    let b = format!("^XA^FO30,30{symbol}^PQ2^XZ");
+    let source = format!("{a}{b}{a}");
+    let begin = source.find(symbol).unwrap();
+    server.print(source.as_bytes());
+    let entries = server.wait_for(1);
+    let failed = &entries[0];
+    assert_eq!(failed["labels"], 0, "{failed}");
+    assert_eq!(failed["error_code"], "job.invalid");
+    assert_eq!(failed["error_page"], 2);
+    assert_eq!(
+        failed["error_bytes"],
+        serde_json::json!({"start":begin, "end":begin+symbol.len()})
+    );
+    let message = failed["error"].as_str().unwrap();
+    assert!(
+        message.contains("PDF417") && message.contains("pages 2-3 of 4"),
+        "{message}"
+    );
+    assert!(!failed.to_string().contains("344566700123456789"));
+    assert!(failed.get("analysis").is_none());
+    assert_eq!(server.get("/printer/labels/1/image").status(), 404);
+    assert_eq!(
+        server
+            .get("/printer/labels/1/source")
+            .bytes()
+            .unwrap()
+            .as_ref(),
+        source.as_bytes()
+    );
+
+    // No entries, IDs or warning state leak from the rejected batch.
+    server.print(source.replace(",3,3,Y", ",,,Y").as_bytes());
+    let clean = &server.wait_for(2)[0];
+    assert_eq!(clean["labels"], 4);
+    assert_eq!(clean["label"], 4);
+    assert_eq!(clean["analysis"]["format"], 3);
+    assert_eq!(clean["analysis"]["summary"]["warnings"], 0);
+    assert_eq!(server.image(clean).dimensions(), (480, 320));
+}
+
+#[test]
+fn a_pdf417_omission_with_visible_text_is_never_a_successful_capture() {
+    let server = Server::start(true, &[]);
+    let data = b"^XA^FO10,10^B7N,5,2,3,3,Y^FD123456789012345^FS^FO10,100^A0N,42,42^FDText^FS^XZ";
+    server.print(data);
+    let failed = &server.wait_for(1)[0];
+    assert_eq!(failed["labels"], 0);
+    assert_eq!(failed["error_page"], 1);
+    assert_eq!(failed["error_code"], "job.invalid");
+    assert!(failed.get("geometry").is_none());
+    assert!(failed.get("analysis").is_none());
+    assert_eq!(server.get("/printer/labels/1/image").status(), 404);
+
+    // HTTP conversion keeps its existing printer rendering behavior.
+    let png = server
+        .client
+        .post(format!("{}/convert?width=60&height=40&dpmm=8", server.base))
+        .header("content-type", "application/zpl")
+        .body(data.to_vec())
+        .send()
+        .unwrap();
+    assert_eq!(png.status(), 200);
+    let image = image::load_from_memory(&png.bytes().unwrap())
+        .unwrap()
+        .to_luma8();
+    assert_eq!(image.dimensions(), (480, 320));
+    assert!(ink(&image) > 0);
+    assert_eq!(server.labels().len(), 1);
+}

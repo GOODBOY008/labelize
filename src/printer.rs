@@ -117,6 +117,8 @@ struct History {
     last_label: u64,
     /// Newest first.
     labels: VecDeque<Entry>,
+    /// Only the renderer writes this queue. HTTP readers only see labels.
+    pending: VecDeque<Entry>,
 }
 
 struct Entry {
@@ -126,32 +128,56 @@ struct Entry {
     source: Bytes,
 }
 
+impl Entry {
+    fn measure(&mut self) {
+        // Charge serialized metadata outside the eviction scan. Fail closed
+        // if the measurement fails.
+        self.summary_bytes =
+            serde_json::to_vec(&self.summary).map_or(MAX_HISTORY_BYTES + 1, |json| json.len());
+    }
+}
+
 impl History {
-    fn store(&mut self, mut entry: Entry, keep: usize) {
-        self.last_label += 1;
-        entry.summary.id = self.last_label;
-        // Charge the wire representation once, outside the eviction scan.
-        // If metadata cannot be measured, fail closed instead of undercharging it.
-        entry.summary_bytes =
-            serde_json::to_vec(&entry.summary).map_or(MAX_HISTORY_BYTES + 1, |json| json.len());
-        self.labels.push_front(entry);
-        self.labels.truncate(keep);
+    fn stage(&mut self, mut entry: Entry) {
+        // Charge the maximum ID sizes before allocating public IDs.
+        entry.summary.id = u64::MAX;
+        entry.summary.job = u64::MAX;
+        entry.measure();
+        self.pending.push_front(entry);
         self.enforce_budget(MAX_HISTORY_BYTES);
     }
 
+    fn publish(&mut self, keep: usize) {
+        self.last_job += 1;
+        while let Some(entry) = self.pending.pop_back() {
+            self.insert(entry);
+        }
+        self.labels.truncate(keep);
+    }
+
+    fn insert(&mut self, mut entry: Entry) {
+        self.last_label += 1;
+        entry.summary.id = self.last_label;
+        entry.summary.job = self.last_job;
+        entry.measure();
+        self.labels.push_front(entry);
+    }
+
     fn enforce_budget(&mut self, budget: usize) {
-        // Recount at most 500 entries. Copies share one source, even when
-        // another connection reports a failed job in between them.
+        // Pending previews share the history budget. A transport failure
+        // on a different connection can be published during rendering.
         let mut jobs = HashSet::new();
         let mut bytes = 0;
-        for (index, entry) in self.labels.iter().enumerate() {
+        for (index, entry) in self.pending.iter().chain(&self.labels).enumerate() {
             if jobs.insert(entry.summary.job) {
                 bytes += entry.source.len();
             }
             bytes += entry.summary_bytes;
             bytes += entry.png.as_ref().map_or(0, Bytes::len);
             if bytes > budget {
-                self.labels.truncate(index);
+                self.labels
+                    .truncate(index.saturating_sub(self.pending.len()));
+                self.pending.truncate(index);
                 break;
             }
         }
@@ -304,7 +330,26 @@ impl Printer {
     }
 
     fn render(&self, job: Vec<u8>, sender: &str) {
+        self.render_with(job, sender, |label| {
+            render_label_with_text_options(
+                label.label(),
+                label.geometry().drawer_options(false),
+                OutputOptions::default(),
+                false,
+                self.text.clone(),
+            )
+        });
+    }
+
+    fn render_with(
+        &self,
+        job: Vec<u8>,
+        sender: &str,
+        mut draw: impl FnMut(&job::PreparedPage) -> Result<Vec<u8>, labelize::LabelizeError>,
+    ) {
         let _one_at_a_time = lock(&self.rendering);
+        // Discard any uncommitted entries if a renderer previously unwound.
+        lock(&self.history).pending.clear();
         let language = detect_language(&job);
         let options = JobOptions {
             language: Some(language),
@@ -346,7 +391,6 @@ impl Printer {
 
         let source = Bytes::from(job.into_boxed_slice());
         let received_at = unix_millis();
-        let number = self.next_job();
         // Older labels of a long job would leave the history straight away.
         for (label, page) in labels
             .iter()
@@ -354,17 +398,18 @@ impl Printer {
             .skip(labels.len().saturating_sub(self.keep))
         {
             let geometry = *label.geometry();
-            let drawer = geometry.drawer_options(false);
-            let rendered = render_label_with_text_options(
-                label.label(),
-                drawer,
-                OutputOptions::default(),
-                false,
-                self.text.clone(),
-            );
-            let (png, error) = match rendered {
-                Ok(png) => (Some(Bytes::from(png.into_boxed_slice())), None),
-                Err(e) => (None, Some(diagnostic(e))),
+            let png = match draw(label) {
+                Ok(png) => Bytes::from(png),
+                Err(e) => {
+                    lock(&self.history).pending.clear();
+                    return self.store_failed_job(
+                        sender,
+                        language,
+                        diagnostic(e),
+                        source,
+                        Failure::new("render.failed", Some(label.number)),
+                    );
+                }
             };
             // Keep old media diagnostics intact. The readable list also
             // includes layout warnings, once per distinct message.
@@ -379,11 +424,11 @@ impl Printer {
             if page.summary.omitted > 0 && page.summary.warnings > 0 {
                 warnings.push("Additional warnings are included in the page totals.");
             }
-            self.store(Entry {
+            lock(&self.history).stage(Entry {
                 summary_bytes: 0,
                 summary: Summary {
                     id: 0,
-                    job: number,
+                    job: 0,
                     label: label.number,
                     labels: labels.len(),
                     received_at,
@@ -396,19 +441,18 @@ impl Printer {
                     diagnostics: label.diagnostics().to_vec(),
                     copy: Some(label.copy),
                     copies: Some(label.copies),
-                    analysis: error.is_none().then_some(Analysis {
+                    analysis: Some(Analysis {
                         version: report.version,
                         page,
                     }),
-                    failure: error
-                        .as_ref()
-                        .map(|_| Failure::new("render.failed", Some(label.number))),
-                    error,
+                    failure: None,
+                    error: None,
                 },
-                png,
+                png: Some(png),
                 source: source.clone(),
             });
         }
+        lock(&self.history).publish(self.keep);
     }
 
     fn reject(&self, sender: &str, language: Language, message: &str) {
@@ -426,7 +470,7 @@ impl Printer {
         sender: &str,
         language: Language,
         error: String,
-        source: Vec<u8>,
+        source: impl Into<Bytes>,
         failure: Failure,
     ) {
         // Parser errors may quote private data. Log only stable codes.
@@ -435,12 +479,13 @@ impl Printer {
             language.name(),
             failure.error_code
         );
-        let job = self.next_job();
-        self.store(Entry {
+        let mut history = lock(&self.history);
+        history.last_job += 1;
+        history.insert(Entry {
             summary_bytes: 0,
             summary: Summary {
                 id: 0,
-                job,
+                job: 0,
                 label: 1,
                 labels: 0,
                 received_at: unix_millis(),
@@ -458,18 +503,10 @@ impl Printer {
                 error: Some(error),
             },
             png: None,
-            source: Bytes::from(source.into_boxed_slice()),
+            source: source.into(),
         });
-    }
-
-    fn next_job(&self) -> u64 {
-        let mut history = lock(&self.history);
-        history.last_job += 1;
-        history.last_job
-    }
-
-    fn store(&self, entry: Entry) {
-        lock(&self.history).store(entry, self.keep);
+        history.labels.truncate(self.keep);
+        history.enforce_budget(MAX_HISTORY_BYTES);
     }
 
     /// The `/printer` page and its API.
@@ -602,6 +639,70 @@ mod tests {
         assert_eq!(
             serve(&["--host", "0.0.0.0", "--printer-port", "9100"]).0,
             "0.0.0.0"
+        );
+    }
+
+    #[test]
+    fn a_late_encoding_failure_cannot_publish_a_successful_prefix() {
+        let printer = serve(&["--printer-port", "9100"]).1.unwrap();
+        let data = b"^XA^PW64^LL64^FO4,4^GB8,8,2^FS^PQ2^XZ";
+        printer.render_with(data.to_vec(), "sender", |page| {
+            let history = lock(&printer.history);
+            assert!(history.labels.is_empty());
+            assert_eq!(history.pending.len(), page.number - 1);
+            if page.number == 2 {
+                return Err(labelize::LabelizeError::Parse("injected failure".into()));
+            }
+            Ok(vec![1, 2, 3])
+        });
+        {
+            let history = lock(&printer.history);
+            assert!(history.pending.is_empty());
+            assert_eq!(history.labels.len(), 1);
+            let failure = &history.labels[0];
+            assert_eq!(failure.summary.id, 1);
+            assert_eq!(failure.summary.labels, 0);
+            assert!(failure.png.is_none());
+            assert_eq!(failure.source.as_ref(), data);
+            assert_eq!(
+                failure.summary.failure.as_ref().unwrap().error_page,
+                Some(2)
+            );
+        }
+        printer.render(data.to_vec(), "sender");
+        let history = lock(&printer.history);
+        assert_eq!(history.labels.len(), 3);
+        assert_eq!(history.labels[0].summary.label, 2);
+        assert_eq!(history.labels[1].summary.label, 1);
+    }
+
+    #[test]
+    fn staged_pages_and_published_entries_share_one_limit() {
+        let printer = serve(&["--printer-port", "9100"]).1.unwrap();
+        let job = b"^XA^PW64^LL64^FO4,4^GB8,8,2^FS^PQ3^XZ";
+        printer.render(b"^XA^FDold^FS".to_vec(), "sender");
+        printer.render_with(job.to_vec(), "sender", |page| {
+            if page.number == 3 {
+                let mut h = lock(&printer.history);
+                assert_eq!((h.pending.len(), h.labels.len()), (2, 1));
+                let staged = job.len()
+                    + h.pending
+                        .iter()
+                        .map(|e| e.summary_bytes + e.png.as_ref().unwrap().len())
+                        .sum::<usize>();
+                h.enforce_budget(staged);
+                assert_eq!((h.pending.len(), h.labels.len()), (2, 0));
+                h.enforce_budget(staged - 1);
+                assert_eq!(h.pending.len(), 1);
+                assert_eq!(h.pending[0].summary.label, 2);
+            }
+            Ok(vec![0; 256])
+        });
+        let h = lock(&printer.history);
+        assert!(h.pending.is_empty());
+        assert_eq!(
+            h.labels.iter().map(|e| e.summary.label).collect::<Vec<_>>(),
+            [3, 2]
         );
     }
 

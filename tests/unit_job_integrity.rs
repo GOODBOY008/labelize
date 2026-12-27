@@ -209,3 +209,37 @@ fn encoder_limit_and_excess_fixed_area_also_have_a_source() {
         );
     }
 }
+
+#[test]
+fn planned_copies_count_toward_the_limit_even_when_the_only_symbol_is_lost() {
+    let text = label(TEXT, 1);
+    let two = label(&field(BAD), 2);
+    let source = format!("{text}{two}{text}");
+    let mut opts = JobOptions::default();
+    opts.limits.pages = 3;
+    let err = prepare(source.as_bytes(), &opts).err().unwrap();
+    assert_eq!(err.code, "limit.exceeded");
+    opts.limits.pages = 4;
+    let err = prepare(source.as_bytes(), &opts).err().unwrap();
+    assert_eq!(err.code, "job.invalid");
+    assert_eq!(err.page, Some(2));
+    assert!(err.to_string().contains("pages 2-3 of 4"), "{err}");
+    let broken = format!("{source}^XA^FDunfinished^FS");
+    assert_eq!(
+        prepare(broken.as_bytes(), &opts).err().unwrap().code,
+        "job.incomplete"
+    );
+}
+
+#[test]
+fn the_affected_copy_range_stops_at_the_format_boundary() {
+    let source = format!(
+        "^XA^DFR:L.ZPL^FS{}^XZ^XA^XFR:L.ZPL^PQ2^XZ^XA^XFR:L.ZPL^XZ",
+        field(BAD)
+    );
+    let err = prepare(source.as_bytes(), &JobOptions::default())
+        .err()
+        .unwrap();
+    assert_eq!(err.page, Some(1));
+    assert!(err.to_string().contains("pages 1-2 of 3"), "{err}");
+}
