@@ -2,9 +2,9 @@
 
 [All reports](../README.md) · [Comparison rules](../../../docs/DIFF_THRESHOLDS.md)
 
-**144 fixtures · 140 passed · 0 failed · 4 report only**
+**145 fixtures · 141 passed · 0 failed · 4 report only**
 
-[ZPL (111)](#zpl) · [EPL (2)](#epl) · [TSPL (14)](#tspl) · [CPCL (10)](#cpcl) · [DPL (7)](#dpl)
+[ZPL (112)](#zpl) · [EPL (2)](#epl) · [TSPL (14)](#tspl) · [CPCL (10)](#cpcl) · [DPL (7)](#dpl)
 
 Select a fixture for its source or a reference size for the expected PNG. **Pair** shows the reference on the left and Labelize on the right. **Mask** marks differences in red.
 
@@ -37,9 +37,10 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [dein_ticket_packliste.zpl](../../unit/dein_ticket_packliste.zpl) | PASS | 1.200056% | 1.50% | 813x1626 | [813x1626](../../unit/dein_ticket_packliste.png) | [Pair](zpl/dein_ticket_packliste.png) · [Mask](zpl/dein_ticket_packliste_diff.png) |
 | [dhlparceluk_dhl_text.zpl](../../unit/dhlparceluk_dhl_text.zpl) | PASS | 0.118614% | 5.50% | 813x1626 | [813x1626](../../unit/dhlparceluk_dhl_text.png) | [Pair](zpl/dhlparceluk_dhl_text.png) · [Mask](zpl/dhlparceluk_dhl_text_diff.png) |
 | [dhlparceluk_ver.zpl](../../unit/dhlparceluk_ver.zpl) | PASS | 0.057870% | 5.50% | 813x1626 | [813x1626](../../unit/dhlparceluk_ver.png) | [Pair](zpl/dhlparceluk_ver.png) · [Mask](zpl/dhlparceluk_ver_diff.png) |
-| [ean13.zpl](../../unit/ean13.zpl) | PASS | 0.509857% | 0.56% | 813x1626 | [813x1626](../../unit/ean13.png) | [Pair](zpl/ean13.png) · [Mask](zpl/ean13_diff.png) |
-| [ean8_upca.zpl](../../unit/ean8_upca.zpl) | PASS | 0.412576% | 2.00% | 813x1626 | [813x1626](../../unit/ean8_upca.png) | [Pair](zpl/ean8_upca.png) · [Mask](zpl/ean8_upca_diff.png) |
-| [ean_wide.zpl](../../unit/ean_wide.zpl) | PASS | 0.522188% | 0.60% | 813x1626 | [813x1626](../../unit/ean_wide.png) | [Pair](zpl/ean_wide.png) · [Mask](zpl/ean_wide_diff.png) |
+| [ean13.zpl](../../unit/ean13.zpl) | PASS | 0.499040% | 0.56% | 813x1626 | [813x1626](../../unit/ean13.png) | [Pair](zpl/ean13.png) · [Mask](zpl/ean13_diff.png) |
+| [ean8_upca.zpl](../../unit/ean8_upca.zpl) | PASS | 0.365373% | 2.00% | 813x1626 | [813x1626](../../unit/ean8_upca.png) | [Pair](zpl/ean8_upca.png) · [Mask](zpl/ean8_upca_diff.png) |
+| [ean_upc_guards.zpl](../../unit/ean_upc_guards.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/ean_upc_guards.png) | [Pair](zpl/ean_upc_guards.png) · [Mask](zpl/ean_upc_guards_diff.png) |
+| [ean_wide.zpl](../../unit/ean_wide.zpl) | PASS | 0.478767% | 0.60% | 813x1626 | [813x1626](../../unit/ean_wide.png) | [Pair](zpl/ean_wide.png) · [Mask](zpl/ean_wide_diff.png) |
 | [edi_triangle.zpl](../../unit/edi_triangle.zpl) | PASS | 0.012633% | 2.00% | 813x1626 | [813x1626](../../unit/edi_triangle.png) | [Pair](zpl/edi_triangle.png) · [Mask](zpl/edi_triangle_diff.png) |
 | [empty_barcodes.zpl](../../unit/empty_barcodes.zpl) | PASS | 0.000000% | 1.00% | 813x1626 | [813x1626](../../unit/empty_barcodes.png) | [Pair](zpl/empty_barcodes.png) · [Mask](zpl/empty_barcodes_diff.png) |
 | [encodings_013.zpl](../../unit/encodings_013.zpl) | PASS | 1.559982% | 2.50% | 813x1626 | [813x1626](../../unit/encodings_013.png) | [Pair](zpl/encodings_013.png) · [Mask](zpl/encodings_013_diff.png) |

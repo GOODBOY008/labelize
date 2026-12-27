@@ -14,3 +14,21 @@ impl Default for BarcodeDimensions {
         }
     }
 }
+
+/// Geometry below the data-bar baseline for EAN-8, EAN-13 and UPC-A.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RetailGuards {
+    /// Extension in printer dots, independent of the module width.
+    pub height: u8,
+    /// Extend the number system and check digit alongside the UPC-A guards.
+    pub extend_upca_digits: bool,
+}
+
+impl Default for RetailGuards {
+    fn default() -> Self {
+        Self {
+            height: 12,
+            extend_upca_digits: false,
+        }
+    }
+}

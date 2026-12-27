@@ -1,5 +1,5 @@
 use super::bit_matrix::BitMatrix;
-use image::{Rgba, RgbaImage};
+use image::RgbaImage;
 
 // UPC-E encoding. The symbol is 51 modules: start guard 101, six 7-module digits
 // (L or G parity selected by number system + check digit), end guard 010101.
@@ -203,37 +203,13 @@ pub fn encode(content: &str, height: i32, bar_width: i32) -> Result<UpceSymbol, 
     pos += 1;
     bm.set(pos, 0, true);
 
-    let bw = bar_width.max(1) as usize;
-    let h = height.max(1) as usize;
-    // Guard bars extend 13 dots past the data, even without a caption.
-    let guard_extension = 13usize;
-    let total_height = h + guard_extension;
-    super::check_dimensions(module_count as u64 * bw as u64, total_height as u64)?;
-    let iw = module_count * bw;
-    let black = Rgba([0, 0, 0, 255]);
-    let mut img = RgbaImage::from_pixel(iw as u32, total_height as u32, Rgba([0, 0, 0, 0]));
-
-    // Guard modules: 0..2 (start) and 45..50 (end).
-    let is_guard_module = |m: usize| m <= 2 || m >= 45;
-    for m in 0..module_count {
-        if bm.get(m, 0) {
-            let bar_h = if is_guard_module(m) { total_height } else { h };
-            for b in 0..bw {
-                let px = (m * bw + b) as u32;
-                for py in 0..bar_h as u32 {
-                    if px < img.width() {
-                        img.put_pixel(px, py, black);
-                    }
-                }
-            }
-        }
-    }
+    let image = super::retail_bars(&bm, height, bar_width, 13, |m| matches!(m, 0..=2 | 45..=50))?;
 
     Ok(UpceSymbol {
-        image: img,
+        data_height: height.max(1) as u32,
+        image,
         number_system: ns,
         digits: code,
         check_digit: check,
-        data_height: h as u32,
     })
 }

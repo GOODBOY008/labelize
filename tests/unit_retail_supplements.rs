@@ -42,6 +42,23 @@ fn verify(img: GrayImage, format: BarcodeFormat, expected: &str, extra: &str) {
 }
 
 #[test]
+fn non_zpl_retail_fields_keep_twelve_dot_guards() {
+    for (lang, kind) in [
+        (Language::Epl, "UA0"),
+        (Language::Tspl, "UPCA"),
+        (Language::Cpcl, "UPCA"),
+    ] {
+        let img = render(lang, kind, 0, "12345678901", false);
+        // Data bars start at y = 40 and are 120 dots high. Only the six
+        // two-dot guard bars continue below them in these formats.
+        for (y, row) in img.rows().enumerate().skip(160) {
+            let ink = row.filter(|p| p[0] == 0).count();
+            assert_eq!(ink, if y < 172 { 12 } else { 0 }, "{lang:?} row {y}");
+        }
+    }
+}
+
+#[test]
 fn main_digit_is_calculated_before_appending_the_supplement() {
     use BarcodeFormat::*;
     for (tspl, epl, base, format, expected) in [

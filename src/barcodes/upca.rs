@@ -1,5 +1,6 @@
 use super::bit_matrix::BitMatrix;
-use image::{Rgba, RgbaImage};
+use crate::elements::barcode_info::RetailGuards;
+use image::RgbaImage;
 
 // UPC-A (^BU): a 95-module EAN-13-style symbol built from an 11-digit code
 // (NS + manufacturer + product). The left half encodes the first six digits with
@@ -62,6 +63,15 @@ fn upca_check_digit(digits: &[u8]) -> u8 {
 }
 
 pub fn encode(content: &str, height: i32, bar_width: i32) -> Result<UpcaSymbol, String> {
+    encode_with_guards(content, height, bar_width, RetailGuards::default())
+}
+
+pub(crate) fn encode_with_guards(
+    content: &str,
+    height: i32,
+    bar_width: i32,
+    guards: RetailGuards,
+) -> Result<UpcaSymbol, String> {
     let digits: Vec<u8> = content
         .chars()
         .filter(|c| c.is_ascii_digit())
@@ -127,35 +137,17 @@ pub fn encode(content: &str, height: i32, bar_width: i32) -> Result<UpcaSymbol, 
     pos += 1;
     bm.set(pos, 0, true);
 
-    let bw = bar_width.max(1) as usize;
-    let h = height.max(1) as usize;
-    // Fixed ~12-dot guard extension (Labelary-measured, height-independent).
-    let guard_extension = 12usize;
-    let total_height = h + guard_extension;
-    super::check_dimensions(module_count as u64 * bw as u64, total_height as u64)?;
-    let iw = module_count * bw;
-    let black = Rgba([0, 0, 0, 255]);
-    let mut img = RgbaImage::from_pixel(iw as u32, total_height as u32, Rgba([0, 0, 0, 0]));
-
-    let is_guard_module = |m: usize| m <= 2 || (45..=49).contains(&m) || m >= 92;
-    for m in 0..module_count {
-        if bm.get(m, 0) {
-            let bar_h = if is_guard_module(m) { total_height } else { h };
-            for b in 0..bw {
-                let px = (m * bw + b) as u32;
-                for py in 0..bar_h as u32 {
-                    if px < img.width() {
-                        img.put_pixel(px, py, black);
-                    }
-                }
-            }
-        }
-    }
+    // UPC-A can also extend the number system (modules 3..=9) and the
+    // check digit (85..=91) alongside the start, center and end guards.
+    let image = super::retail_bars(&bm, height, bar_width, guards.height, |m| {
+        matches!(m, 0..=2 | 45..=49 | 92..=94)
+            || (guards.extend_upca_digits && matches!(m, 3..=9 | 85..=91))
+    })?;
 
     Ok(UpcaSymbol {
-        image: img,
+        image,
         digits: body,
         check_digit: check,
-        guard_height: guard_extension as u32,
+        guard_height: guards.height.into(),
     })
 }

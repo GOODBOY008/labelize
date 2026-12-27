@@ -32,7 +32,7 @@ mod composite_field;
 
 pub(crate) mod check_text;
 
-use image::RgbaImage;
+use image::{Rgba, RgbaImage};
 
 fn check_dimensions(width: u64, height: u64) -> Result<(), String> {
     if width == 0
@@ -51,6 +51,39 @@ fn check_dimensions(width: u64, height: u64) -> Result<(), String> {
 pub(crate) fn checked_image(width: u32, height: u32) -> Result<RgbaImage, String> {
     check_dimensions(width.into(), height.into())?;
     Ok(RgbaImage::new(width, height))
+}
+
+/// Extend only inked modules, preserving the encoded spaces in each long bar group.
+fn retail_bars(
+    pattern: &BitMatrix,
+    height: i32,
+    bar_width: i32,
+    guard_height: u8,
+    extends: impl Fn(usize) -> bool,
+) -> Result<RgbaImage, String> {
+    let module = bar_width.max(1) as u32;
+    let width = pattern.width() as u64 * u64::from(module);
+    let data_height = height.max(1) as u32;
+    let total_height = data_height + u32::from(guard_height);
+    check_dimensions(width, total_height.into())?;
+    let mut image = RgbaImage::new(width as u32, total_height);
+    for m in 0..pattern.width() {
+        if !pattern.get(m, 0) {
+            continue;
+        }
+        let left = m as u32 * module;
+        let bottom = if extends(m) {
+            total_height
+        } else {
+            data_height
+        };
+        for y in 0..bottom {
+            for x in left..left + module {
+                image.put_pixel(x, y, Rgba([0, 0, 0, 255]));
+            }
+        }
+    }
+    Ok(image)
 }
 
 /// Bound the run lengths before doing width arithmetic, including on 32-bit targets.

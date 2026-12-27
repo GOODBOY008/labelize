@@ -15,6 +15,7 @@ pub struct BarcodeUcaWithData {
     pub reverse_print: ReversePrint,
     pub barcode: BarcodeUca,
     pub width: i32,
+    pub guards: super::barcode_info::RetailGuards,
     pub position: LabelPosition,
     pub data: String,
 }

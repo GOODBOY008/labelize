@@ -68,7 +68,10 @@ upper-left corner of the bars at different points.
 | `^FT220,220,1` | (220, 62) | Follow the rotated baseline back by 158 dots. |
 
 For `^BE`, `^B8`, `^BU` and `^B9`, the short bars end on the `^FT`
-baseline. Leave room beyond it for the longer guard bars and caption.
+baseline. The guards extend 13 dots beyond it in the
+[8 dots/mm reference](../testdata/unit/ean_upc_guards.png).
+UPC-A also extends the bars encoding the number system and check digit,
+even with the caption turned off. Leave room for these bars and any caption.
 For a Data Matrix or other barcode, allow a clear quiet zone even when
 aligning several fields to a common edge.
 
