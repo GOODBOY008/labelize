@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.16.2] - 2026-12-27
+
+**If you capture network print jobs or use the Rust job API, upgrade to
+prevent silent omissions of ZPL PDF417 barcodes.** Direct PNG and PDF
+rendering keeps the same behavior. Existing `labelize convert`,
+`POST /convert` and SDK rendering calls need no changes.
+
+### What happens when a PDF417 barcode does not fit
+
+A ZPL `^B7` field can exceed its configured rows and columns. In 1.16.1,
+a captured label could keep its text but lose the barcode. A label containing
+only that barcode could disappear along with all its copies.
+
+For example, a three-label job with two copies of the middle label should
+produce four pages. If the middle label contains only a PDF417 that cannot
+fit, 1.16.1 could report success with two pages. In 1.16.2, the network
+printer records one error and publishes no preview for that job. It also
+withholds partial previews if PNG encoding fails.
+
+The Rust functions `job::prepare` and `job::prepare_with_report` now reject
+the entire job with `job.invalid` when the barcode would be omitted. This
+includes preview and compatible job modes. Use the first affected page and
+the original field's byte range to locate the problem.
+
+### How to correct the label
+
+For automatic sizing, change `^B7N,5,2,3,3,Y` to `^B7N,5,2,,,Y` or choose
+dimensions that fit the payload. In the four-page example, automatic sizing
+restores all four pages. Verify the page count and scan the output before
+resending. Direct rendering still follows the supplied printer commands
+and can omit an oversized symbol.
+
+[Network printer](docs/USAGE.md#network-printer) ·
+[Rust job preparation](docs/tutorials/rust-library.md#prepare-a-complete-print-job) ·
+[GitHub release](https://github.com/GOODBOY008/labelize/releases/tag/v1.16.2)
+
 ## [1.16.1] - 2026-12-27
 
 Labelize 1.16.1 improves barcode accuracy across ZPL, EPL, TSPL, CPCL and DPL.
