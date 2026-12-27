@@ -138,7 +138,8 @@ impl ZplParser {
         let mut results = Vec::new();
         let mut fields = super::field_sources::JobFields::default();
         let mut offset = 0;
-        let mut first_loss = None;
+        let mut plan = crate::job::PrintPlan::default();
+        let mut format_start = 0;
         self.printer.clock.frozen = trace.clock;
         let mut tracking_warning = None;
         let mut format_open = false;
@@ -179,6 +180,7 @@ impl ZplParser {
                 if options.require_complete_formats && format_open {
                     return Err("Nested ^XA before the preceding ^XZ".into());
                 }
+                format_start = start;
                 format_open = true;
                 new_length |= std::mem::take(&mut deferred_length);
                 height_at_first_field = None;
@@ -222,6 +224,15 @@ impl ZplParser {
                     if let Some(limit) = options.max_labels.filter(|&limit| total > limit) {
                         return Err(format!("Print job exceeds the {limit} label limit"));
                     }
+
+                    let format = if trace.enabled && quantity > 0 {
+                        plan.expect(
+                            quantity,
+                            format_start..start + raw_command.raw.trim_ascii_end().len(),
+                        )
+                    } else {
+                        0
+                    };
 
                     // ^LT/^LS apply when the label is emitted, never when a format is
                     // stored: recalled formats keep raw positions and shift with the
@@ -304,12 +315,9 @@ impl ZplParser {
                             label.elements.splice(0..0, previous.iter().cloned());
                         }
                         if trace.enabled {
-                            if first_loss.is_none()
-                                && let Some(span) = &loss
-                            {
-                                first_loss = Some((results.len() + 1, span.clone()));
-                            }
                             let meta = trace.page(results.len());
+                            meta.format = format;
+                            meta.omitted_pdf417 = loss.clone();
                             meta.width_inherited = !new_width;
                             meta.height_inherited = !new_length;
                             meta.copy = copy + 1;
@@ -523,9 +531,8 @@ impl ZplParser {
         if options.require_complete_formats && format_open {
             return Err("Incomplete ZPL format: missing ^XZ".into());
         }
-        if let Some((page, span)) = first_loss {
-            trace.failure = Some(("job.invalid", page, span));
-            return Err("PDF417 cannot fit the requested symbol. Use automatic sizing or allow more rows or columns.".into());
+        if trace.enabled {
+            plan.reconcile(trace, results.len())?;
         }
         Ok(results)
     }

@@ -56,6 +56,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     assert_eq!(report.pages[0].findings[0].code, "content.outside");
     assert_eq!(checked.prepared().pages()[0].geometry().size(), (480, 320));
+    // A symbol that never reaches layout must not be certified as intact.
+    let data =
+        b"^XA^FO0,0^FDfirst^FS^XZ^XA^B7N,5,2,3,3,Y^FD123456789012345^FS^PQ2^XZ^XA^FDlast^FS^XZ";
+    let error = prepare_with_report(data, &opts, &target)
+        .err()
+        .expect("missing PDF417");
+    assert_eq!(error.code, "job.invalid");
+    assert_eq!(error.page, Some(2));
+    assert_eq!(
+        &data[error.bytes.unwrap()],
+        b"^B7N,5,2,3,3,Y^FD123456789012345^FS"
+    );
     println!("{} x {} dots", geometry.width_dots, geometry.height_dots);
     Ok(())
 }

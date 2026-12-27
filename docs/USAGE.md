@@ -308,8 +308,18 @@ list excludes informational messages. When available, `error_bytes` gives the
 zero-based, end-exclusive source range of a rejected job.
 
 The printer analyzes **all** pages before retaining only the newest ones.
-Incomplete jobs produce a single error entry without a preview. Captures
-live only in memory. The server never submits a job for delivery.
+A failed job produces one error entry without a preview. The printer publishes
+the retained images together after encoding succeeds. Pending images and
+history share the 128 MiB limit. Captures live only in memory. The server
+never submits a job for delivery.
+
+If a ZPL PDF417 field cannot fit its requested rows and columns, the printer
+rejects the entire job with `job.invalid`. Check `error_page` and `error_bytes` for
+the first affected copy and the original field. For example, if the second
+of three labels requests two copies, it occupies pages 2 and 3 of 4. Neither
+of the other labels appears as a successful capture. Try automatic sizing
+or adjust the payload, dimensions or error correction before resending.
+Direct `POST /convert` requests retain their existing rendering behavior.
 
 #### EPL paper size
 

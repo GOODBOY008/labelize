@@ -16,6 +16,8 @@ use crate::parsers::ParsePolicy;
 use crate::{DrawerOptions, LabelInfo, LabelizeError, Language, TextOptions};
 use std::ops::Range;
 
+mod integrity;
+pub(crate) use integrity::PrintPlan;
 mod report;
 pub use report::{
     prepare_with_report, AnalysisTarget, AnalyzedJob, ElementKind, Evidence, Finding, JobReportV2,
@@ -268,6 +270,9 @@ impl PreparedJob {
 // misinterpret embedded images, custom command delimiters and stored formats.
 #[derive(Default)]
 pub(crate) struct PageTrace {
+    /// One-based printable format for parsers with an explicit print plan.
+    pub format: usize,
+    pub omitted_pdf417: Option<Range<usize>>,
     pub width_inherited: bool,
     pub height_inherited: bool,
     pub copy: usize,
@@ -519,7 +524,9 @@ fn prepare_impl(
             .get_mut(i)
             .map(std::mem::take)
             .unwrap_or_default();
-        if meta.copy <= 1 {
+        if meta.format != 0 {
+            format = meta.format;
+        } else if meta.copy <= 1 {
             format += 1;
         }
         let geometry = page_geometry(&label, &meta, options).map_err(|mut e| {

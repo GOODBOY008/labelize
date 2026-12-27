@@ -185,6 +185,15 @@ and retries, set `clock_unix_ms` to the same UTC timestamp on each call.
 The virtual clock remains live when this field is omitted. `MediaPolicy::Compatible` keeps
 the previous desktop behavior for EPL. Existing file APIs retain their defaults.
 
+Both `prepare` and `prepare_with_report` reject the whole job if a ZPL PDF417
+field would be omitted for lack of capacity. This includes fields resolved
+on recall and fields on an otherwise empty label. Handle `job.invalid` using
+the first affected page and the original byte range when available. This
+rule also applies in preview and compatible job modes. Direct rendering
+functions such as `render_png` keep their existing behavior. For a barcode
+that encodes successfully but lies outside the paper, `prepare_with_report`
+still returns layout findings.
+
 ### Inspect content before export
 
 Use `prepare_with_report` to check the actual content on both fixed and
