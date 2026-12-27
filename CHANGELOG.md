@@ -42,6 +42,8 @@ them as 1.16.1 values.
   and encodes `00123456789012345675`.
 - Honor the configured MSI bar ratio and improve digit widths and rotation
   for EAN and UPC captions.
+- Preserve leading `A`, `B`, `C` and literal `&A` through `&G` in DPL
+  Code 128 template values. Native printer jobs still accept these controls.
 - Preserve manual QR segments, structured append and binary payloads.
   Correct Aztec Rune encoding and PDF417 row counts, capacity and truncation.
   Explicit CPCL and DPL QR masks remain opt-in.

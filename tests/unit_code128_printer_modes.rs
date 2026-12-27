@@ -143,6 +143,29 @@ fn dpl(kind: char, data: &str) -> Vec<u8> {
 }
 
 #[test]
+fn dpl_template_values_are_literal_code128_data() {
+    use labelize::{PrintTemplate, TemplateValues};
+    let body = dpl('e', "{{v}}");
+    let offset = body.windows(5).position(|w| w == b"{{v}}").unwrap();
+    let mut input =
+        format!("LABELIZE-TPL/1 dpl US-ASCII\n{offset} 5 1 code128 line -\n\n").into_bytes();
+    input.extend(body);
+    let template = PrintTemplate::load(Language::Dpl, &input).unwrap();
+    for value in [
+        "A>8^~_", "BABC", "C12345", "A", "B", "C", "000123", "SO-00042", "&A&B&C&D", "A&E&F&G",
+        "A&&G&Z&", "a!&Gb_~",
+    ] {
+        let values = TemplateValues::from([("v".into(), value.into())]);
+        let job = template.fill(&values).unwrap();
+        assert_eq!(
+            scan(Language::Dpl, &job, BarcodeFormat::CODE_128).getText(),
+            value,
+            "{value}"
+        );
+    }
+}
+
+#[test]
 fn datamax_selectors_switches_and_control_alphabet() {
     for (input, expected, start) in [
         ("ATEST&B123", "TEST123", 103),
