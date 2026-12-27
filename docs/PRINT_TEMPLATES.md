@@ -206,6 +206,13 @@ the correction digit (0–8) and six further digits. Ordinary text and the other
 directory parameters. A UTF-8 profile can carry Chinese text such as
 `保温杯` when the device has the selected font.
 
+Supply literal text for a DPL `code128` slot. For example, the value `ABC`
+produces the field bytes `BABC` so the printer preserves the leading `A`.
+The filler also protects literal `&A` through `&G` from being read as
+control sequences. Captions keep the original value. These rules apply
+only to template fields. [Native DPL jobs](LANGUAGES.md#dpl) retain their
+subset selectors and function codes.
+
 The fixtures include two records per language and their expected native bytes.
 The tests compare the Rust output with the expected jobs, render both forms at
 8 and 12 dots/mm, and read the order number from the rendered labels.

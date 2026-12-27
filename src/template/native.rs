@@ -66,6 +66,7 @@ enum Codec {
     CpclMatrix,
     CpclTerminated(&'static str),
     DplCount(String),
+    DplCode128,
     DplAztec,
 }
 
@@ -101,6 +102,7 @@ impl Codec {
                     Err(invalid())
                 };
             }
+            (Language::Dpl, "code128") => ("line", Self::DplCode128),
             (Language::Dpl, _) => ("line", Self::Line),
             (Language::Zpl, _) => return Err(invalid()),
         };
@@ -230,6 +232,7 @@ impl Field {
             Codec::Line => data.as_bytes().to_vec(),
             Codec::TsplPdfLength => format!("L{n},{data}").into_bytes(),
             Codec::TsplAztecCount => format!("{n},{data}").into_bytes(),
+            Codec::DplCode128 => dpl_code128(&data),
             Codec::DplAztec => format!("0000{data}").into_bytes(),
             Codec::DplCount(options) => {
                 // DPL counts its options too. Options + the 4096-byte value fit four digits.
@@ -245,6 +248,25 @@ impl Field {
         };
         Ok(encoded)
     }
+}
+
+// DPL Code 128 (Datamax I & W, Appendix G) consumes an initial A/B/C
+// as a subset selector. Use B for printable ASCII, leaving ordinary fields
+// unchanged so numeric jobs retain automatic compaction in the preview.
+fn dpl_code128(value: &str) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(value.len());
+    if matches!(value.as_bytes().first(), Some(b'A'..=b'C')) {
+        bytes.push(b'B');
+    }
+    for byte in value.bytes() {
+        if bytes.last() == Some(&b'&') && matches!(byte, b'A'..=b'G') {
+            // Split a reserved &A..&G pair with SHIFT (&C). The ampersand
+            // stays literal and the next letter is identical in A and B.
+            bytes.extend_from_slice(b"&C");
+        }
+        bytes.push(byte);
+    }
+    bytes
 }
 
 // Match Studio's whitespace and case rules for end records. Non-breaking
@@ -354,6 +376,12 @@ mod tests {
             ),
             (Dpl, "aztec", "line", "-", "000123", "0000000123"),
             (Dpl, "aztec", "dpl-aztec", "-", "000123", "0000000123"),
+            (Dpl, "code128", "line", "-", "A>8^~_", "BA>8^~_"),
+            (Dpl, "code128", "line", "-", "C&G", "BC&&CG"),
+            (Dpl, "code128", "line", "-", "000123", "000123"),
+            (Dpl, "code128-caption", "line", "-", "A&G", "A&G"),
+            (Dpl, "text", "line", "-", "A&G", "A&G"),
+            (Cpcl, "code128", "line", "-", "A&G", "A&G"),
         ];
         for (language, kind, codec, params, value, expected) in cases {
             let actual = encode(language, kind, codec, params, false, value).unwrap();
