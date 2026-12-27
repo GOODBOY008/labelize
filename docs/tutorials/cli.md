@@ -10,8 +10,7 @@ auto-detected from the file extension.
 **macOS / Linux (Homebrew)**
 
 ```bash
-brew tap GOODBOY008/homebrew-labelize
-brew install labelize
+brew install goodboy008/labelize/labelize
 ```
 
 **Any OS with a Rust toolchain** (builds from source, ~1 min)

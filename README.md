@@ -84,7 +84,7 @@ Pick the surface that fits your stack — every path below produces the same pix
 
 ```bash
 # Homebrew (macOS / Linux)
-brew tap GOODBOY008/homebrew-labelize && brew install labelize
+brew install goodboy008/labelize/labelize
 
 # Or from source / crates.io (requires a Rust toolchain)
 cargo install labelize --features cli

@@ -20,8 +20,7 @@ cargo install --path . --features serve,vector
 ### From Homebrew (macOS/Linux)
 
 ```bash
-brew tap GOODBOY008/homebrew-labelize
-brew install labelize
+brew install goodboy008/labelize/labelize
 ```
 
 ### From GitHub Releases
