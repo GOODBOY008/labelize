@@ -10,6 +10,7 @@ mod bitmap_font;
 pub mod charsets;
 pub mod command_utils;
 mod field_clock;
+mod field_sources;
 pub mod format;
 pub mod fs;
 pub mod measurement_unit;

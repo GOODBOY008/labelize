@@ -136,6 +136,9 @@ impl ZplParser {
         trace: &mut crate::job::Trace,
     ) -> Result<Vec<LabelInfo>, String> {
         let mut results = Vec::new();
+        let mut fields = super::field_sources::JobFields::default();
+        let mut offset = 0;
+        let mut first_loss = None;
         self.printer.clock.frozen = trace.clock;
         let mut tracking_warning = None;
         let mut format_open = false;
@@ -150,6 +153,8 @@ impl ZplParser {
             None;
 
         while let Some(raw_command) = commands.next()? {
+            let start = offset;
+            offset += raw_command.raw.len();
             self.syntax = commands.syntax;
             let Some(bytes) = raw_command.normalized() else {
                 continue;
@@ -223,12 +228,16 @@ impl ZplParser {
                     // recall format's own ^LT/^LS (Labelary behavior, verified). This
                     // also makes the shift retroactive for fields placed before the
                     // command appeared in the format.
-                    let mut shifted = stored_formats::resolve_copy(
+                    let resolved = stored_formats::resolve_copy(
                         &result_elements,
                         0,
                         &self.printer.clock,
                         &implicit,
                     )?;
+                    let mut loss = fields
+                        .current
+                        .loss(resolved.omitted_pdf417, trace.enabled)?;
+                    let mut shifted = resolved.elements;
                     apply_label_offsets(
                         &mut shifted,
                         self.printer.label_shift,
@@ -259,6 +268,11 @@ impl ZplParser {
                         let saved = RasterLabel::new(label.clone(), self.printer.dpmm)?;
                         for (name, _) in self.printer.image_saves.drain(..) {
                             self.printer.stored_graphics.remove(&name);
+                            if let Some(span) = &loss {
+                                fields.images.insert(name.clone(), span.clone());
+                            } else {
+                                fields.images.remove(&name);
+                            }
                             self.printer.saved_images.insert(name, saved.clone());
                         }
                     }
@@ -272,12 +286,16 @@ impl ZplParser {
                     let replicas = self.printer.print_copies.max(1) as usize;
                     for copy in 0..quantity {
                         if copy != 0 && (clock_per_copy || serialized && copy % replicas == 0) {
-                            label.elements = stored_formats::resolve_copy(
+                            let resolved = stored_formats::resolve_copy(
                                 &result_elements,
                                 copy / replicas,
                                 &self.printer.clock,
                                 &implicit,
                             )?;
+                            loss = fields
+                                .current
+                                .loss(resolved.omitted_pdf417, trace.enabled)?;
+                            label.elements = resolved.elements;
                             apply_label_offsets(
                                 &mut label.elements,
                                 self.printer.label_shift,
@@ -286,6 +304,11 @@ impl ZplParser {
                             label.elements.splice(0..0, previous.iter().cloned());
                         }
                         if trace.enabled {
+                            if first_loss.is_none()
+                                && let Some(span) = &loss
+                            {
+                                first_loss = Some((results.len() + 1, span.clone()));
+                            }
                             let meta = trace.page(results.len());
                             meta.width_inherited = !new_width;
                             meta.height_inherited = !new_length;
@@ -319,7 +342,8 @@ impl ZplParser {
                             quantity.saturating_sub(1) / replicas,
                             &self.printer.clock,
                             &retained,
-                        )?;
+                        )?
+                        .elements;
                         apply_label_offsets(
                             &mut label.elements,
                             self.printer.label_shift,
@@ -338,6 +362,12 @@ impl ZplParser {
                         self.printer.next_download_format_name.clone(),
                         std::mem::take(&mut self.printer.image_saves),
                     );
+                    if trace.enabled {
+                        fields.formats.insert(
+                            self.printer.next_download_format_name.clone(),
+                            std::mem::take(&mut fields.current),
+                        );
+                    }
                     self.format_decoding.insert(
                         self.printer.next_download_format_name.clone(),
                         std::mem::take(&mut implicit),
@@ -355,6 +385,7 @@ impl ZplParser {
                 }
 
                 result_elements.clear();
+                fields.current = Default::default();
                 implicit.clear();
                 continue;
             }
@@ -384,6 +415,9 @@ impl ZplParser {
                     if let Some(previous) = current_recalled_format.take() {
                         result_elements.extend(previous.elements);
                     }
+                    if let Some(saved) = fields.formats.get(&key) {
+                        fields.current.append(saved, result_elements.len());
+                    }
                     if let Some(fields) = self.format_decoding.get(&key) {
                         implicit.extend(fields.iter().map(|slot| result_elements.len() + slot));
                     }
@@ -409,6 +443,9 @@ impl ZplParser {
                         _ => tracking_warning,
                     };
                 }
+                if upper.starts_with("^B7") {
+                    fields.start = Some(start);
+                }
                 if upper.starts_with("^PW") {
                     new_width = true;
                 }
@@ -420,29 +457,50 @@ impl ZplParser {
                     }
                 }
             }
+            let mut pdf_source = None;
             let parsed = if upper.starts_with("^GF") {
                 self.parse_graphic_field(&bytes)?
+            } else if upper.starts_with("^FS") {
+                if let Some(begin) = fields.start.take() {
+                    pdf_source = Some(begin..start + raw_command.raw.trim_ascii_end().len());
+                }
+                self.parse_field_separator(trace.enabled)?
             } else {
                 self.parse_command(command)?
             };
             if let Some(el) = parsed {
-                if self.decoding == TextDecoding::PreferUtf8 {
-                    let deferred = match &el {
-                        LabelElement::StoredField(f) => Some(f),
-                        LabelElement::RecalledField(f) => Some(&f.stored),
-                        _ => None,
-                    };
-                    if deferred.is_some_and(|f| {
-                        matches!(
-                            f.field.element.as_deref(),
-                            None | Some(LabelElement::FieldBlockConfig(_))
-                        )
-                    }) {
-                        let slot = result_elements.len()
-                            + current_recalled_format
-                                .as_ref()
-                                .map_or(0, |rf| rf.elements.len());
-                        implicit.insert(slot);
+                if matches!(&el, LabelElement::RasterLabel(_)) && !fields.images.is_empty() {
+                    let key = image_key(self.parameters(command, &command[..3])[0]);
+                    if let Some(loss) = fields.images.get(&key) {
+                        fields
+                            .current
+                            .image_loss
+                            .get_or_insert_with(|| loss.clone());
+                    }
+                }
+                let deferred = match &el {
+                    LabelElement::StoredField(f) => Some(f),
+                    LabelElement::RecalledField(f) => Some(&f.stored),
+                    _ => None,
+                };
+                if let Some(f) = deferred {
+                    let slot = result_elements.len()
+                        + current_recalled_format
+                            .as_ref()
+                            .map_or(0, |rf| rf.elements.len());
+                    match f.field.element.as_deref() {
+                        Some(LabelElement::BarcodePdf417Config(_)) if trace.enabled => {
+                            fields
+                                .current
+                                .pdf417
+                                .insert(slot, pdf_source.ok_or("Missing PDF417 field start")?);
+                        }
+                        None | Some(LabelElement::FieldBlockConfig(_))
+                            if self.decoding == TextDecoding::PreferUtf8 =>
+                        {
+                            implicit.insert(slot);
+                        }
+                        _ => {}
                     }
                 }
                 if let Some(ref mut rf) = current_recalled_format {
@@ -464,6 +522,10 @@ impl ZplParser {
 
         if options.require_complete_formats && format_open {
             return Err("Incomplete ZPL format: missing ^XZ".into());
+        }
+        if let Some((page, span)) = first_loss {
+            trace.failure = Some(("job.invalid", page, span));
+            return Err("PDF417 cannot fit the requested symbol. Use automatic sizing or allow more rows or columns.".into());
         }
         Ok(results)
     }
@@ -719,11 +781,6 @@ impl ZplParser {
             };
             return Ok(None);
         }
-        // Field separator - this resolves the current field
-        if upper.starts_with("^FS") {
-            return self.parse_field_separator();
-        }
-
         // Barcode commands
         if upper.as_bytes().starts_with(b"^B")
             && command.is_char_boundary(3)
@@ -1308,7 +1365,7 @@ impl ZplParser {
         Ok(())
     }
 
-    fn parse_field_separator(&mut self) -> Result<Option<LabelElement>, String> {
+    fn parse_field_separator(&mut self, traced: bool) -> Result<Option<LabelElement>, String> {
         let font = self.printer.get_next_font_or_default();
         if matches!(
             self.printer.next_element_field_element.as_deref(),
@@ -1329,7 +1386,6 @@ impl ZplParser {
         let result = if self.printer.next_element_field_number < 0
             || dynamic && !self.printer.next_download_format_name.is_empty()
         {
-            // Not a template field -> resolve immediately via RecalledField
             let rf = crate::elements::stored_format::RecalledField {
                 stored: StoredField {
                     number: self.printer.next_element_field_number,
@@ -1338,11 +1394,18 @@ impl ZplParser {
                 data: self.printer.next_element_field_data.clone(),
                 data_bytes: self.printer.next_element_field_bytes.clone(),
             };
-            // Resolve immediately
-            if dynamic {
+            // A lone omitted symbol would otherwise look like an empty setup
+            // format at ^XZ. In jobs, resolve it once the print intent is known.
+            if dynamic
+                || (traced
+                    && matches!(
+                        rf.stored.field.element.as_deref(),
+                        Some(LabelElement::BarcodePdf417Config(_))
+                    ))
+            {
                 Some(LabelElement::RecalledField(rf))
             } else {
-                stored_formats::resolve_field(&rf, self.decoding)?
+                stored_formats::resolve_field(&rf, self.decoding, || {})?
             }
         } else if self.printer.next_download_format_name.is_empty() {
             Some(LabelElement::RecalledFieldData(RecalledFieldData {

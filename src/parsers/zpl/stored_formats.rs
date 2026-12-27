@@ -70,7 +70,13 @@ pub(super) fn bind_encoding(
 }
 
 pub fn resolve_elements(rf: &RecalledFormat) -> Result<Vec<LabelElement>, String> {
-    resolve_copy(&rf.elements, 0, &Default::default(), &Default::default())
+    Ok(resolve_copy(&rf.elements, 0, &Default::default(), &Default::default())?.elements)
+}
+
+pub(super) struct ResolvedCopy {
+    pub elements: Vec<LabelElement>,
+    /// First field that could not be printed at its requested capacity.
+    pub omitted_pdf417: Option<usize>,
 }
 
 pub(super) fn resolve_copy(
@@ -78,7 +84,8 @@ pub(super) fn resolve_copy(
     index: usize,
     clock: &super::field_clock::FieldClock,
     implicit: &ImplicitFields,
-) -> Result<Vec<LabelElement>, String> {
+) -> Result<ResolvedCopy, String> {
+    let mut omitted_pdf417 = None;
     let references = std::cell::OnceCell::new();
     let mut result = Vec::with_capacity(elements.len());
     for (slot, el) in elements.iter().enumerate() {
@@ -115,14 +122,19 @@ pub(super) fn resolve_copy(
             } else {
                 TextDecoding::Printer
             };
-            if let Some(drawable) = resolve_field(&field, decoding)? {
+            if let Some(drawable) = resolve_field(&field, decoding, || {
+                omitted_pdf417.get_or_insert(slot);
+            })? {
                 result.push(drawable);
             }
         } else {
             result.push(el.clone());
         }
     }
-    Ok(result)
+    Ok(ResolvedCopy {
+        elements: result,
+        omitted_pdf417,
+    })
 }
 
 // Field text may be a decoded display string while the barcode consumes the
@@ -175,6 +187,7 @@ impl RecalledFormat {
 pub(super) fn resolve_field(
     f: &RecalledField,
     decoding: TextDecoding,
+    omitted_pdf417: impl FnOnce(),
 ) -> Result<Option<LabelElement>, String> {
     let field = &f.stored.field;
     let original;
@@ -205,15 +218,16 @@ pub(super) fn resolve_field(
             );
             // A ZPL field with impossible dimensions is omitted. Other
             // frontends may treat explicit rows as a minimum instead.
-            let Ok((columns, rows)) = crate::barcodes::pdf417_encoding::dimensions(
+            let dimensions = crate::barcodes::pdf417_encoding::dimensions(
                 &payload,
                 bc.security,
                 bc.columns,
                 bc.rows,
-            ) else {
-                return Ok(None);
-            };
-            if (bc.columns > 0 && bc.columns != columns) || (bc.rows > 0 && bc.rows != rows) {
+            );
+            if !matches!(dimensions, Ok((cols, rows))
+                if (bc.columns == 0 || bc.columns == cols) && (bc.rows == 0 || bc.rows == rows))
+            {
+                omitted_pdf417();
                 return Ok(None);
             }
             Ok(Some(LabelElement::BarcodePdf417(
