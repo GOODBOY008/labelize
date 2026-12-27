@@ -1850,7 +1850,7 @@ impl ZplParser {
         let parts = self.parameters(command, "^GB");
         let scale = self.printer.unit_scale();
         let mut gb = GraphicBox {
-            position: self.printer.next_element_position.clone(),
+            position: self.printer.field_position(),
             width: 1,
             height: 1,
             border_thickness: 1,
@@ -1889,7 +1889,7 @@ impl ZplParser {
         let parts = self.parameters(command, "^GC");
         let scale = self.printer.unit_scale();
         let mut gc = GraphicCircle {
-            position: self.printer.next_element_position.clone(),
+            position: self.printer.field_position(),
             circle_diameter: 3,
             border_thickness: 1,
             line_color: LineColor::Black,
@@ -1911,7 +1911,7 @@ impl ZplParser {
         let parts = self.parameters(command, "^GE");
         let scale = self.printer.unit_scale();
         let mut ge = GraphicEllipse {
-            position: self.printer.next_element_position.clone(),
+            position: self.printer.field_position(),
             width: 3,
             height: 3,
             border_thickness: 1,
@@ -1943,7 +1943,7 @@ impl ZplParser {
         let parts = self.parameters(command, "^GD");
         let scale = self.printer.unit_scale();
         let mut gd = GraphicDiagonalLine {
-            position: self.printer.next_element_position.clone(),
+            position: self.printer.field_position(),
             width: 3,
             height: 3,
             border_thickness: 1,
@@ -1984,7 +1984,7 @@ impl ZplParser {
             .collect();
         let data = fields.next().unwrap_or_default();
         let mut gf = GraphicField {
-            position: self.printer.next_element_position.clone(),
+            position: self.printer.field_position(),
             magnification_x: 1,
             magnification_y: 1,
             reverse_print: self.printer.get_reverse_print(),
@@ -2130,7 +2130,7 @@ impl ZplParser {
         };
         self.recall_image(
             parts[0],
-            self.printer.next_element_position.clone(),
+            self.printer.field_position(),
             magnification(1),
             magnification(2),
             self.printer.get_reverse_print(),
@@ -2200,7 +2200,7 @@ impl ZplParser {
         let name = self.parameters(command, "^IM")[0];
         self.recall_image(
             name,
-            self.printer.next_element_position.clone(),
+            self.printer.field_position(),
             1,
             1,
             self.printer.get_reverse_print(),
@@ -2318,11 +2318,14 @@ fn apply_label_offsets(elements: &mut [LabelElement], shift_x: i32, top_y: i32) 
             LabelElement::Text(t) => &mut t.position,
             LabelElement::GraphicBox(g) => &mut g.position,
             LabelElement::GraphicCircle(g) => &mut g.position,
+            LabelElement::GraphicEllipse(g) => &mut g.position,
             LabelElement::DiagonalLine(g) => &mut g.position,
             LabelElement::GraphicField(g) => &mut g.position,
             LabelElement::RasterLabel(g) => &mut g.position,
             LabelElement::Barcode128(b) => &mut b.position,
             LabelElement::BarcodeEan13(b) => &mut b.position,
+            LabelElement::BarcodeEan8(b) => &mut b.position,
+            LabelElement::BarcodeUca(b) => &mut b.position,
             LabelElement::BarcodeUcpe(b) => &mut b.position,
             LabelElement::Barcode2of5(b) => &mut b.position,
             LabelElement::Barcode39(b) => &mut b.position,

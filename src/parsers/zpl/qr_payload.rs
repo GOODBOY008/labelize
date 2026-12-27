@@ -27,7 +27,7 @@ pub(super) fn resolve_qr_layout(qr: &mut BarcodeQrWithData) {
         && qr.error_correction != H
         && Parser::new(qr.data.as_bytes())
             .all(|run| matches!(run.mode, Mode::Numeric | Mode::Alphanumeric));
-    if !typeset && !boost {
+    if !typeset && !boost && !qr.position.right_anchored {
         return;
     }
     let Some(side) = symbol_modules(&qr.data, qr.error_correction, options) else {
@@ -48,10 +48,14 @@ pub(super) fn resolve_qr_layout(qr: &mut BarcodeQrWithData) {
             }
         }
     }
+    // The field spans a whole number of bytes in modules, excluding the
+    // transparent quiet zone. ^FO keeps the vertical gap supplied by ^BY.
+    let padding = (8 - side % 8) % 8 * qr.barcode.magnification;
     if typeset {
-        // ^FT uses the module count rounded up to a whole byte before scaling.
-        // ^FO keeps the gap supplied by ^BY.
-        qr.height = (8 - side % 8) % 8 * qr.barcode.magnification;
+        qr.height = padding;
+    }
+    if qr.position.right_anchored {
+        qr.position.x -= padding;
     }
 }
 

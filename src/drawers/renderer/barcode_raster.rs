@@ -108,6 +108,41 @@ fn raster(
     }
 }
 
+/// The encoder supplies one logical row per bar pattern or separator.
+/// Expanded symbols can have any number of data rows, including just one.
+fn stacked_databar(
+    grid: &BitMatrix,
+    variant: u8,
+    module: u32,
+    separator: u32,
+) -> Result<RgbaImage, String> {
+    let row_height = |row: usize| match (variant, row) {
+        (3, 0) => 5,
+        (3, 2) => 7,
+        (4, _) if row.is_multiple_of(4) => 33,
+        (6, _) if row.is_multiple_of(4) => 34,
+        // Expanded uses three fixed one-module separator rows.
+        (6, _) => 1,
+        _ => separator.clamp(1, 2),
+    };
+    let height: u32 = (0..grid.height()).map(row_height).sum();
+    let mut image = checked_image(
+        (grid.width() as u32).saturating_mul(module),
+        height.saturating_mul(module),
+    )?;
+    let mut rows = image.rows_mut();
+    for y in 0..grid.height() {
+        for row in rows.by_ref().take((row_height(y) * module) as usize) {
+            for (x, pixel) in row.enumerate() {
+                if grid.get(x / module as usize, y) {
+                    *pixel = Rgba([0, 0, 0, 255]);
+                }
+            }
+        }
+    }
+    Ok(image)
+}
+
 fn stacked_bars(spec: &BarcodeSymbol, grid: &BitMatrix) -> Result<RgbaImage, String> {
     let module = spec.module;
     let (ratio, left, right, start, stop) = match spec.kind {
@@ -277,6 +312,14 @@ pub(super) fn render(spec: &BarcodeSymbol, data: &[u8]) -> Result<(RgbaImage, St
         (EncodedBars::Single(Encoding::Matrix(grid)), Code49 { .. } | Codablock { .. }) => {
             stacked_bars(spec, &grid)?
         }
+        (
+            EncodedBars::Single(Encoding::Matrix(grid)),
+            DataBar {
+                variant: variant @ (3 | 4 | 6),
+                separator,
+                ..
+            },
+        ) => stacked_databar(&grid, *variant, spec.module, *separator)?,
         (EncodedBars::Single(bars), kind) => {
             let ratio = match kind {
                 Code11 { .. }
@@ -296,9 +339,6 @@ pub(super) fn render(spec: &BarcodeSymbol, data: &[u8]) -> Result<(RgbaImage, St
             let (height, per_row) = match kind {
                 Aztec { .. } => (spec.module, true),
                 MicroPdf417 { .. } => (spec.height, true),
-                DataBar { variant: 1..=6, .. } if matches!(bars, Encoding::Matrix(_)) => {
-                    (spec.module, true)
-                }
                 DataBar {
                     variant: v @ 1..=6, ..
                 } => (

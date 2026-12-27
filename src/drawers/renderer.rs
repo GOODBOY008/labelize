@@ -260,16 +260,8 @@ impl Renderer {
         context: &mut RenderContext,
         symbols: &mut barcode_layout::SymbolRegions,
     ) -> Result<(), LabelizeError> {
-        // Text and shapes flip here. Packed rows and image-drawn elements
-        // use their actual bitmap extents to resolve bottom-origin positions.
-        let flipped;
-        let element = match flip_from_bottom(element, canvas.height()) {
-            Some(adjusted) => {
-                flipped = adjusted;
-                &flipped
-            }
-            None => element,
-        };
+        let adjusted = resolve_fixed_origin(element, canvas.height());
+        let element = adjusted.as_ref().unwrap_or(element);
         if options.antialias && shapes::draw(canvas, element)? {
             return Ok(());
         }
@@ -560,7 +552,10 @@ impl BitmapRows<'_> {
         let width = self.row_bytes as i64 * 8;
         let height = (self.data.len() / self.row_bytes) as i64;
         let ch = i64::from(canvas_height);
-        let x = i64::from(position.x) + offset_x;
+        let mut x = i64::from(position.x) + offset_x;
+        if position.right_anchored {
+            x -= width * mx;
+        }
         let mut y = i64::from(position.y);
         if position.from_bottom {
             y = ch - y - height * my;
@@ -1169,7 +1164,8 @@ fn word_wrap_details(
     lines
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Inverted blocks return the bottom edge of their first line. The caller
+/// subtracts the actual rotation buffer height, which depends on wrapping.
 fn get_text_top_left_pos(
     text: &TextField,
     w: f64,
@@ -1178,59 +1174,50 @@ fn get_text_top_left_pos(
     state: &DrawerState,
     line_pitch: f64,
 ) -> (f64, f64) {
+    use crate::elements::field_alignment::FieldAlignment;
+    use FieldOrientation::*;
+
     let (x, y) = state.get_text_position(text);
+    let orientation = text.font.orientation;
+    let block = text.block.as_ref();
+    let lines = block.map_or(1, |b| b.max_lines.max(1));
+    let span = f64::from(lines - 1) * line_pitch;
+    let reserved = f64::from(lines) * line_pitch;
 
     if !text.position.calculate_from_bottom {
-        // ^FO: position is top-left of the field area. Handle justification parameter.
+        // Page origins move left along the page, including for vertical
+        // baselines. Bottom-up blocks start at the first line's left edge.
+        let width = match orientation {
+            Rotated90 if block.is_some() => reserved,
+            Rotated270 if block.is_some() => span,
+            Rotated90 | Rotated270 => h,
+            _ => w,
+        };
         let x = match text.alignment {
-            crate::elements::field_alignment::FieldAlignment::Right => x - w,
-            crate::elements::field_alignment::FieldAlignment::Center => x - w / 2.0,
+            FieldAlignment::Right => x - width,
+            FieldAlignment::Center => x - w / 2.0,
             _ => x,
+        };
+        let y = if orientation == Rotated180 && block.is_some() {
+            y + reserved
+        } else {
+            y
         };
         return (x, y);
     }
 
-    // ^FT: position is baseline (bottom-left for Normal).
-    // Convert to top-left of the rendering area.
-    // Use ascent (not full height) for the baseline-to-top distance of the last line.
-    // `line_pitch` is the per-line advance actually drawn (cap-scaled em ×
-    // factor + spacing), which differs from the raw height h for font 1.
-    let lines = if let Some(ref block) = text.block {
-        block.max_lines.max(1) as f64
-    } else {
-        1.0
-    };
-    let total_h = ascent + (lines - 1.0) * line_pitch;
-
-    // ZPL spec: ^FT coordinate is "always for the left end of the baseline regardless of rotation".
-    // For rotated text, the "baseline left end" rotates with the text.
-    // Different rotation directions may need different offset ratios due to font metrics differences
-    // between our substitute fonts and Zebra's built-in fonts.
-    // Rotated90: text reads bottom-to-top, baseline on right side
-    // Rotated270: text reads top-to-bottom, baseline on left side
-    let rotated90_offset = h * 0.25; // Smaller offset for Rotated90 (baseline right side)
-
-    // When text is rotated, the baseline concept rotates with it:
-    // - Normal: baseline is at the bottom of text, (x,y) is left end of baseline.
-    //   We need to shift y up by total_h to get the top-left corner.
-    // - Rotated90 (CW 90°): text reads bottom-to-top, baseline is now on the right side.
-    //   The (x,y) point is at the top of the rotated text's baseline.
-    //   We need to shift x left by ascent (original y-direction becomes x-direction).
-    // - Rotated180: baseline is at the top, (x,y) is right end of baseline.
-    //   We need to shift x left by text width.
-    //   After rotate_180() the text buffer baseline (originally at y≈actual_ascent from top)
-    //   ends up at y=(buf_h - 1 - actual_ascent) from the top of the rotated buffer.
-    //   buf_h = h.ceil() + 2, so correction = h.ceil() + 1 - ascent.
-    //   Subtracting this from y aligns the baseline with the ^FT y coordinate.
-    // - Rotated270 (CW 270°): text reads top-to-bottom, baseline is now on the left side.
-    //   The (x,y) x-coordinate is the baseline of the LAST line (symmetric with Normal's y).
-    //   For multi-line blocks: offset = ascent + (lines-1)*(h+spacing) = total_h.
-    //   This mirrors the Normal case where y is shifted by total_h for baseline-to-top distance.
-    match text.font.orientation {
-        FieldOrientation::Rotated90 => (x - rotated90_offset, y),
-        FieldOrientation::Rotated180 => (x - w, y - (h.ceil() + 1.0 - ascent)),
-        FieldOrientation::Rotated270 => (x - total_h, y - w),
-        _ => (x, y - total_h),
+    // Typeset anchors rotate with the baseline. For a block the baseline
+    // belongs to the last *available* line, even when that slot is empty.
+    let right = text.alignment == FieldAlignment::Right;
+    let start = if right { w } else { 0.0 };
+    let end = if right { 0.0 } else { w };
+    match orientation {
+        Normal => (x - start, y - (ascent + span)),
+        Rotated90 => (x - h * 0.25, y - start),
+        Rotated180 if block.is_some() => (x - end, y + ascent + span),
+        // The plain field's buffer includes two rows of padding.
+        Rotated180 => (x - end, y - (h.ceil() + 1.0 - ascent)),
+        Rotated270 => (x - (ascent + span), y - end),
     }
 }
 
@@ -1292,70 +1279,76 @@ fn draw_filled_rect(canvas: &mut RgbaImage, x: i32, y: i32, w: i32, h: i32, colo
     }
 }
 
-fn element_from_bottom(element: &LabelElement) -> bool {
-    match element {
-        LabelElement::Text(e) => e.position.from_bottom,
-        LabelElement::GraphicBox(e) => e.position.from_bottom,
-        LabelElement::GraphicCircle(e) => e.position.from_bottom,
-        LabelElement::GraphicEllipse(e) => e.position.from_bottom,
-        LabelElement::DiagonalLine(e) => e.position.from_bottom,
-        LabelElement::InvertRegion(e) => e.position.from_bottom,
-        _ => false,
-    }
-}
-
 /// Preserve negative origins so the canvas clips overhanging ink instead
 /// of shifting the entire object down and changing its bottom edge.
 fn top_from_bottom(canvas_h: u32, row: i32, height: i32) -> i32 {
     (canvas_h as i32).saturating_sub(row).saturating_sub(height)
 }
 
-/// Re-anchor a bottom-of-label-origin element in top-down coordinates.
-/// Returns `None` when the element is not bottom-anchored (or is drawn
-/// from an encoded image, whose true extents only the image typesetter
-/// knows).
-fn flip_from_bottom(element: &LabelElement, canvas_h: u32) -> Option<LabelElement> {
-    fn shift(pos: &mut LabelPosition, height: i32, canvas_h: u32) {
-        pos.y = top_from_bottom(canvas_h, pos.y, height);
-        pos.from_bottom = false;
-    }
-    if !element_from_bottom(element) {
-        return None;
-    }
-    let out = element.clone();
-    match out {
-        LabelElement::Text(t) => {
-            let mut t = t;
-            shift(&mut t.position, t.font.height as i32, canvas_h);
-            Some(LabelElement::Text(t))
+/// Resolve shapes with known bounds and bottom-of-page text origins once
+/// for raster, vector and coverage. Images and text measure their own fields.
+fn resolve_fixed_origin(element: &LabelElement, canvas_h: u32) -> Option<LabelElement> {
+    use LabelElement::*;
+    let needs_shift =
+        |p: &LabelPosition| p.from_bottom || p.calculate_from_bottom || p.right_anchored;
+    let shift = |p: &mut LabelPosition, w: i32, h: i32| {
+        let (dx, dy) = field_anchor(
+            w,
+            h,
+            FieldOrientation::Normal,
+            p.calculate_from_bottom,
+            p.right_anchored,
+        );
+        *p = LabelPosition {
+            x: p.x.saturating_sub(dx),
+            // A bottom-of-page origin already anchors the lower edge,
+            // including lines that also request bottom alignment.
+            y: if p.from_bottom {
+                top_from_bottom(canvas_h, p.y, h)
+            } else {
+                p.y.saturating_sub(dy)
+            },
+            ..Default::default()
+        };
+    };
+    Some(match element {
+        Text(t) if t.position.from_bottom => {
+            let mut t = t.clone();
+            t.position.y = top_from_bottom(canvas_h, t.position.y, t.font.height as i32);
+            t.position.from_bottom = false;
+            Text(t)
         }
-        LabelElement::GraphicBox(g) => {
-            let mut g = g;
-            shift(&mut g.position, g.height, canvas_h);
-            Some(LabelElement::GraphicBox(g))
+        GraphicBox(g) if needs_shift(&g.position) => {
+            let mut g = g.clone();
+            shift(
+                &mut g.position,
+                g.width.max(g.border_thickness),
+                g.height.max(g.border_thickness),
+            );
+            GraphicBox(g)
         }
-        LabelElement::GraphicCircle(g) => {
-            let mut g = g;
-            shift(&mut g.position, g.circle_diameter, canvas_h);
-            Some(LabelElement::GraphicCircle(g))
+        GraphicCircle(g) if needs_shift(&g.position) => {
+            let mut g = g.clone();
+            shift(&mut g.position, g.circle_diameter, g.circle_diameter);
+            GraphicCircle(g)
         }
-        LabelElement::GraphicEllipse(g) => {
-            let mut g = g;
-            shift(&mut g.position, g.height, canvas_h);
-            Some(LabelElement::GraphicEllipse(g))
+        GraphicEllipse(g) if needs_shift(&g.position) => {
+            let mut g = g.clone();
+            shift(&mut g.position, g.width, g.height);
+            GraphicEllipse(g)
         }
-        LabelElement::DiagonalLine(g) => {
-            let mut g = g;
-            shift(&mut g.position, g.height, canvas_h);
-            Some(LabelElement::DiagonalLine(g))
+        DiagonalLine(g) if needs_shift(&g.position) => {
+            let mut g = g.clone();
+            shift(&mut g.position, g.width, g.height);
+            DiagonalLine(g)
         }
-        LabelElement::InvertRegion(g) => {
-            let mut g = g;
-            shift(&mut g.position, g.height, canvas_h);
-            Some(LabelElement::InvertRegion(g))
+        InvertRegion(g) if needs_shift(&g.position) => {
+            let mut g = g.clone();
+            shift(&mut g.position, g.width, g.height);
+            InvertRegion(g)
         }
-        _ => None,
-    }
+        _ => return None,
+    })
 }
 
 fn adjust_image_typeset_position(
@@ -1367,6 +1360,36 @@ fn adjust_image_typeset_position(
     adjust_typeset_position(img.dimensions(), pos, ori, canvas_h)
 }
 
+/// Offset of the requested anchor from the top left of a rotated rectangle.
+/// Page origins select the displayed left or right edge. Typeset origins
+/// select one of the two ends of the baseline in the field's own direction.
+fn field_anchor(
+    width: i32,
+    height: i32,
+    orientation: FieldOrientation,
+    typeset: bool,
+    right: bool,
+) -> (i32, i32) {
+    use FieldOrientation::*;
+    if typeset {
+        let start = if right { width } else { 0 };
+        let end = width - start;
+        match orientation {
+            Normal => (start, height),
+            Rotated90 => (0, start),
+            Rotated180 => (end, 0),
+            Rotated270 => (height, end),
+        }
+    } else if right {
+        match orientation {
+            Rotated90 | Rotated270 => (height, 0),
+            Normal | Rotated180 => (width, 0),
+        }
+    } else {
+        (0, 0)
+    }
+}
+
 fn adjust_typeset_position(
     dimensions: (u32, u32),
     pos: &LabelPosition,
@@ -1374,42 +1397,34 @@ fn adjust_typeset_position(
     canvas_h: u32,
 ) -> LabelPosition {
     let (width, height) = (dimensions.0 as i32, dimensions.1 as i32);
-    if pos.from_bottom {
-        // Bottom-of-label origin (Datamax-style home): anchor the image's
-        // bottom edge at (x, canvas_h - y), then apply the rotation
-        // offsets below in top-down coordinates.
-        let flipped = LabelPosition {
-            x: pos.x,
-            y: top_from_bottom(canvas_h, pos.y, height),
-            calculate_from_bottom: pos.calculate_from_bottom,
-            automatic_position: pos.automatic_position,
-            from_bottom: false,
-        };
-        return adjust_typeset_position(dimensions, &flipped, ori, canvas_h);
-    }
-    if !pos.calculate_from_bottom {
-        return pos.clone();
-    }
-
-    let mut x = pos.x;
-    let mut y = pos.y;
-
-    match ori {
-        FieldOrientation::Normal => y = (y - height).max(0),
-        FieldOrientation::Rotated180 => x -= width,
-        FieldOrientation::Rotated270 => {
-            x = (x - height).max(0);
-            y -= width;
+    let y = if pos.from_bottom {
+        top_from_bottom(canvas_h, pos.y, height)
+    } else {
+        pos.y
+    };
+    let (dx, dy) = field_anchor(
+        width,
+        height,
+        ori,
+        pos.calculate_from_bottom,
+        pos.right_anchored,
+    );
+    let mut x = pos.x.saturating_sub(dx);
+    let mut y = y.saturating_sub(dy);
+    // Barcodes clamp the height axis at the media edge. The advance axis
+    // can still overhang the page and must clip in place.
+    if pos.calculate_from_bottom {
+        match ori {
+            FieldOrientation::Normal => y = y.max(0),
+            FieldOrientation::Rotated270 => x = x.max(0),
+            _ => {}
         }
-        _ => {}
     }
 
     LabelPosition {
         x,
         y,
-        calculate_from_bottom: false,
-        automatic_position: false,
-        from_bottom: false,
+        ..Default::default()
     }
 }
 

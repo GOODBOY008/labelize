@@ -236,9 +236,7 @@ impl TsplState {
         LabelPosition {
             x: x + self.reference_x + self.shift_x,
             y: y + self.reference_y + self.shift_y,
-            calculate_from_bottom: false,
-            automatic_position: false,
-            from_bottom: false,
+            ..Default::default()
         }
     }
 

@@ -82,9 +82,7 @@ fn graphic_box_renders_black_pixels_in_box_region() {
             position: LabelPosition {
                 x: 10,
                 y: 10,
-                calculate_from_bottom: false,
-                automatic_position: false,
-                from_bottom: false,
+                ..Default::default()
             },
             width: 100,
             height: 50,
@@ -128,9 +126,7 @@ fn graphic_circle_renders_non_white_pixels() {
             position: LabelPosition {
                 x: 50,
                 y: 50,
-                calculate_from_bottom: false,
-                automatic_position: false,
-                from_bottom: false,
+                ..Default::default()
             },
             circle_diameter: 80,
             border_thickness: 3,

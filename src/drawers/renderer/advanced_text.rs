@@ -464,9 +464,15 @@ pub(super) fn layout(
     let buffer = if directed_field {
         directed_buffer(text, state, cells, ascent)
     } else {
+        let height = height.ceil().max(1.0) as u32;
+        let y = if block.is_some() && text.font.orientation == FieldOrientation::Rotated180 {
+            y - f64::from(height)
+        } else {
+            y
+        };
         rotated.then(|| TextBuffer {
             width: width.ceil().max(1.0) as u32,
-            height: height.ceil().max(1.0) as u32,
+            height,
             orientation: text.font.orientation,
             x: x as i32,
             y: y as i32,
@@ -536,7 +542,7 @@ pub(super) fn layout(
                 expand_buffer_to_ink(&mut layout, &faces.fonts[run.face])
                     .map_err(LabelizeError::Render)?;
                 if directed_field {
-                    align_directed(text, &mut layout);
+                    align_directed(text, &mut layout, width.into());
                 }
                 if layout.buffer.as_ref().is_some_and(|b| {
                     b.width > 32000

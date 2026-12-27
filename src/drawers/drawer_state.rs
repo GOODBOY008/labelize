@@ -1,3 +1,4 @@
+use crate::elements::field_alignment::FieldAlignment;
 use crate::elements::field_orientation::FieldOrientation;
 use crate::elements::text_field::TextField;
 
@@ -34,6 +35,13 @@ impl DrawerState {
             self.auto_pos_y = y;
         }
 
+        // With the end of the baseline fixed, the continuation point is
+        // at the other end of the field, one advance back along the pen.
+        let w = if text.alignment == FieldAlignment::Right {
+            -w
+        } else {
+            w
+        };
         match text.font.orientation {
             FieldOrientation::Rotated90 => self.auto_pos_y += w,
             FieldOrientation::Rotated180 => self.auto_pos_x -= w,

@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ZPL rendering fixes
+
+Existing CLI, HTTP, Rust rendering and WebAssembly calls take the same inputs.
+Check labels with manual positioning workarounds before printing. All seven
+reported 4 × 2 inch jobs still produce one 813 × 407 PNG at 8 dpmm.
+
+- Right justification from `^FO`, `^FT` or `^FW` now positions text, barcodes
+  and graphics. `^FO` uses the displayed width and `^FT` follows the rotated
+  baseline. Right-justified `^FPR` uses the measured character advances and
+  spacing. The sample Code 128 and Data Matrix fields retain `1234` and
+  `DATA` when scanned in isolation.
+  [#210](https://github.com/GOODBOY008/labelize/issues/210),
+  [#216](https://github.com/GOODBOY008/labelize/issues/216)
+- Stacked GS1 DataBar data rows have their full height. With a two-dot
+  module, the reported `^BR` kinds 3, 4 and 6 grow from 6, 10 and 10 dots
+  to 26, 138 and 142 dots. Isolated scans before and after return
+  `01234567890128` for kinds 3 and 4 and `0123456789012` for kind 6.
+  [#211](https://github.com/GOODBOY008/labelize/issues/211)
+- Font 0 no longer draws stripes through the first letter at certain sizes,
+  including the H in `^A0N,96,75^FDHello`.
+  [#212](https://github.com/GOODBOY008/labelize/issues/212)
+- `^FT` aligns the short bars of `^BE`, `^B8`, `^BU` and `^B9` with the
+  baseline. Guards extend beyond it. The sample EAN-13 and UPC-A still
+  scan as `1234567890128` and `123456789012`.
+  [#213](https://github.com/GOODBOY008/labelize/issues/213)
+- `^GS` aligns the ink to the symbol cell and uses a 26-dot advance per
+  24-dot matrix. Inverted `^FB` blocks reserve all requested lines,
+  including unused ones.
+  [#214](https://github.com/GOODBOY008/labelize/issues/214),
+  [#215](https://github.com/GOODBOY008/labelize/issues/215)
+
+**Low-level Rust migration.** Exhaustive
+[`LabelPosition`](src/elements/label_position.rs) literals need
+`right_anchored: false` to keep the previous left anchor. Destructuring
+patterns can add `..`. Construction with `..Default::default()` still works.
+
 ## [1.16.2] - 2026-12-27
 
 **If you capture network print jobs or use the Rust job API, upgrade to

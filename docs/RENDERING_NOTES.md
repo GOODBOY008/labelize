@@ -8,10 +8,13 @@ Focused semantics and reference measurements that complement the
 renderer or device; they are not universal printer conformance claims.
 
 - [Print mirror](#print-mirror): persistent state, transforms and geometry.
+- [Field anchors](#field-anchors) explains right justification, rotation,
+  inverted blocks and graphic symbol cells.
 - [Field parameters](#field-parameters): text direction, character spacing and
   measured Labelary compatibility.
 - [Linear barcode measurements](#linear-barcode-measurements) covers wide bars,
   check digits and interpretation lines.
+- [Stacked GS1 DataBar](#stacked-gs1-databar) gives data and separator row heights.
 - [QR segmentation](#qr-segmentation) covers mixed digit and alphanumeric runs.
 - [QR error correction and typeset position](#qr-error-correction-and-typeset-position) covers InPost and the `^FT` fixtures.
 - [QR mask selection](#qr-mask-selection): scoring, independent matrices and
@@ -47,6 +50,43 @@ Against the reference thresholded at 128, the raster preview differs at
 at 66 dots in both backends, within the 260-dot ceiling.
 The renderer test compares the symbol area and independently scans the
 carrier fields and secondary bytes. [Reference crop](../testdata/maxicode/mode3-12dpmm.png)
+
+## Field anchors
+
+The third parameter `1` selects right justification for `^FO` and `^FT`.
+`^FWN,1` sets that default for subsequent fields. An explicit `0` on a
+field restores left justification for that field.
+
+Rotation makes the choice of anchor visible. In an 8 dots/mm Labelary
+capture, `^BY2^BCR,60,N^FD1234` occupies 60 dots across the page and 158
+dots down it. With the same coordinates, the two commands place the
+upper-left corner of the bars at different points.
+
+| Command | Upper-left corner | How to locate it |
+| --- | --- | --- |
+| `^FO220,220,1` | (160, 220) | Move left by the displayed width of 60 dots. |
+| `^FT220,220,1` | (220, 62) | Follow the rotated baseline back by 158 dots. |
+
+For `^BE`, `^B8`, `^BU` and `^B9`, the short bars end on the `^FT`
+baseline. Leave room beyond it for the longer guard bars and caption.
+For a Data Matrix or other barcode, allow a clear quiet zone even when
+aligning several fields to a common edge.
+
+Text placement also depends on what the field reserves.
+
+- Inverted `^FB` text starts in the bottom line slot. Changing
+  `^A0I,40^FB150,1` to `^A0I,40^FB150,4` moves a single line down by
+  120 dots. Each additional slot includes the specified line spacing.
+- A `^GS` symbol has a 24-dot matrix and a 26-dot advance. At
+  `^FT300,300,1^GSN,60,60^FDB`, the 3× cell starts at (222, 228).
+  The copyright mark fills only 45 × 45 dots of that cell.
+- Right-justified `^FPR` text can cross its anchor. In
+  `^FO400,60,1^A0N,40^FPR^FDWord` the left edge is near x = 371.
+  Increasing the character gap extends the run to the right.
+
+The [field layout tests](../tests/unit_zpl_field_layout.rs) check raster
+and vector output against measurements from synthetic Labelary jobs.
+These measurements have not been verified on a physical printer.
 
 ## Field parameters
 
@@ -234,6 +274,25 @@ six-module character advance. In 1–6 dot probes the digit tops fell six
 dots below the bars or `9 × module + 8` dots above them. Raster and vector
 layout rotate this same line with its symbol. Other printing languages keep
 their own caption metrics. Font outlines can still differ from a printer.
+
+## Stacked GS1 DataBar
+
+The encoder supplies one distinct pattern per row. The renderer repeats
+each pattern for its full height before rotating the symbol. With the
+payload `0123456789012` and a two-dot module, the following heights match
+the Labelary captures.
+
+| Command | Data rows in modules | Separator rows in modules | Total height |
+| --- | --- | --- | ---: |
+| `^BRN,3,2` | 5 and 7 | 1 | 26 dots |
+| `^BRN,4,2` | 33 each | 1, 1, 1 | 138 dots |
+| `^BRN,6,2,1,1,4` | 34 each | 1, 1, 1 | 142 dots |
+
+For kinds 3 and 4 the fourth parameter can double each separator's height.
+Expanded Stacked uses three one-module separators between each pair of
+data rows. Changing the segment count can change the number of data rows.
+Software scans of these three examples returned `01234567890128` for the
+first two and `0123456789012` for the third.
 
 ## QR segmentation
 

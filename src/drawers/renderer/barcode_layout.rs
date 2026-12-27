@@ -302,23 +302,50 @@ fn draw_barcode_128(
     Ok(())
 }
 
+/// The data bars define the field and caption origin. The taller guards
+/// project beyond the baseline, on the leading side after a 90° or 180° turn.
+fn place_retail_bars(
+    canvas: &mut BarcodeLayout,
+    img: &RgbaImage,
+    data_height: u32,
+    position: &LabelPosition,
+    orientation: FieldOrientation,
+) -> LabelPosition {
+    let height = if position.from_bottom {
+        img.height()
+    } else {
+        data_height
+    };
+    let pos = adjust_typeset_position(
+        (img.width(), height),
+        position,
+        orientation,
+        canvas.height(),
+    );
+    let guard = (img.height() - data_height) as i32;
+    let mut bars = pos.clone();
+    match orientation {
+        FieldOrientation::Rotated90 => bars.x -= guard,
+        FieldOrientation::Rotated180 => bars.y -= guard,
+        _ => {}
+    }
+    overlay_with_rotation(canvas, img, &bars, orientation);
+    pos
+}
+
 fn draw_barcode_ean13(
     canvas: &mut BarcodeLayout,
     bc: &crate::elements::barcode_ean13::BarcodeEan13WithData,
 ) -> Result<(), String> {
     let sym = barcodes::ean13::encode(&bc.data, bc.barcode.height, bc.width)?;
     let img = &sym.image;
-    let pos =
-        adjust_image_typeset_position(img, &bc.position, bc.barcode.orientation, canvas.height());
-    // For 90°/180° rotations the guard extension hangs on the far side of the
-    // data block, keeping the data-block origin at the field origin (Labelary).
-    let mut bar_pos = pos.clone();
-    match bc.barcode.orientation {
-        FieldOrientation::Rotated90 => bar_pos.x -= sym.guard_height as i32,
-        FieldOrientation::Rotated180 => bar_pos.y -= sym.guard_height as i32,
-        _ => {}
-    }
-    overlay_with_rotation(canvas, img, &bar_pos, bc.barcode.orientation);
+    let pos = place_retail_bars(
+        canvas,
+        img,
+        img.height() - sym.guard_height,
+        &bc.position,
+        bc.barcode.orientation,
+    );
 
     if bc.barcode.line && bc.width <= 2 && !bc.barcode.line_above {
         let mw = bc.width.max(1) as f32;
@@ -358,17 +385,13 @@ fn draw_barcode_ean8(
 ) -> Result<(), String> {
     let sym = barcodes::ean8::encode(&bc.data, bc.barcode.height, bc.width)?;
     let img = &sym.image;
-    let pos =
-        adjust_image_typeset_position(img, &bc.position, bc.barcode.orientation, canvas.height());
-    // 90°/180°: guard hangs on the far side; data origin stays at the field
-    // origin (Labelary behavior).
-    let mut bar_pos = pos.clone();
-    match bc.barcode.orientation {
-        FieldOrientation::Rotated90 => bar_pos.x -= sym.guard_height as i32,
-        FieldOrientation::Rotated180 => bar_pos.y -= sym.guard_height as i32,
-        _ => {}
-    }
-    overlay_with_rotation(canvas, img, &bar_pos, bc.barcode.orientation);
+    let pos = place_retail_bars(
+        canvas,
+        img,
+        img.height() - sym.guard_height,
+        &bc.position,
+        bc.barcode.orientation,
+    );
 
     if bc.barcode.line && bc.width <= 2 && !bc.barcode.line_above {
         let mw = bc.width.max(1) as f32;
@@ -407,17 +430,13 @@ fn draw_barcode_upca(
 ) -> Result<(), String> {
     let sym = barcodes::upca::encode(&bc.data, bc.barcode.height, bc.width)?;
     let img = &sym.image;
-    let pos =
-        adjust_image_typeset_position(img, &bc.position, bc.barcode.orientation, canvas.height());
-    // 90°/180°: guard hangs on the far side; data origin stays at the field
-    // origin (Labelary behavior).
-    let mut bar_pos = pos.clone();
-    match bc.barcode.orientation {
-        FieldOrientation::Rotated90 => bar_pos.x -= sym.guard_height as i32,
-        FieldOrientation::Rotated180 => bar_pos.y -= sym.guard_height as i32,
-        _ => {}
-    }
-    overlay_with_rotation(canvas, img, &bar_pos, bc.barcode.orientation);
+    let pos = place_retail_bars(
+        canvas,
+        img,
+        img.height() - sym.guard_height,
+        &bc.position,
+        bc.barcode.orientation,
+    );
 
     if bc.barcode.line && bc.width <= 2 && !bc.barcode.line_above {
         let mw = bc.width.max(1) as f32;
@@ -465,18 +484,13 @@ fn draw_barcode_upce(
 ) -> Result<(), String> {
     let sym = barcodes::upce::encode(&bc.data, bc.barcode.height, bc.width)?;
     let img = &sym.image;
-    let pos =
-        adjust_image_typeset_position(img, &bc.position, bc.barcode.orientation, canvas.height());
-    // 90°/180°: guard hangs on the far side; data origin stays at the field
-    // origin (Labelary behavior).
-    let guard = (img.height() - sym.data_height) as i32;
-    let mut bar_pos = pos.clone();
-    match bc.barcode.orientation {
-        FieldOrientation::Rotated90 => bar_pos.x -= guard,
-        FieldOrientation::Rotated180 => bar_pos.y -= guard,
-        _ => {}
-    }
-    overlay_with_rotation(canvas, img, &bar_pos, bc.barcode.orientation);
+    let pos = place_retail_bars(
+        canvas,
+        img,
+        sym.data_height,
+        &bc.position,
+        bc.barcode.orientation,
+    );
 
     if bc.barcode.line {
         let mut caption = RetailCaption::new(
@@ -827,21 +841,18 @@ fn draw_barcode_qr(
     let quiet_zone_px = 4 * bc.barcode.magnification;
 
     let orientation = bc.barcode.orientation;
-    let mut origin = if bc.position.calculate_from_bottom {
-        // Anchor the visible symbol before applying the parser's gap.
-        // Near the top edge the gap can clip the first rows of modules.
-        let symbol_height = img.height() as i32 - 2 * quiet_zone_px;
-        let top = bc.position.y.saturating_sub(symbol_height).max(0);
-        LabelPosition {
-            y: top - bc.height,
-            ..bc.position.clone()
-        }
+    let side = img.width() - 2 * quiet_zone_px as u32;
+    let mut origin = if bc.position.from_bottom {
+        // Bottom-of-page origins include the transparent border.
+        adjust_image_typeset_position(&img, &bc.position, orientation, canvas.height())
     } else {
-        let mut pos =
-            adjust_image_typeset_position(&img, &bc.position, orientation, canvas.height());
-        pos.y += bc.height;
-        pos
+        adjust_typeset_position((side, side), &bc.position, orientation, canvas.height())
     };
+    if bc.position.calculate_from_bottom {
+        origin.y -= bc.height;
+    } else {
+        origin.y += bc.height;
+    }
     // The field origin locates the symbol modules. The transparent border
     // extends four modules beyond them on every side in every orientation.
     origin.x -= quiet_zone_px;

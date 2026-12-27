@@ -160,7 +160,7 @@ impl Ink {
             let font = FontRef::try_from_slice(face.ttf_data())
                 .map_err(|e| LabelizeError::Render(e.to_string()))?;
             for placed in glyphs {
-                let Some(outline) = font.outline_glyph(placed.glyph.clone()) else {
+                let Some(outline) = text_layout::raster_outline(&font, &placed.glyph) else {
                     continue;
                 };
                 let bounds = outline.px_bounds();
@@ -274,7 +274,7 @@ pub(crate) fn inspect(
     let mut context = RenderContext::new(text.clone());
     for (index, raw) in label.elements.iter().enumerate() {
         let element = index + 1;
-        let adjusted = flip_from_bottom(raw, height);
+        let adjusted = resolve_fixed_origin(raw, height);
         let item = adjusted.as_ref().unwrap_or(raw);
         let mut ink = Ink::new(page);
         let kind = match item {
