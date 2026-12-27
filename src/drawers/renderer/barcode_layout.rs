@@ -337,7 +337,8 @@ fn draw_barcode_ean13(
     canvas: &mut BarcodeLayout,
     bc: &crate::elements::barcode_ean13::BarcodeEan13WithData,
 ) -> Result<(), String> {
-    let sym = barcodes::ean13::encode(&bc.data, bc.barcode.height, bc.width)?;
+    let sym =
+        barcodes::ean13::encode_with_guards(&bc.data, bc.barcode.height, bc.width, bc.guards)?;
     let img = &sym.image;
     let pos = place_retail_bars(
         canvas,
@@ -383,7 +384,7 @@ fn draw_barcode_ean8(
     canvas: &mut BarcodeLayout,
     bc: &crate::elements::barcode_ean8::BarcodeEan8WithData,
 ) -> Result<(), String> {
-    let sym = barcodes::ean8::encode(&bc.data, bc.barcode.height, bc.width)?;
+    let sym = barcodes::ean8::encode_with_guards(&bc.data, bc.barcode.height, bc.width, bc.guards)?;
     let img = &sym.image;
     let pos = place_retail_bars(
         canvas,
@@ -428,7 +429,7 @@ fn draw_barcode_upca(
     canvas: &mut BarcodeLayout,
     bc: &crate::elements::barcode_upca::BarcodeUcaWithData,
 ) -> Result<(), String> {
-    let sym = barcodes::upca::encode(&bc.data, bc.barcode.height, bc.width)?;
+    let sym = barcodes::upca::encode_with_guards(&bc.data, bc.barcode.height, bc.width, bc.guards)?;
     let img = &sym.image;
     let pos = place_retail_bars(
         canvas,
@@ -1199,7 +1200,9 @@ fn draw_narrow_retail_caption(
             pos.y - buf_h as i32 - 2,
         ),
         FieldOrientation::Rotated270 => (
-            pos.x + barcode_img.height() as i32 + 2,
+            // Keep the existing 14-dot caption offset from the data edge
+            // independent of how far the guard bars project beyond it.
+            pos.x + data_height + 14,
             pos.y + (barcode_img.width() as i32 - strip_w) / 2,
         ),
     };

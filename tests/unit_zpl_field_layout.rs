@@ -159,14 +159,52 @@ fn retail_baseline_excludes_guards_and_keeps_captions_with_bars() {
             assert!(a == b, "typeset origin for {field}");
         }
     }
+}
+
+#[test]
+fn retail_bars_crossing_the_baseline_match_the_encoded_digits() {
+    // Black module indices below the baseline, read from the reference.
+    // Changing the UPC-A number system and check digit changes both ends.
+    let cases: &[(&str, &str, u32, &[u32])] = &[
+        ("BE", "123456789012", 95, &[0, 2, 46, 48, 92, 94]),
+        ("B8", "1234567", 67, &[0, 2, 32, 34, 64, 66]),
+        ("B9", "0425261", 51, &[0, 2, 46, 48, 50]),
+        (
+            "BU",
+            "12345678901",
+            95,
+            &[0, 2, 5, 6, 9, 46, 48, 85, 86, 88, 89, 92, 94],
+        ),
+        (
+            "BU",
+            "01234567890",
+            95,
+            &[0, 2, 6, 7, 9, 46, 48, 85, 88, 89, 90, 92, 94],
+        ),
+    ];
     for &mode in MODES {
-        let bars = render("^FT220,220,1^BY2^BEN,60,N^FD123456789012", mode);
-        assert_eq!(bounds(&bars), [30, 160, 220, 232]);
-        assert!(bars.rows().nth(219).unwrap().filter(|p| p[0] == 0).count() > 12);
-        assert_eq!(
-            bars.rows().nth(220).unwrap().filter(|p| p[0] == 0).count(),
-            12
-        );
+        for &(kind, data, modules, extended) in cases {
+            let field = format!("^FT220,220,1^BY2^{kind}N,60,N^FD{data}");
+            let bars = render(&field, mode);
+            let left = 220 - 2 * modules;
+            assert_eq!(bounds(&bars), [left, 160, 220, 233], "{field} {mode:?}");
+            let last_data_row = bars.rows().nth(219).unwrap();
+            assert!(last_data_row.filter(|p| p[0] == 0).count() > extended.len() * 2);
+            for y in 220..233 {
+                for x in left..220 {
+                    let expected = if extended.contains(&((x - left) / 2)) {
+                        0
+                    } else {
+                        255
+                    };
+                    assert_eq!(
+                        bars.get_pixel(x, y)[0],
+                        expected,
+                        "{field} {mode:?} ({x}, {y})"
+                    );
+                }
+            }
+        }
     }
 }
 

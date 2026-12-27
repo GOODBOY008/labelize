@@ -29,8 +29,11 @@ reported 4 × 2 inch jobs still produce one 813 × 407 PNG at 8 dpmm.
   including the H in `^A0N,96,75^FDHello`.
   [#212](https://github.com/GOODBOY008/labelize/issues/212)
 - `^FT` aligns the short bars of `^BE`, `^B8`, `^BU` and `^B9` with the
-  baseline. Guards extend beyond it. The sample EAN-13 and UPC-A still
-  scan as `1234567890128` and `123456789012`.
+  baseline. Guards extend 13 dots past it. UPC-A also extends the bars
+  for the number system and check digit. Allow one more dot of clearance
+  for ZPL EAN-13, EAN-8 and UPC-A, including fields placed with `^FO`.
+  The sample EAN-13 and UPC-A still scan as `1234567890128` and
+  `123456789012`. Other languages keep their previous bar geometry.
   [#213](https://github.com/GOODBOY008/labelize/issues/213)
 - `^GS` aligns the ink to the symbol cell and uses a 26-dot advance per
   24-dot matrix. Inverted `^FB` blocks reserve all requested lines,
@@ -42,6 +45,13 @@ reported 4 × 2 inch jobs still produce one 813 × 407 PNG at 8 dpmm.
 [`LabelPosition`](src/elements/label_position.rs) literals need
 `right_anchored: false` to keep the previous left anchor. Destructuring
 patterns can add `..`. Construction with `..Default::default()` still works.
+When building [`BarcodeEan13WithData`](src/elements/barcode_ean13.rs),
+[`BarcodeEan8WithData`](src/elements/barcode_ean8.rs) or
+[`BarcodeUcaWithData`](src/elements/barcode_upca.rs) directly, add
+`guards: Default::default()` to retain the previous 12-dot guards.
+For ZPL geometry use [`RetailGuards`](src/elements/barcode_info.rs)
+with `height: 13` and `extend_upca_digits: true`. The standalone
+`encode` functions keep their existing signatures and defaults.
 
 ## [1.16.2] - 2026-12-27
 

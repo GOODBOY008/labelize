@@ -30,6 +30,7 @@ cases! {
         golden_dhlparceluk_ver: "dhlparceluk_ver" => 5.5,
         golden_ean13: "ean13" => 0.56,
         golden_ean8_upca: "ean8_upca" => 2.0,
+        golden_ean_upc_guards: "ean_upc_guards" => Fixed,
         golden_ean_wide: "ean_wide" => 0.60,
         golden_edi_triangle: "edi_triangle" => 2.0,
         golden_empty_barcodes: "empty_barcodes" => 1.0,

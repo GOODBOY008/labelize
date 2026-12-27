@@ -12,6 +12,7 @@ use crate::elements::barcode_39::Barcode39WithData;
 use crate::elements::barcode_datamatrix::BarcodeDatamatrixWithData;
 use crate::elements::barcode_ean13::BarcodeEan13WithData;
 use crate::elements::barcode_ean8::BarcodeEan8WithData;
+use crate::elements::barcode_info::RetailGuards;
 use crate::elements::barcode_pdf417::BarcodePdf417WithData;
 use crate::elements::barcode_qr::BarcodeQrWithData;
 use crate::elements::barcode_symbol::CaptionStyle;
@@ -32,6 +33,13 @@ use super::charsets::TextDecoding;
 pub use super::qr_payload::parse_qr_fd_payload;
 use super::{charsets, variable_fields};
 use std::collections::{HashMap, HashSet};
+
+// Labelary extends the guards by 13 dots even when the caption is hidden.
+// UPC-A carries its outer digits down to the same edge.
+const RETAIL_GUARDS: RetailGuards = RetailGuards {
+    height: 13,
+    extend_upca_digits: true,
+};
 
 // Slots in the format's element order whose bytes will only be available
 // after field substitution. Keep this parser state out of public FieldInfo.
@@ -257,6 +265,7 @@ pub(super) fn resolve_field(
         }
         Some(LabelElement::BarcodeEan13Config(bc)) => {
             Ok(Some(LabelElement::BarcodeEan13(BarcodeEan13WithData {
+                guards: RETAIL_GUARDS,
                 reverse_print: field.reverse_print.clone(),
                 barcode: bc.clone(),
                 width: field.width,
@@ -266,6 +275,7 @@ pub(super) fn resolve_field(
         }
         Some(LabelElement::BarcodeEan8Config(bc)) => {
             Ok(Some(LabelElement::BarcodeEan8(BarcodeEan8WithData {
+                guards: RETAIL_GUARDS,
                 reverse_print: field.reverse_print.clone(),
                 barcode: bc.clone(),
                 width: field.width,
@@ -275,6 +285,7 @@ pub(super) fn resolve_field(
         }
         Some(LabelElement::BarcodeUcaConfig(bc)) => {
             Ok(Some(LabelElement::BarcodeUca(BarcodeUcaWithData {
+                guards: RETAIL_GUARDS,
                 reverse_print: field.reverse_print.clone(),
                 barcode: bc.clone(),
                 width: field.width,

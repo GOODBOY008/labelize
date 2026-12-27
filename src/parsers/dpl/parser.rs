@@ -744,6 +744,7 @@ fn parse_barcode_record(
             })
         }
         b'B' | b'b' => LabelElement::BarcodeUca(BarcodeUcaWithData {
+            guards: Default::default(),
             reverse_print: ReversePrint::default(),
             barcode: BarcodeUca {
                 orientation,
@@ -769,6 +770,7 @@ fn parse_barcode_record(
             data: data_raw.clone(),
         }),
         b'F' | b'f' => LabelElement::BarcodeEan13(BarcodeEan13WithData {
+            guards: Default::default(),
             reverse_print: ReversePrint::default(),
             barcode: BarcodeEan13 {
                 orientation,
@@ -781,6 +783,7 @@ fn parse_barcode_record(
             data: data_raw.clone(),
         }),
         b'G' | b'g' if id.len() == 1 => LabelElement::BarcodeEan8(BarcodeEan8WithData {
+            guards: Default::default(),
             reverse_print: ReversePrint::default(),
             barcode: BarcodeEan8 {
                 orientation,

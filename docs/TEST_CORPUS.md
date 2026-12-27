@@ -74,6 +74,14 @@ from [#203](https://github.com/GOODBOY008/labelize/issues/203) and adds rotation
 an above-bar caption, EAN-8 and UPC-A. Both PNGs are unmodified Labelary
 responses to the adjacent ZPL at 8 dots/mm and 4.005 × 8.01 inches (813 × 1626 dots).
 
+[`ean_upc_guards.zpl`](../testdata/unit/ean_upc_guards.zpl) reproduces
+[#213](https://github.com/GOODBOY008/labelize/issues/213) in the first
+4 × 2 inches. The remaining rows cover EAN-8, UPC-E, different UPC-A
+number systems and checks, right justification and rotated baselines.
+The [reference PNG](../testdata/unit/ean_upc_guards.png) is the unmodified
+Labelary response to this job at the same 8 dots/mm and 4.005 × 8.01 inches.
+The comparison allows zero differing pixels.
+
 Seven more synthetic jobs in `testdata/unit/` use the same Labelary settings.
 The PNGs were captured on 2026-12-26 by posting each adjacent ZPL file
 unchanged. The jobs contain synthetic data only.

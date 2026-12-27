@@ -1,5 +1,6 @@
 use super::bit_matrix::BitMatrix;
-use image::{Rgba, RgbaImage};
+use crate::elements::barcode_info::RetailGuards;
+use image::RgbaImage;
 
 // EAN-8 (^B8): 67 modules — start guard 101, four L-parity digits, center guard
 // 01010, four R-parity digits, end guard 101. All left digits use L parity; the
@@ -55,6 +56,15 @@ fn calculate_checksum(digits: &[u8; 7]) -> u8 {
 }
 
 pub fn encode(content: &str, height: i32, bar_width: i32) -> Result<Ean8Symbol, String> {
+    encode_with_guards(content, height, bar_width, RetailGuards::default())
+}
+
+pub(crate) fn encode_with_guards(
+    content: &str,
+    height: i32,
+    bar_width: i32,
+    guards: RetailGuards,
+) -> Result<Ean8Symbol, String> {
     let digits: Vec<u8> = content
         .chars()
         .filter(|c| c.is_ascii_digit())
@@ -121,38 +131,21 @@ pub fn encode(content: &str, height: i32, bar_width: i32) -> Result<Ean8Symbol, 
     pos += 1;
     bm.set(pos, 0, true);
 
-    let bw = bar_width.max(1) as usize;
-    let h = height.max(1) as usize;
-    // Fixed ~12-dot guard extension (Labelary-measured, height-independent).
-    let guard_extension = 12usize;
-    let total_height = h + guard_extension;
-    super::check_dimensions(module_count as u64 * bw as u64, total_height as u64)?;
-    let iw = module_count * bw;
-    let black = Rgba([0, 0, 0, 255]);
-    let mut img = RgbaImage::from_pixel(iw as u32, total_height as u32, Rgba([0, 0, 0, 0]));
-
-    let is_guard_module = |m: usize| m <= 2 || (31..=35).contains(&m) || m >= 64;
-    for m in 0..module_count {
-        if bm.get(m, 0) {
-            let bar_h = if is_guard_module(m) { total_height } else { h };
-            for b in 0..bw {
-                let px = (m * bw + b) as u32;
-                for py in 0..bar_h as u32 {
-                    if px < img.width() {
-                        img.put_pixel(px, py, black);
-                    }
-                }
-            }
-        }
-    }
+    let image = super::retail_bars(
+        &bm,
+        height,
+        bar_width,
+        guards.height,
+        |m| matches!(m, 0..=2 | 31..=35 | 64..=66),
+    )?;
 
     let mut d8 = [0u8; 8];
     d8[..7].copy_from_slice(&d7);
     d8[7] = check;
     Ok(Ean8Symbol {
-        image: img,
+        image,
         digits: d8,
         check_digit: check,
-        guard_height: guard_extension as u32,
+        guard_height: guards.height.into(),
     })
 }

@@ -1,5 +1,6 @@
 use super::bit_matrix::BitMatrix;
-use image::{Rgba, RgbaImage};
+use crate::elements::barcode_info::RetailGuards;
+use image::RgbaImage;
 
 // EAN-13 encoding patterns
 // L-codes (odd parity), G-codes (even parity), R-codes
@@ -79,6 +80,15 @@ fn calculate_checksum(digits: &[u8; 12]) -> u8 {
 }
 
 pub fn encode(content: &str, height: i32, bar_width: i32) -> Result<Ean13Symbol, String> {
+    encode_with_guards(content, height, bar_width, RetailGuards::default())
+}
+
+pub(crate) fn encode_with_guards(
+    content: &str,
+    height: i32,
+    bar_width: i32,
+    guards: RetailGuards,
+) -> Result<Ean13Symbol, String> {
     let digits: Vec<u8> = content
         .chars()
         .filter(|c| c.is_ascii_digit())
@@ -156,45 +166,21 @@ pub fn encode(content: &str, height: i32, bar_width: i32) -> Result<Ean13Symbol,
     pos += 1;
     bm.set(pos, 0, true);
 
-    let bw = bar_width.max(1) as usize;
-    let h = height.max(1) as usize;
-    // Guard bars extend a fixed ~12 dots below the data bars (Labelary: 12 at
-    // h=100 and 13 at h=320 -- height-independent, unlike a 12% rule).
-    let guard_extension = 12usize;
-    let total_height = h + guard_extension;
-
-    // Guard bar positions in the 95-module pattern:
-    // Start guard: modules 0-2
-    // Center guard: modules 45-49
-    // End guard: modules 92-94
-    let is_guard_module = |m: usize| -> bool { m <= 2 || (45..=49).contains(&m) || m >= 92 };
-
-    super::check_dimensions(module_count as u64 * bw as u64, total_height as u64)?;
-    let iw = module_count * bw;
-    let black = Rgba([0, 0, 0, 255]);
-    let mut img = RgbaImage::from_pixel(iw as u32, total_height as u32, Rgba([0, 0, 0, 0]));
-
-    for m in 0..module_count {
-        if bm.get(m, 0) {
-            let bar_h = if is_guard_module(m) { total_height } else { h };
-            for b in 0..bw {
-                let px = (m * bw + b) as u32;
-                for py in 0..bar_h as u32 {
-                    if px < img.width() {
-                        img.put_pixel(px, py, black);
-                    }
-                }
-            }
-        }
-    }
+    let image = super::retail_bars(
+        &bm,
+        height,
+        bar_width,
+        guards.height,
+        |m| matches!(m, 0..=2 | 45..=49 | 92..=94),
+    )?;
 
     let mut d13 = [0u8; 13];
     d13[..12].copy_from_slice(&d12);
     d13[12] = check;
     Ok(Ean13Symbol {
-        image: img,
+        image,
         digits: d13,
         check_digit: check,
-        guard_height: guard_extension as u32,
+        guard_height: guards.height.into(),
     })
 }

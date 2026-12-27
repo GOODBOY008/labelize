@@ -116,6 +116,7 @@ fn cli_vector_epl_dpl_zpl_match_the_independent_unit_references() {
         ("dpl_spec_recall.dpl", "101.5", "203"),
         ("zpl_spec_field_reverse.zpl", "101.625", "203.25"),
         ("zpl_spec_by_defaults.zpl", "101.625", "203.25"),
+        ("ean_upc_guards.zpl", "101.625", "203.25"),
     ] {
         let input = unit.join(source);
         successful(convert(

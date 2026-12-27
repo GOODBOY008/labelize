@@ -71,6 +71,7 @@ impl Retail {
         let line = caption.is_some();
         let primary = match self {
             Self::Ean13 => LabelElement::BarcodeEan13(BarcodeEan13WithData {
+                guards: Default::default(),
                 reverse_print: Default::default(),
                 barcode: BarcodeEan13 {
                     orientation,
@@ -83,6 +84,7 @@ impl Retail {
                 data,
             }),
             Self::Ean8 => LabelElement::BarcodeEan8(BarcodeEan8WithData {
+                guards: Default::default(),
                 reverse_print: Default::default(),
                 barcode: BarcodeEan8 {
                     orientation,
@@ -95,6 +97,7 @@ impl Retail {
                 data,
             }),
             Self::Upca => LabelElement::BarcodeUca(BarcodeUcaWithData {
+                guards: Default::default(),
                 reverse_print: Default::default(),
                 barcode: BarcodeUca {
                     orientation,

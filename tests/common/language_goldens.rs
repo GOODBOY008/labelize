@@ -11,6 +11,7 @@ pub const FIXED_REFERENCES: &[(&str, &str, f64)] = &[
     ("dpl", "dpl_spec_recall", 0.0),
     ("zpl", "zpl_spec_field_reverse", 0.0),
     ("zpl", "zpl_spec_by_defaults", 0.0),
+    ("zpl", "ean_upc_guards", 0.0),
     ("tspl", "tspl_bitmap_hex", 0.0),
     ("tspl", "tspl_bitmap_manual", 0.0),
     ("tspl", "tspl_spec_direction_0", 0.0),

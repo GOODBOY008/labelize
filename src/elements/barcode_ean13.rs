@@ -15,6 +15,7 @@ pub struct BarcodeEan13WithData {
     pub reverse_print: ReversePrint,
     pub barcode: BarcodeEan13,
     pub width: i32,
+    pub guards: super::barcode_info::RetailGuards,
     pub position: LabelPosition,
     pub data: String,
 }
