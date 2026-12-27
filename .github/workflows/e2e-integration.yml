@@ -26,9 +26,7 @@ jobs:
 
       # ── Install labelize via Homebrew ─────────────────────────────
       - name: Install labelize via Homebrew
-        run: |
-          brew tap GOODBOY008/homebrew-labelize
-          brew install labelize
+        run: brew install goodboy008/labelize/labelize
 
       - name: Verify installation
         run: labelize --version
