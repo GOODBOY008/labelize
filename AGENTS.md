@@ -188,6 +188,29 @@ viewers and rerun generation to check for unexpected changes.
   response types (`text/plain` for ZPL, `application/octet-stream` for TSPL).
   Run `cargo test --locked --test e2e_reverse` for round trips.
 
+## Release notes and API compatibility
+
+Keep [CHANGELOG.md](CHANGELOG.md) and GitHub Release notes aligned. Lead with
+what changes for people rendering existing labels and what they need to do.
+Compare the previous release and the candidate on each affected interface.
+
+- **Direct rendering API.** Try the same `labelize convert` command, `POST /convert`
+  request or Rust, WASM or Android call. Check flags, request and response
+  formats, status and exit codes, defaults and signatures. Say which calls
+  still work unchanged. For a breaking change, show the old and new calls.
+  List new commands and opt-in options as additions when existing calls work.
+- **Rendered output.** Render the same input with the same options. Report
+  changes to page count, dimensions, layout, missing fields or decoded data
+  even when the call stays the same. For barcode fixes, scan the output and
+  show the affected command and before/after values. Explain any change to
+  the printer data separately from changes to the API. Distinguish raw
+  jobs from template values when their encoding rules differ.
+- **Low-level Rust API.** Check public types separately for SemVer impact.
+  Compile downstream examples that construct or destructure changed structs
+  or match enums exhaustively. Check numeric values if callers persist them.
+  Scope migration steps to the affected callers and link the field-level
+  details. An internal refactor alone needs no API notice.
+
 ## Checks by change
 
 Use [CI](.github/workflows/ci.yml) for the current feature combinations.
