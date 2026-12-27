@@ -269,9 +269,8 @@ fn parse_record(
     let position = LabelPosition {
         x: state.dots(col + state.column_offset),
         y: state.dots(row + state.row_offset),
-        calculate_from_bottom: false,
-        automatic_position: false,
         from_bottom: true,
+        ..Default::default()
     };
     let data_start = counted_header_len(line).map_or(header_len, |length| length + 4);
     let ctx = RecordCtx {

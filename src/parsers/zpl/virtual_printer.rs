@@ -202,6 +202,13 @@ impl VirtualPrinter {
             .unwrap_or(self.default_alignment)
     }
 
+    pub(super) fn field_position(&self) -> LabelPosition {
+        LabelPosition {
+            right_anchored: self.get_next_element_alignment_or_default() == FieldAlignment::Right,
+            ..self.next_element_position.clone()
+        }
+    }
+
     pub fn get_reverse_print(&self) -> ReversePrint {
         ReversePrint {
             value: self.next_element_field_reverse || self.label_reverse,
@@ -213,7 +220,7 @@ impl VirtualPrinter {
             reverse_print: self.get_reverse_print(),
             element: self.next_element_field_element.clone(),
             font: self.fonts.bind(self.get_next_font_or_default()),
-            position: self.next_element_position.clone(),
+            position: self.field_position(),
             alignment: self.get_next_element_alignment_or_default(),
             width: self.default_barcode_dimensions.module_width,
             width_ratio: self.default_barcode_dimensions.width_ratio,

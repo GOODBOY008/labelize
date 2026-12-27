@@ -156,9 +156,7 @@ impl CpclSession {
         LabelPosition {
             x: self.x(x),
             y: self.y(y),
-            calculate_from_bottom: false,
-            automatic_position: false,
-            from_bottom: false,
+            ..Default::default()
         }
     }
 

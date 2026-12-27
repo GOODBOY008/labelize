@@ -66,11 +66,11 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [gd_thin_l.zpl](../../unit/gd_thin_l.zpl) | PASS | 0.000000% | 1.00% | 813x1626 | [813x1626](../../unit/gd_thin_l.png) | [Pair](zpl/gd_thin_l.png) · [Mask](zpl/gd_thin_l_diff.png) |
 | [gd_thin_r.zpl](../../unit/gd_thin_r.zpl) | PASS | 0.015129% | 1.00% | 813x1626 | [813x1626](../../unit/gd_thin_r.png) | [Pair](zpl/gd_thin_r.png) · [Mask](zpl/gd_thin_r_diff.png) |
 | [ge_ellipse.zpl](../../unit/ge_ellipse.zpl) | PASS | 0.005522% | 2.00% | 813x1626 | [813x1626](../../unit/ge_ellipse.png) | [Pair](zpl/ge_ellipse.png) · [Mask](zpl/ge_ellipse_diff.png) |
-| [gs.zpl](../../unit/gs.zpl) | PASS | 1.221237% | 2.00% | 813x1626 | [813x1626](../../unit/gs.png) | [Pair](zpl/gs.png) · [Mask](zpl/gs_diff.png) |
+| [gs.zpl](../../unit/gs.zpl) | PASS | 0.443591% | 2.00% | 813x1626 | [813x1626](../../unit/gs.png) | [Pair](zpl/gs.png) · [Mask](zpl/gs_diff.png) |
 | [gs1_modes.zpl](../../unit/gs1_modes.zpl) | PASS | 0.882114% | 1.00% | 813x1626 | [813x1626](../../unit/gs1_modes.png) | [Pair](zpl/gs1_modes.png) · [Mask](zpl/gs1_modes_diff.png) |
 | [inpost_qr.zpl](../../unit/inpost_qr.zpl) | REPORT ONLY | 0.000000% | — | 813x1626 | [813x1626](../../unit/inpost_qr.png) | [Pair](zpl/inpost_qr.png) · [Mask](zpl/inpost_qr_diff.png) |
 | [linear_checks.zpl](../../unit/linear_checks.zpl) | PASS | 0.317337% | 0.36% | 813x1626 | [813x1626](../../unit/linear_checks.png) | [Pair](zpl/linear_checks.png) · [Mask](zpl/linear_checks_diff.png) |
-| [lowercase_orientation.zpl](../../unit/lowercase_orientation.zpl) | PASS | 0.308184% | 8.00% | 813x1626 | [813x1626](../../unit/lowercase_orientation.png) | [Pair](zpl/lowercase_orientation.png) · [Mask](zpl/lowercase_orientation_diff.png) |
+| [lowercase_orientation.zpl](../../unit/lowercase_orientation.zpl) | PASS | 0.265822% | 8.00% | 813x1626 | [813x1626](../../unit/lowercase_orientation.png) | [Pair](zpl/lowercase_orientation.png) · [Mask](zpl/lowercase_orientation_diff.png) |
 | [lt_ls.zpl](../../unit/lt_ls.zpl) | PASS | 0.108175% | 0.15% | 813x1626 | [813x1626](../../unit/lt_ls.png) | [Pair](zpl/lt_ls.png) · [Mask](zpl/lt_ls_diff.png) |
 | [matrix_modes.zpl](../../unit/matrix_modes.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/matrix_modes.png) | [Pair](zpl/matrix_modes.png) · [Mask](zpl/matrix_modes_diff.png) |
 | [maxicode_default_mode2.zpl](../../unit/maxicode_default_mode2.zpl) | PASS | 0.282388% | 0.35% | 813x1626 | [813x1626](../../unit/maxicode_default_mode2.png) | [Pair](zpl/maxicode_default_mode2.png) · [Mask](zpl/maxicode_default_mode2_diff.png) |
@@ -102,7 +102,7 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [text_fo_i.zpl](../../unit/text_fo_i.zpl) | PASS | 0.045842% | 1.00% | 813x1626 | [813x1626](../../unit/text_fo_i.png) | [Pair](zpl/text_fo_i.png) · [Mask](zpl/text_fo_i_diff.png) |
 | [text_fo_n.zpl](../../unit/text_fo_n.zpl) | PASS | 0.019214% | 1.00% | 813x1626 | [813x1626](../../unit/text_fo_n.png) | [Pair](zpl/text_fo_n.png) · [Mask](zpl/text_fo_n_diff.png) |
 | [text_fo_r.zpl](../../unit/text_fo_r.zpl) | PASS | 0.029351% | 1.00% | 813x1626 | [813x1626](../../unit/text_fo_r.png) | [Pair](zpl/text_fo_r.png) · [Mask](zpl/text_fo_r_diff.png) |
-| [text_ft_auto_pos.zpl](../../unit/text_ft_auto_pos.zpl) | PASS | 0.691560% | 2.50% | 813x1626 | [813x1626](../../unit/text_ft_auto_pos.png) | [Pair](zpl/text_ft_auto_pos.png) · [Mask](zpl/text_ft_auto_pos_diff.png) |
+| [text_ft_auto_pos.zpl](../../unit/text_ft_auto_pos.zpl) | PASS | 0.433606% | 2.50% | 813x1626 | [813x1626](../../unit/text_ft_auto_pos.png) | [Pair](zpl/text_ft_auto_pos.png) · [Mask](zpl/text_ft_auto_pos_diff.png) |
 | [text_ft_b.zpl](../../unit/text_ft_b.zpl) | PASS | 0.012179% | 1.00% | 813x1626 | [813x1626](../../unit/text_ft_b.png) | [Pair](zpl/text_ft_b.png) · [Mask](zpl/text_ft_b_diff.png) |
 | [text_ft_i.zpl](../../unit/text_ft_i.zpl) | PASS | 0.012255% | 1.00% | 813x1626 | [813x1626](../../unit/text_ft_i.png) | [Pair](zpl/text_ft_i.png) · [Mask](zpl/text_ft_i_diff.png) |
 | [text_ft_n.zpl](../../unit/text_ft_n.zpl) | PASS | 0.029351% | 1.00% | 813x1626 | [813x1626](../../unit/text_ft_n.png) | [Pair](zpl/text_ft_n.png) · [Mask](zpl/text_ft_n_diff.png) |

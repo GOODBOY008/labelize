@@ -204,6 +204,8 @@ pub fn with_adjusted_sizes(font: &FontInfo) -> FontInfo {
         let advance = match font.name.as_str() {
             "A" => 6.0,
             "B" => 9.0,
+            // The 24-dot symbol matrix has a two-dot intercharacter gap.
+            "GS" => 26.0,
             _ => org_size[1],
         };
         let width_mag_base = if font.name == "B" {

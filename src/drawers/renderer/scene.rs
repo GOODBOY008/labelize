@@ -210,7 +210,7 @@ impl LabelScene {
                     continue;
                 }
             }
-            let adjusted = flip_from_bottom(element, height);
+            let adjusted = resolve_fixed_origin(element, height);
             let element = adjusted.as_ref().unwrap_or(element);
             match element {
                 LabelElement::Text(text) => {

@@ -6,6 +6,18 @@
 
 pub(crate) mod condensed;
 
+/// Ink measured on Labelary for the five resident symbols at 1×, 2× and 3×.
+/// The matrix is 24 dots square with two more dots of horizontal advance.
+pub(crate) fn symbol_ink_size(ch: char, advance: f32, height: f32) -> (f32, f32) {
+    let (w, h) = match ch {
+        'A' | 'B' => (15.0, 15.0),
+        'C' => (19.0, 10.0),
+        'E' => (22.0, 24.0),
+        _ => (24.0, 24.0),
+    };
+    (advance * (w / 26.0), height * (h / 24.0))
+}
+
 /// Width-to-height ratio for the scalable font 0.
 ///
 /// This is the glyph shape width only; per-character spacing lives in
