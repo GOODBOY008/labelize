@@ -82,6 +82,19 @@ The [reference PNG](../testdata/unit/ean_upc_guards.png) is the unmodified
 Labelary response to this job at the same 8 dots/mm and 4.005 × 8.01 inches.
 The comparison allows zero differing pixels.
 
+The next two ZPL jobs use unmodified Labelary PNGs captured from the adjacent
+sources at 8 dots/mm and 4.005 × 8.01 inches.
+
+- [upce_compression.zpl](../testdata/unit/upce_compression.zpl) pairs the
+  ten-digit and short UPC-E inputs from [#232](https://github.com/GOODBOY008/labelize/issues/232)
+  and [#236](https://github.com/GOODBOY008/labelize/issues/236). It covers
+  all four suppression rules, including manufacturer suffixes 000, 100 and
+  200. Disabling captions allows exact module and guard comparisons.
+- [retail_captions.zpl](../testdata/unit/retail_captions.zpl) combines
+  [#225](https://github.com/GOODBOY008/labelize/issues/225) and
+  [#226](https://github.com/GOODBOY008/labelize/issues/226) with additional
+  one-dot fields, larger supplements and rotated interpretation lines.
+
 Seven more synthetic jobs in `testdata/unit/` use the same Labelary settings.
 The PNGs were captured on 2026-12-26 by posting each adjacent ZPL file
 unchanged. The jobs contain synthetic data only.

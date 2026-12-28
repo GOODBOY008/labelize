@@ -173,6 +173,25 @@ fn upce_symbol_is_51_modules_wide_with_fixed_guards() {
     }
 }
 
+fn scan_upce(sym: &upce::UpceSymbol) -> String {
+    // Supply white quiet zones around the transparent symbol.
+    let mut page =
+        image::GrayImage::from_pixel(sym.image.width() + 40, sym.data_height, image::Luma([255]));
+    for (x, y, pixel) in sym.image.enumerate_pixels() {
+        if y < sym.data_height {
+            page.put_pixel(20 + x, y, image::Luma([255 - pixel[3]]));
+        }
+    }
+    let decoded = rxing::helpers::detect_in_luma_slice(
+        page.as_raw(),
+        page.width(),
+        page.height(),
+        Some(rxing::BarcodeFormat::UPC_E),
+    )
+    .expect("scan UPC-E");
+    decoded.getText().to_owned()
+}
+
 #[test]
 fn upce_scans_both_number_systems_for_every_check_digit() {
     // Vary a single manufacturer digit to cycle through all ten checksums.
@@ -180,25 +199,7 @@ fn upce_scans_both_number_systems_for_every_check_digit() {
         for digit in 0..=9 {
             let payload = format!("{ns}{digit}42526");
             let sym = upce::encode(&payload, 60, 2).unwrap();
-            // Supply white quiet zones around the transparent symbol.
-            let mut page = image::GrayImage::from_pixel(
-                sym.image.width() + 40,
-                sym.data_height,
-                image::Luma([255]),
-            );
-            for (x, y, pixel) in sym.image.enumerate_pixels() {
-                if y < sym.data_height {
-                    page.put_pixel(20 + x, y, image::Luma([255 - pixel[3]]));
-                }
-            }
-            let decoded = rxing::helpers::detect_in_luma_slice(
-                page.as_raw(),
-                page.width(),
-                page.height(),
-                Some(rxing::BarcodeFormat::UPC_E),
-            )
-            .unwrap_or_else(|err| panic!("failed to scan {payload}: {err:?}"));
-            assert_eq!(decoded.getText(), format!("{payload}{}", sym.check_digit));
+            assert_eq!(scan_upce(&sym), format!("{payload}{}", sym.check_digit));
         }
     }
 }
@@ -212,28 +213,49 @@ fn upce_six_digit_input_defaults_to_number_system_zero() {
 }
 
 #[test]
-fn upce_eleven_digit_input_compresses() {
-    // UPC-A 0 10000 00007 compresses to UPC-E 100007 with check digit 8.
-    let sym = upce::encode("01000000007", 100, 2).expect("encode");
-    assert_eq!(sym.number_system, 0);
-    assert_eq!(sym.digits, [1, 0, 0, 0, 0, 7]);
-    assert_eq!(sym.check_digit, 8);
+fn upce_long_and_short_forms_scan_as_the_same_product() {
+    // Include the number system and check in the expected scanner output.
+    // Each row exercises a different manufacturer ending or product suffix.
+    for (full, expected) in [
+        ("01000000007", "01000708"),
+        ("01200000345", "01234505"),
+        ("02300000451", "02345109"),
+        ("02310000451", "02345118"),
+        ("02320000451", "02345127"),
+        ("01230000045", "01234531"),
+        ("02345000007", "02345749"),
+        ("12345000007", "12345746"),
+        ("11234500006", "11234562"),
+    ] {
+        let long = upce::encode(full, 60, 2).unwrap();
+        assert_eq!(scan_upce(&long), expected, "UPC-A {full}");
+        let mut forms = vec![expected[..7].to_owned(), format!("{full}0")];
+        if full.starts_with('0') {
+            forms.extend([full[1..].to_owned(), expected[1..7].to_owned()]);
+        }
+        for form in forms {
+            let symbol = upce::encode(&form, 60, 2).unwrap();
+            assert_eq!(symbol.number_system, long.number_system);
+            assert_eq!(symbol.digits, long.digits, "{form}");
+            assert_eq!(symbol.check_digit, expected.as_bytes()[7] - b'0', "{form}");
+            assert!(
+                symbol.image == long.image,
+                "different bars for {form} and {full}"
+            );
+        }
+    }
 }
 
 #[test]
-fn upce_zero_suppression_rules() {
-    // M ends 000/100/200 -> e = M1M2M3 P3P4P5
-    let sym = upce::encode("012000003457", 100, 2).expect("encode");
-    assert_eq!(sym.digits, [1, 2, 0, 3, 4, 5]);
-    // M ends 00 (not 000/100/200) -> e = M1M2M3 P4P5 3
-    let sym = upce::encode("012300000456", 100, 2).expect("encode");
-    assert_eq!(sym.digits, [1, 2, 3, 4, 5, 3]);
-    // M ends 0 (not 00) -> e = M1M2M3M4 P5 4
-    let sym = upce::encode("012340000056", 100, 2).expect("encode");
-    assert_eq!(sym.digits, [1, 2, 3, 4, 5, 4]);
-    // no zeros -> e = M1..M5 P5
-    let sym = upce::encode("012345000061", 100, 2).expect("encode");
-    assert_eq!(sym.digits, [1, 2, 3, 4, 5, 6]);
+fn upce_full_manufacturer_keeps_its_digits_for_out_of_range_products() {
+    // A suffix of 0–4 would decode as a *different manufacturer*.
+    // Labelary maps those product digits to the first representable one.
+    for product in 0..=5 {
+        let sym = upce::encode(&format!("123450000{product}"), 60, 2).unwrap();
+        assert_eq!(scan_upce(&sym), "01234558");
+    }
+    let upper = upce::encode("1234500009", 60, 2).unwrap();
+    assert_eq!(scan_upce(&upper), "01234596");
 }
 
 #[test]

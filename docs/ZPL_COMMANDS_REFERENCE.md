@@ -340,7 +340,19 @@ The following commands are currently implemented in this project:
 - `^BC` - Code 128 with manual, automatic, UCC case and UCC/EAN modes
 - `^BE` - EAN-13
 - `^B8` - EAN-8 (7/8-digit input; check digit recomputed)
-- `^B9` - UPC-E (6/7/11/12-digit input; standard zero-suppression and check digit)
+- `^B9` prints UPC-E. The documented ten-digit input combines a five-digit
+  manufacturer and five-digit product under number system 0. Labelize also
+  accepts six compressed digits or eleven UPC-A data digits, with an optional
+  leading number system on the short form or a trailing check on the long
+  form. The check is computed from the expanded UPC-A digits even when hidden.
+  For example, `2300000451`, `02300000451` and `234510` all scan as `02345109`.
+  Check that the product fits the manufacturer’s zero-suppression rule before
+  printing. Manufacturers ending in 000, 100 or 200 can encode products 00000
+  to 00999. Other endings in 00 allow up to 00099, and a single trailing zero
+  allows up to 00009. With no trailing zero, only 00005 to 00009 fit. Like
+  Labelary, Labelize keeps the low product digits that fit and raises the
+  last digit to 5 if it would otherwise select a different manufacturer rule.
+  Use `^BU` for a UPC-A number that cannot be compressed losslessly.
 - `^BU` - UPC-A (11/12-digit input; Labelary-style 6/5 digit split, all-L left half)
 - `^B2` - Interleaved 2 of 5. The final `Y` requests Mod 10. Alternate
   weights 3 and 1 from the left, append the check, then pad on the left
@@ -359,7 +371,10 @@ The following commands are currently implemented in this project:
 - `^BD` - [MaxiCode](RENDERING_NOTES.md#maxicode)
 - `^B1` Code 11, `^BA` Code 93, `^BI` Industrial 2 of 5, `^BJ` Standard 2 of 5, `^BK` Codabar, `^BL` LOGMARS, `^BM` MSI, and `^BP` Plessey
 - `^B4` Code 49, `^BB` Codablock, `^BF` MicroPDF417, and `^BT` TCIF Linked Code 39
-- `^BR` GS1 DataBar and Composite, `^BS` EAN/UPC supplements, `^B5` PLANET, and `^BZ` USPS postal symbols
+- `^BR` GS1 DataBar and Composite, `^B5` PLANET and `^BZ` USPS postal symbols
+- `^BS` prints a two- or five-digit EAN/UPC supplement. Its default caption
+  sits above the bars and uses the same digit sizes as the lower captions
+  on EAN and UPC symbols.
 
 #### Choosing a Code 128 mode
 
@@ -435,8 +450,8 @@ for digit-only byte input, legacy separators and correction-level selection.
   Compaction choices can differ between encoders.
 - **Font metrics**: open-source font substitutes ([Roboto Flex and Roboto Condensed](LANGUAGES.md#zpl-font-0) / DejaVu) vs Zebra built-in fonts cause 2-7% typical diff
 - **`^LL` dimensions**: exposed when `ZplParseOptions::use_declared_dimensions` is enabled; default parsing uses the caller's canvas
-- **`^B9` with >7-digit data**: follows the UPC-E standard; Labelary's own
-  zero-suppression of 11/12-digit input diverges from the standard
+- For `^B9` comparisons with Labelary, use a ten-digit manufacturer and
+  product pair. Labelary handles eleven- and twelve-digit input differently.
 - Missing named fonts use the `^CF` fallback. Downloaded objects have a 16 MiB limit. Legacy ZTools font containers (including Intellifont outlines from `~DS`) and the BAR-ONE AR compression used by `~DY` format C require separate decoders.
 - **`^GFC`**: compressed binary graphics are unsupported and return an error.
   `^GFB` preserves raw bytes, including embedded command prefixes and CR/LF/TAB;
