@@ -40,6 +40,11 @@ impl Cursor {
                 .map_or(data.len(), |n| start + n),
         };
         self.bytes = Some(start..end);
+        self.command_error(error)
+    }
+
+    /// Keep the exact range when the scanner has already framed the command.
+    pub fn command_error(&mut self, error: ScanError) -> String {
         self.code = Some(error.code());
         error.message()
     }

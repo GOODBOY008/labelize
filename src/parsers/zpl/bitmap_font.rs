@@ -1,5 +1,6 @@
 //! Convert downloaded bitmap glyphs to rectangular TrueType contours so the
 //! same metrics, font linking, raster and PDF text paths can use them.
+use crate::job::ScanError;
 use std::collections::BTreeMap;
 use write_fonts::{types::Tag, FontBuilder};
 
@@ -25,7 +26,7 @@ pub(super) struct BitmapTypeface {
     pub cell: (u16, u16),
 }
 
-pub(super) fn decode(data: &[u8], delimiter: u8) -> Result<BitmapTypeface, String> {
+pub(super) fn decode(data: &[u8], delimiter: u8) -> Result<BitmapTypeface, ScanError> {
     let mut fields = data.splitn(9, |b| *b == delimiter);
     let string = |b: &[u8]| String::from_utf8_lossy(b).trim().to_string();
     let num = |b: Option<&[u8]>| {
@@ -60,7 +61,7 @@ pub(super) fn decode(data: &[u8], delimiter: u8) -> Result<BitmapTypeface, Strin
     {
         let p: Vec<_> = entry.splitn(7, |b| *b == b'.').collect();
         if p.len() != 7 {
-            return Err("Incomplete bitmap glyph record".into());
+            return Err(ScanError::Truncated("Incomplete bitmap glyph record"));
         }
         let code =
             u16::from_str_radix(&string(p[0]), 16).map_err(|_| "Invalid bitmap character code")?;
@@ -79,9 +80,9 @@ pub(super) fn decode(data: &[u8], delimiter: u8) -> Result<BitmapTypeface, Strin
         let stride = w.div_ceil(8);
         pixels = pixels
             .checked_add(w * h)
-            .ok_or("Bitmap font size overflow")?;
+            .ok_or(ScanError::Limit("Bitmap font size overflow"))?;
         if pixels > 16 * 1024 * 1024 {
-            return Err("Bitmap font exceeds 16 Mi pixels".into());
+            return Err(ScanError::Limit("Bitmap font exceeds 16 Mi pixels"));
         }
         let bits = super::objects::ascii_bytes(p[6], stride * h)?;
         if bits.len() != stride * h {
@@ -105,7 +106,7 @@ pub(super) fn decode(data: &[u8], delimiter: u8) -> Result<BitmapTypeface, Strin
                 let t = scaled(y - row as i32)?;
                 let b = scaled(y - row as i32 - 1)?;
                 if contours.len() >= 16383 {
-                    return Err("Too many bitmap glyph contours".into());
+                    return Err(ScanError::Limit("Too many bitmap glyph contours"));
                 }
                 contours.push([(l, t), (r, t), (r, b), (l, b)]);
             }

@@ -3,6 +3,7 @@ use crate::elements::{
     font::{FontInfo, FontResources, TextProperties},
     stored_graphics::StoredGraphics,
 };
+use crate::job::ScanError;
 use base64::Engine;
 use std::{collections::HashMap, io::Read, sync::Arc};
 
@@ -167,7 +168,7 @@ impl Fonts {
     }
 }
 
-pub(super) fn unhex(data: &[u8]) -> Result<Vec<u8>, String> {
+pub(super) fn unhex(data: &[u8]) -> Result<Vec<u8>, ScanError> {
     let mut bytes = Vec::new();
     let mut high = None;
     for &b in data {
@@ -179,7 +180,7 @@ pub(super) fn unhex(data: &[u8]) -> Result<Vec<u8>, String> {
             .ok_or("Invalid hexadecimal object")? as u8;
         if let Some(first) = high.take() {
             if bytes.len() == MAX_BYTES {
-                return Err("Downloaded object exceeds 16 MiB".into());
+                return Err(ScanError::Limit("Downloaded object exceeds 16 MiB"));
             }
             bytes.push(first << 4 | nibble)
         } else {
@@ -187,7 +188,9 @@ pub(super) fn unhex(data: &[u8]) -> Result<Vec<u8>, String> {
         }
     }
     if high.is_some() {
-        return Err("Incomplete hexadecimal byte in object".into());
+        return Err(ScanError::Truncated(
+            "Incomplete hexadecimal byte in object",
+        ));
     }
     Ok(bytes)
 }
@@ -207,7 +210,7 @@ fn crc16(data: &[u8]) -> u16 {
     crc
 }
 
-pub(super) fn ascii_bytes(data: &[u8], expected: usize) -> Result<Vec<u8>, String> {
+pub(super) fn ascii_bytes(data: &[u8], expected: usize) -> Result<Vec<u8>, ScanError> {
     if !data.starts_with(b":Z64:") && !data.starts_with(b":B64:") {
         return unhex(data);
     }
@@ -218,7 +221,7 @@ pub(super) fn ascii_bytes(data: &[u8], expected: usize) -> Result<Vec<u8>, Strin
         .ok_or("Missing object CRC")?;
     let body = &tail[..end];
     if body.len() > MAX_BYTES * 2 {
-        return Err("Encoded object exceeds 16 MiB".into());
+        return Err(ScanError::Limit("Encoded object exceeds 16 MiB"));
     }
     let checksum = tail[end + 1..].trim_ascii_end();
     let checksum = std::str::from_utf8(checksum)
@@ -251,25 +254,31 @@ pub(super) fn ascii_bytes(data: &[u8], expected: usize) -> Result<Vec<u8>, Strin
     Ok(bytes)
 }
 
-fn count(s: &[u8]) -> Result<usize, String> {
-    std::str::from_utf8(s)
+fn count(s: &[u8]) -> Result<usize, ScanError> {
+    let length = std::str::from_utf8(s)
         .ok()
         .and_then(|p| p.trim().parse().ok())
-        .filter(|&n| n <= MAX_BYTES)
-        .ok_or_else(|| "Invalid downloaded object size".into())
+        .ok_or("Invalid downloaded object size")?;
+    if length > MAX_BYTES {
+        return Err(ScanError::Limit("Invalid downloaded object size"));
+    }
+    Ok(length)
 }
 
 pub(super) fn download(
     printer: &mut VirtualPrinter,
     command: &[u8],
     delim: u8,
-) -> Result<(), String> {
+) -> Result<(), ScanError> {
     let cmd = command[2].to_ascii_uppercase();
     if cmd == b'B' {
         let bitmap = super::bitmap_font::decode(&command[3..], delim)?;
         let name = key(&bitmap.name, "FNT");
         super::fs::validate_device(&name)?;
-        return printer.fonts.store(name, bitmap.font, Some(bitmap.cell));
+        return printer
+            .fonts
+            .store(name, bitmap.font, Some(bitmap.cell))
+            .map_err(ScanError::from);
     }
     let mut fields = command[3..].splitn(if cmd == b'Y' { 6 } else { 3 }, |&b| b == delim);
     let path = std::str::from_utf8(fields.next().unwrap_or_default())
@@ -315,6 +324,11 @@ pub(super) fn download(
         b'C' => return Err("Unsupported AR-compressed object".into()),
         _ => return Err("Unknown object transport encoding".into()),
     };
+    if bytes.len() < length {
+        return Err(ScanError::Truncated(
+            "Downloaded object length differs from declared size",
+        ));
+    }
     if bytes.len() != length {
         return Err("Downloaded object length differs from declared size".into());
     }
@@ -336,7 +350,10 @@ pub(super) fn download(
         return Ok(());
     }
     if matches!(extension, b'T' | b'E') {
-        return printer.fonts.store(name, bytes, None);
+        return printer
+            .fonts
+            .store(name, bytes, None)
+            .map_err(ScanError::from);
     }
     let (row_bytes, data) = match extension {
         b'G' => {
@@ -345,7 +362,7 @@ pub(super) fn download(
             }
             (row, bytes)
         }
-        b'B' | b'P' => crate::reverse::packed_image(&bytes).map_err(|e| e.to_string())?,
+        b'B' | b'P' => crate::reverse::packed_image(&bytes)?,
         b'X' => super::objects::pcx(&bytes)?,
         _ => return Ok(()),
     };
@@ -363,7 +380,7 @@ pub(super) fn download(
 
 /// ZSoft PCX scanlines are padded per plane. Graphic storage uses MSB-first
 /// ink bits with the image width rounded up to complete bytes.
-fn pcx(bytes: &[u8]) -> Result<(usize, Vec<u8>), String> {
+fn pcx(bytes: &[u8]) -> Result<(usize, Vec<u8>), ScanError> {
     if bytes.len() < 128 || bytes[0] != 0x0a || bytes[2] > 1 {
         return Err("Invalid PCX header".into());
     }
@@ -373,12 +390,10 @@ fn pcx(bytes: &[u8]) -> Result<(usize, Vec<u8>), String> {
     let bits = bytes[3] as usize;
     let planes = bytes[65] as usize;
     let stride = word(66);
-    if !matches!((bits, planes), (1, 1..=4) | (8, 1 | 3))
-        || w > 32000
-        || h > 32000
-        || w * h > 16 * 1024 * 1024
-        || stride < (w * bits).div_ceil(8)
-    {
+    if w > 32000 || h > 32000 || w * h > 16 * 1024 * 1024 {
+        return Err(ScanError::Limit("Unsupported PCX layout"));
+    }
+    if !matches!((bits, planes), (1, 1..=4) | (8, 1 | 3)) || stride < (w * bits).div_ceil(8) {
         return Err("Unsupported PCX layout".into());
     }
     let row_bytes = w.div_ceil(8);
@@ -398,10 +413,14 @@ fn pcx(bytes: &[u8]) -> Result<(usize, Vec<u8>), String> {
     for y in 0..h {
         line.clear();
         while line.len() < planes * stride {
-            let b = *bytes.get(pos).ok_or("Truncated PCX")?;
+            let b = *bytes
+                .get(pos)
+                .ok_or(ScanError::Truncated("Truncated PCX"))?;
             pos += 1;
             let (n, byte) = if bytes[2] == 1 && b & 192 == 192 {
-                let v = *bytes.get(pos).ok_or("Truncated PCX run")?;
+                let v = *bytes
+                    .get(pos)
+                    .ok_or(ScanError::Truncated("Truncated PCX run"))?;
                 pos += 1;
                 ((b & 63) as usize, v)
             } else {
