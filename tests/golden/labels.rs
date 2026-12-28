@@ -42,7 +42,7 @@ cases! {
         golden_pnldpd: "pnldpd" => 11.5,
         golden_pocztex: "pocztex" => 4.5,
         golden_porterbuddy: "porterbuddy" => 7.0,
-        golden_posteit: "posteit" => 7.5,
+        golden_posteit: "posteit" => 2.5,
         golden_posten: "posten" => 3.0,
         golden_postnl: "postnl" => 5.0,
         golden_purolator: "purolator" => 4.0,

@@ -148,7 +148,7 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `pnldpd` | Aztec + font metrics |
 | `pocztex` | Font metrics |
 | `porterbuddy` | Font metrics. Both [QR symbols](RENDERING_NOTES.md#qr-segmentation) match Labelary pixel for pixel. |
-| `posteit` | ^GFA Z64 logo + DataMatrix + font metrics |
+| `posteit` | Font metrics. Both [Data Matrix symbols](DATAMATRIX.md#ecc-200-field-data) match Labelary pixel for pixel. |
 | `posten` | Font metrics |
 | `postnl` | QR code + font metrics |
 | `purolator` | DataMatrix + font metrics |
@@ -394,7 +394,7 @@ The `rxing` crate's Aztec writer produces proper Aztec codes. Minor differences
 stem from error correction level defaults and symbol sizing when the ZPL
 parameters leave the size open.
 
-### DataMatrix (glsdk_return, purolator, posteit)
+### DataMatrix (glsdk_return, purolator)
 The `datamatrix` crate produces a spec-correct ECC 200 symbol (no quiet zone,
 matching Labelary) at the same size and position as the reference. Pixel
 comparison shows the interior module pattern is still largely mismatched —

@@ -2,19 +2,23 @@
 use labelize::{render_png_with_output, OutputMode, OutputOptions, RenderOptions};
 use rxing::{common::BitMatrix, datamatrix::decoder::Decoder};
 
-#[test]
-fn dhl_ecommerce_data_matrix_matches_labelary_and_scans_inverted() {
-    let reference =
-        image::load_from_memory(include_bytes!("../testdata/labels/dhlecommercetr.png"))
-            .unwrap()
-            .into_luma8();
+struct Symbol {
+    origin: (u32, u32),
+    side: u32,
+    scale: u32,
+    inverted: bool,
+    payload: &'static str,
+}
+
+fn check_symbols(zpl: &[u8], reference: &[u8], symbols: &[Symbol]) {
+    let reference = image::load_from_memory(reference).unwrap().into_luma8();
     for mode in [
         OutputMode::Raster,
         #[cfg(feature = "vector")]
         OutputMode::Vector,
     ] {
         let output = render_png_with_output(
-            include_bytes!("../testdata/labels/dhlecommercetr.zpl"),
+            zpl,
             RenderOptions {
                 width_mm: Some(101.625),
                 height_mm: Some(203.25),
@@ -28,23 +32,75 @@ fn dhl_ecommerce_data_matrix_matches_labelary_and_scans_inverted() {
         )
         .unwrap();
         let page = image::load_from_memory(&output.bytes).unwrap().into_luma8();
-        // ^FT567,617^BXI,7,200 anchors the 18×18 symbol at its top right.
-        let mut modules = BitMatrix::new(18, 18).unwrap();
-        for y in 0..126 {
-            for x in 0..126 {
-                let pixel = page.get_pixel(441 + x, 617 + y);
-                assert_eq!(
-                    pixel,
-                    reference.get_pixel(441 + x, 617 + y),
-                    "{mode:?} at {x},{y}"
-                );
-                if x % 7 == 3 && y % 7 == 3 {
-                    modules.set_bool(17 - x / 7, 17 - y / 7, pixel[0] == 0);
+        assert_eq!(page.dimensions(), reference.dimensions());
+        for symbol in symbols {
+            let (left, top) = symbol.origin;
+            let (side, scale) = (symbol.side, symbol.scale);
+            let mut modules = BitMatrix::new(side, side).unwrap();
+            for y in 0..side * scale {
+                for x in 0..side * scale {
+                    let pixel = page.get_pixel(left + x, top + y);
+                    assert_eq!(
+                        pixel,
+                        reference.get_pixel(left + x, top + y),
+                        "{mode:?} {side}×{side} at {x},{y}"
+                    );
+                    if x % scale == scale / 2 && y % scale == scale / 2 {
+                        modules.set_bool(x / scale, y / scale, pixel[0] == 0);
+                    }
                 }
             }
+            if symbol.inverted {
+                modules.rotate180();
+            }
+            let scanned = Decoder::new().decode(&modules).unwrap();
+            assert_eq!(scanned.getText(), symbol.payload);
+            assert_eq!(scanned.getSymbologyModifier(), 1);
         }
-        let scanned = Decoder::new().decode(&modules).unwrap();
-        assert_eq!(scanned.getText(), "D@5BBLQZJNBNDSAAA6J");
-        assert_eq!(scanned.getSymbologyModifier(), 1);
     }
+}
+
+#[test]
+fn dhl_ecommerce_data_matrix_matches_labelary_and_scans_inverted() {
+    check_symbols(
+        include_bytes!("../testdata/labels/dhlecommercetr.zpl"),
+        include_bytes!("../testdata/labels/dhlecommercetr.png"),
+        &[Symbol {
+            // ^FT567,617^BXI,7,200 anchors the symbol at its top right.
+            origin: (441, 617),
+            side: 18,
+            scale: 7,
+            inverted: true,
+            payload: "D@5BBLQZJNBNDSAAA6J",
+        }],
+    );
+}
+
+#[test]
+fn posteit_data_matrices_match_labelary_and_scan() {
+    let zpl = include_str!("../testdata/labels/posteit.zpl");
+    // The long field is plain ASCII. Include all separators and the trailing pipe.
+    let (_, field) = zpl.split_once("^BXN,3,200,64,64,1,~^FH^FD").unwrap();
+    let (payload, _) = field.split_once("^FS").unwrap();
+    assert_eq!(payload.len(), 191);
+    check_symbols(
+        zpl.as_bytes(),
+        include_bytes!("../testdata/labels/posteit.png"),
+        &[
+            Symbol {
+                origin: (506, 43),
+                side: 18,
+                scale: 6,
+                inverted: false,
+                payload: "3UW1TM2039429",
+            },
+            Symbol {
+                origin: (620, 43),
+                side: 64,
+                scale: 3,
+                inverted: false,
+                payload,
+            },
+        ],
+    );
 }

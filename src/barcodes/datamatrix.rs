@@ -4,6 +4,8 @@ use datamatrix::placement::{Bitmap, MatrixMap};
 use datamatrix::{DataMatrix, DataMatrixBuilder, EncodationType, Segment, SymbolList};
 use image::{Rgba, RgbaImage};
 
+mod compact;
+
 enum EncodeError {
     Invalid(String),
     Capacity(datamatrix::data::DataEncodingError),
@@ -265,6 +267,14 @@ fn encode_zpl_inner(
         if let Some(words) = zpl_c40_words(&bytes, &auto) {
             return render_words(words, auto.size, magnification);
         }
+        // Mixed-case run boundaries are calibrated for explicitly sized fields.
+        // Leave automatic and partially constrained symbols to the size planner.
+        if rows > 0
+            && columns > 0
+            && let Some(words) = compact::mixed_words(&bytes, &auto)
+        {
+            return render_words(words, auto.size, magnification);
+        }
         return render_bitmap(&auto.bitmap(), magnification.max(1) as u32);
     }
     let mut words = datamatrix_field::ascii_codewords(&tokens);
@@ -287,6 +297,11 @@ fn encode_zpl_inner(
         tokens.last(),
         Some(Token::Codewords(codewords)) if codewords.as_slice() == [129]
     );
+    pad_words(&mut words, capacity, terminal_pad);
+    render_words(words, selected.size, magnification)
+}
+
+fn pad_words(words: &mut Vec<u8>, capacity: usize, terminal_pad: bool) {
     if words.len() < capacity && !terminal_pad {
         words.push(129);
     }
@@ -298,7 +313,6 @@ fn encode_zpl_inner(
             randomized
         } as u8);
     }
-    render_words(words, selected.size, magnification)
 }
 
 fn render_words(
