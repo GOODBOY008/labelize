@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ZPL Data Matrix
+
+- Fixed-size ECC 200 fields with mixed-case text can now use different
+  ASCII, C40 and Text segments. The Poste Italiane `^BXN,3,200,64,64`
+  symbol matches the reference at the same size and position. It scans
+  as the same 191 bytes before and after this change. Existing printer
+  data and rendering calls need no changes.
+
 ### Retail barcodes
 
 Existing rendering calls and paper settings stay the same. Check any labels

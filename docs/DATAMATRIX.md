@@ -127,6 +127,18 @@ bytes, but the two encodings differ in 124 modules. The [regression test](../tes
 checks every pixel against the captured image and independently decodes
 the rendered modules in both PNG backends.
 
+When both dimensions are fixed, a printable mixed-case field can have several
+equally short ASCII, C40 and Text encodings. Labelize prefers fewer mode changes
+and complete triplets. It uses this alternative only when it preserves the
+original data length and padding. Automatic dimensions, binary data and
+function codewords keep their existing encoders.
+
+In the [Poste Italiane label](../testdata/labels/posteit.zpl), the 64×64 symbol
+uses 164 data codewords before padding for 191 bytes of input. Changing the
+mode boundaries alone affected 970 modules, including error correction. Both
+the large symbol and its 18×18 neighbour now match the [Labelary capture](../testdata/labels/posteit.png)
+pixel for pixel. The tests also decode both symbols and check all separators.
+
 Fields containing function codewords use ASCII encodation with numeric-pair compaction and upper
 shift. The existing DataMatrix library supplies capacity selection, Reed-Solomon
 ECC, and placement. This path prioritizes correct function-codeword positions;

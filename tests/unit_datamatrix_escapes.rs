@@ -1,5 +1,6 @@
 use labelize::barcodes::datamatrix;
 use labelize::{DrawerOptions, EplParser, Renderer, ZplParser};
+use proptest::prelude::*;
 use rxing::common::{BitMatrix, DecoderRXingResult};
 use rxing::datamatrix::decoder::Decoder;
 use std::io::Cursor;
@@ -76,6 +77,58 @@ fn plain_data_uses_existing_auto_encoder_unchanged() {
             datamatrix::encode_zpl(data.as_bytes(), 4, 0, 0, b'_').unwrap(),
             datamatrix::encode(data, 4, 0, 0).unwrap()
         );
+    }
+}
+
+#[test]
+fn fixed_mixed_case_uses_complete_triplets_after_escape_processing() {
+    let data = "A|Ingrid Tester";
+    let field = datamatrix::encode_zpl(b"A#d124Ingrid Tester", 1, 18, 18, b'#').unwrap();
+    let scanned = decode_image(&field, 1);
+    assert_eq!(scanned.getText(), data);
+    // The leading A and separator stay in ASCII. Uppercase I and lowercase n
+    // fill the first Text triplet. The first 129 belongs to the packed data.
+    assert_eq!(
+        scanned.getRawBytes(),
+        &[66, 125, 239, 14, 4, 129, 239, 106, 187, 127, 241, 209, 48, 254, 129, 237, 133, 28]
+    );
+}
+
+#[test]
+fn mixed_case_keeps_automatic_sizes_literal_bytes_and_tight_symbols() {
+    let data = "A|Ingrid Tester";
+    for (rows, cols, escape) in [(0, 0, b'#'), (18, 0, b'#'), (0, 18, b'#'), (18, 18, 0)] {
+        assert_eq!(
+            datamatrix::encode_zpl(data.as_bytes(), 1, rows, cols, escape).unwrap(),
+            datamatrix::encode(data, 1, rows, cols).unwrap()
+        );
+    }
+    // Four trailing separators fill the 18×18 symbol with no room for a PAD.
+    for payload in [
+        "A|Ingrid Tester||||",
+        "A|Ingrid Tester\x1d",
+        "A|Ingrid Testerα",
+    ] {
+        assert_eq!(
+            datamatrix::encode_zpl(payload.as_bytes(), 1, 18, 18, b'#').unwrap(),
+            datamatrix::encode(payload, 1, 18, 18).unwrap()
+        );
+    }
+    assert!(datamatrix::encode_zpl(b"A|Ingrid Tester|||||", 1, 18, 18, b'#').is_err());
+}
+
+proptest! {
+    #[test]
+    fn fixed_mixed_case_preserves_every_byte(
+        data in "[A-Z]{7,16}[0-9]{1,9}[|]{1,5}[a-z]{7,16}[ -~]{0,15}"
+    ) {
+        // At most 61 printable bytes in a 62-codeword symbol. Use an escape
+        // outside that alphabet so punctuation stays literal.
+        let field = datamatrix::encode_zpl(data.as_bytes(), 1, 32, 32, 0x1f).unwrap();
+        prop_assert_eq!(field.dimensions(), (32, 32));
+        let scanned = decode_image(&field, 1);
+        prop_assert_eq!(scanned.getText(), data.as_str());
+        prop_assert_eq!(scanned.getSymbologyModifier(), 1);
     }
 }
 

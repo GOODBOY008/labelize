@@ -51,7 +51,7 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [pnldpd.zpl](../../labels/pnldpd.zpl) | PASS | 5.107274% | 11.50% | 813x1626 | [813x1626](../../labels/pnldpd.png) | [Pair](zpl/pnldpd.png) · [Mask](zpl/pnldpd_diff.png) |
 | [pocztex.zpl](../../labels/pocztex.zpl) | PASS | 1.883447% | 4.50% | 813x1626 | [813x1626](../../labels/pocztex.png) | [Pair](zpl/pocztex.png) · [Mask](zpl/pocztex_diff.png) |
 | [porterbuddy.zpl](../../labels/porterbuddy.zpl) | PASS | 1.902964% | 7.00% | 813x1626 | [813x1626](../../labels/porterbuddy.png) | [Pair](zpl/porterbuddy.png) · [Mask](zpl/porterbuddy_diff.png) |
-| [posteit.zpl](../../labels/posteit.zpl) | PASS | 2.929411% | 7.50% | 813x1626 | [813x1626](../../labels/posteit.png) | [Pair](zpl/posteit.png) · [Mask](zpl/posteit_diff.png) |
+| [posteit.zpl](../../labels/posteit.zpl) | PASS | 2.269017% | 2.50% | 813x1626 | [813x1626](../../labels/posteit.png) | [Pair](zpl/posteit.png) · [Mask](zpl/posteit_diff.png) |
 | [posten.zpl](../../labels/posten.zpl) | PASS | 0.610467% | 3.00% | 813x1626 | [813x1626](../../labels/posten.png) | [Pair](zpl/posten.png) · [Mask](zpl/posten_diff.png) |
 | [postnl.zpl](../../labels/postnl.zpl) | PASS | 1.595082% | 5.00% | 813x1626 | [813x1626](../../labels/postnl.png) | [Pair](zpl/postnl.png) · [Mask](zpl/postnl_diff.png) |
 | [purolator.zpl](../../labels/purolator.zpl) | PASS | 1.789267% | 4.00% | 813x1626 | [813x1626](../../labels/purolator.png) | [Pair](zpl/purolator.png) · [Mask](zpl/purolator_diff.png) |
