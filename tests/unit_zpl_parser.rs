@@ -46,6 +46,22 @@ fn font_a0_sets_text_font() {
     assert_eq!(text.font.width, 25.0);
 }
 
+#[test]
+fn xz_completes_unterminated_field() {
+    // The last ^FD has no ^FS; ^XZ must still complete it as Labelary does.
+    let labels = parse("^XA^FO40,40^A0N,60^FDFirst^FS^FO40,140^A0N,60^FDLast^XZ");
+    assert_eq!(labels.len(), 1);
+    let texts: Vec<&str> = labels[0]
+        .elements
+        .iter()
+        .filter_map(|e| match e {
+            LabelElement::Text(t) => Some(t.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, ["First", "Last"]);
+}
+
 // --- Field positioning ---
 
 #[test]

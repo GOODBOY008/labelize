@@ -205,6 +205,25 @@ impl ZplParser {
                 continue;
             }
 
+            // Labelary completes a field left open by ^FD when ^XZ arrives,
+            // so the staged field is built here before the format closes.
+            if upper.starts_with("^XZ") && self.printer.next_element_field_bytes.is_some() {
+                let pdf_source = fields.start.take().map(|begin| begin..end);
+                let parsed = self.parse_field_separator(trace.enabled)?;
+                if !self.printer.keep_bitmap {
+                    fields.retained.clear();
+                }
+                self.attach_field_element(
+                    parsed,
+                    pdf_source,
+                    trace.enabled,
+                    &mut fields,
+                    &mut implicit,
+                    &mut result_elements,
+                    &mut current_recalled_format,
+                )?;
+            }
+
             if upper.starts_with("^XZ") {
                 if options.require_complete_formats && !format_open {
                     trace.cursor.code = Some("job.incomplete");
@@ -513,53 +532,21 @@ impl ZplParser {
             if !self.printer.keep_bitmap {
                 fields.retained.clear();
             }
-            if let Some(el) = parsed {
-                if matches!(&el, LabelElement::RasterLabel(_)) && !fields.images.is_empty() {
-                    let key = image_key(self.parameters(command, &command[..3])[0]);
-                    if let Some(loss) = fields.images.get(&key) {
-                        fields.current.load_image(loss);
-                    }
+            if matches!(&parsed, Some(LabelElement::RasterLabel(_))) && !fields.images.is_empty() {
+                let key = image_key(self.parameters(command, &command[..3])[0]);
+                if let Some(loss) = fields.images.get(&key) {
+                    fields.current.load_image(loss);
                 }
-                let deferred = match &el {
-                    LabelElement::StoredField(f) => Some(f),
-                    LabelElement::RecalledField(f) => Some(&f.stored),
-                    _ => None,
-                };
-                if let Some(f) = deferred {
-                    let slot = result_elements.len()
-                        + current_recalled_format
-                            .as_ref()
-                            .map_or(0, |rf| rf.elements.len());
-                    match f.field.element.as_deref() {
-                        Some(LabelElement::BarcodePdf417Config(_)) if trace.enabled => {
-                            fields
-                                .current
-                                .pdf417
-                                .insert(slot, pdf_source.ok_or("Missing PDF417 field start")?);
-                        }
-                        None | Some(LabelElement::FieldBlockConfig(_))
-                            if self.decoding == TextDecoding::PreferUtf8 =>
-                        {
-                            implicit.insert(slot);
-                        }
-                        _ => {}
-                    }
-                }
-                if let Some(ref mut rf) = current_recalled_format {
-                    stored_formats::bind_encoding(
-                        rf,
-                        &el,
-                        result_elements.len(),
-                        &mut implicit,
-                        &self.printer,
-                        self.decoding,
-                    );
-                    rf.add_element(el);
-                    continue;
-                }
-
-                result_elements.push(el);
             }
+            self.attach_field_element(
+                parsed,
+                pdf_source,
+                trace.enabled,
+                &mut fields,
+                &mut implicit,
+                &mut result_elements,
+                &mut current_recalled_format,
+            )?;
         }
 
         if options.require_complete_formats && format_open {
@@ -1408,6 +1395,64 @@ impl ZplParser {
                 .map_err(|e| format!("failed to decode escaped hex string: {}", e))?;
         }
         self.printer.next_element_field_data = text;
+        Ok(())
+    }
+
+    /// Adds a completed field to the active recalled format when there is
+    /// one, otherwise to the current format, and records its deferred bindings.
+    #[allow(clippy::too_many_arguments)]
+    fn attach_field_element(
+        &mut self,
+        parsed: Option<LabelElement>,
+        pdf_source: Option<std::ops::Range<usize>>,
+        traced: bool,
+        fields: &mut super::field_sources::JobFields,
+        implicit: &mut ImplicitFields,
+        result_elements: &mut Vec<LabelElement>,
+        current_recalled_format: &mut Option<crate::elements::stored_format::RecalledFormat>,
+    ) -> Result<(), String> {
+        let Some(el) = parsed else {
+            return Ok(());
+        };
+        let deferred = match &el {
+            LabelElement::StoredField(f) => Some(f),
+            LabelElement::RecalledField(f) => Some(&f.stored),
+            _ => None,
+        };
+        if let Some(f) = deferred {
+            let slot = result_elements.len()
+                + current_recalled_format
+                    .as_ref()
+                    .map_or(0, |rf| rf.elements.len());
+            match f.field.element.as_deref() {
+                Some(LabelElement::BarcodePdf417Config(_)) if traced => {
+                    fields
+                        .current
+                        .pdf417
+                        .insert(slot, pdf_source.ok_or("Missing PDF417 field start")?);
+                }
+                None | Some(LabelElement::FieldBlockConfig(_))
+                    if self.decoding == TextDecoding::PreferUtf8 =>
+                {
+                    implicit.insert(slot);
+                }
+                _ => {}
+            }
+        }
+        if let Some(rf) = current_recalled_format {
+            stored_formats::bind_encoding(
+                rf,
+                &el,
+                result_elements.len(),
+                implicit,
+                &self.printer,
+                self.decoding,
+            );
+            rf.add_element(el);
+            return Ok(());
+        }
+
+        result_elements.push(el);
         Ok(())
     }
 
