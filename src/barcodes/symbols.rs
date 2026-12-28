@@ -151,14 +151,16 @@ pub(crate) fn encode(
             modules(e, e.build(data, false, true))?
         }
         Msi { check } => {
-            let check = match check {
-                b'A' => MsiCheck::None,
-                b'C' => MsiCheck::Mod1010,
-                b'D' => MsiCheck::Mod1110,
-                _ => MsiCheck::Mod10,
-            };
+            // Compute the full decimal sequence once. Mod 11 can produce
+            // two digits, which do not fit the encoder's fixed check slots.
+            let checks = super::check_text::msi(data, check)?;
+            let mut digits = data.to_vec();
+            digits.extend_from_slice(checks.as_bytes());
+            if caption_checks {
+                caption.push_str(&checks);
+            }
             let e = MsiEncoder::new();
-            modules(e, e.build_msi(data, check))?
+            modules(e, e.build_msi(&digits, MsiCheck::None))?
         }
         Plessey => {
             let e = MsiEncoder::new();
@@ -281,7 +283,6 @@ pub(crate) fn encode(
             caption.push(char::from(stop));
         }
         Postal(PostalCode::IntelligentMail) => group_tracking_number(&mut caption),
-        Msi { check } if caption_checks => caption.push_str(&super::check_text::msi(data, check)?),
         Plessey if caption_checks => caption.push_str(&super::check_text::plessey(data)),
         Logmars => caption.push(super::check_text::mod43(data)),
         _ => {}

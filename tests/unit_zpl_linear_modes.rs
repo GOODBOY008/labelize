@@ -39,6 +39,42 @@ fn guards_and_displayed_checks_do_not_enter_the_scanned_data() {
 }
 
 #[test]
+fn retail_bodies_and_checks_reach_the_scanner_after_substitution() {
+    use BarcodeFormat::*;
+    for (cmd, input, format, expected) in [
+        ("BEN,65,Y,N", "1234567", EAN_13, "0000012345670"),
+        ("B8N,65,Y,Y", "123", EAN_8, "00001236"),
+        ("BUN,65,Y,N,N", "1234567890", UPC_A, "012345678905"),
+        ("BUN,65,Y,Y,N", "012345678900", UPC_A, "012345678905"),
+        ("BUN,65,N", "1234567890123", UPC_A, "345678901236"),
+        ("BEN,65,N", "99400638133393", EAN_13, "4006381333931"),
+        ("B8N,65,N", "999638507", EAN_8, "96385074"),
+        ("B9N,65,Y,N,N", "12345", UPC_E, "00123457"),
+        ("B9N,65,Y,N", "02345100", UPC_E, "02345109"),
+        ("B9N,65,N", "12345678", UPC_E, "12345670"),
+        ("BRN,7,2", "01234567890", UPC_A, "012345678905"),
+        ("BRN,8,2", "2300000451", UPC_E, "02345109"),
+        ("BRN,8,2", "2345000007|101234567", UPC_E, "02345749"),
+        ("BRN,8,2", "234510|101234567", UPC_E, "02345109"),
+        ("BRN,8,2", "02345109|101234567", UPC_E, "02345109"),
+        ("BRN,8,2", "12345", UPC_E, "00123457"),
+        ("BRN,9,2", "400638133393", EAN_13, "4006381333931"),
+        ("BRN,10,2", "9638507|101234567", EAN_8, "96385074"),
+        ("BLN,65,N", "abc12", CODE_39, "ABC12-"),
+        ("BKN,N,65,Y,N,B,D", "A1234C", CODABAR, "1234"),
+    ] {
+        assert_eq!(
+            barcode(cmd, input, format).getText(),
+            expected,
+            "{cmd} {input}"
+        );
+    }
+    let recalled = "^XA^DFR:UPC.ZPL^FS^FO40,20^BUN,65,Y,N,N^FN1^FS^XZ\
+                    ^XA^XFR:UPC.ZPL^FN1^FH^FD_31234567890^FS^XZ";
+    assert_eq!(scan(recalled, UPC_A).getText(), "012345678905");
+}
+
+#[test]
 fn interleaving_pads_only_after_the_requested_check() {
     for (check, digits, expected) in [
         ("N", "1234567", "01234567"),

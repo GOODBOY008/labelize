@@ -34,7 +34,20 @@ that compensated for UPC-E compression or adjusted text around retail symbols.
   two-dot modules. The compact twelve-dot guard layout in other languages
   keeps its existing digit widths. Above-bar EAN/UPC supplements, including
   `^BS`, place their digits closer to the bars and use OCR-B at larger
-  module widths. The bars and their payloads are unchanged for these commands.
+  module widths. The OCR-B transition now follows the print density.
+- ZPL `^BU` and `^B9` honor the final check display flag on either side
+  of the bars. `^BUN,80,Y,N,N^FD01234567890^FS` no longer prints the final
+  5 and still scans as `012345678905`. Short numeric EAN, UPC and add-on
+  data receive leading zeros. A complete eight-digit `^B9` is accepted
+  with a recomputed check. Review [input lengths](docs/ZPL_COMMANDS_REFERENCE.md#barcodes)
+  before sending longer identifiers.
+- `^BR` types 7–10 use the retail bar height and origin with or without
+  a secondary component. Type 8 accepts UPC-A input for compression.
+  `^BRN,8,2^FD2300000451^FS` now renders and scans as `02345109`.
+- EPL, TSPL and DPL accept complete, valid eight-digit UPC-E data.
+  EPL `UE0` with `01234565` previously failed and now scans as `01234565`.
+  The lower ends of add-on bars align with the primary guards in every
+  orientation.
 
 ### Linear and postal barcodes
 
@@ -53,6 +66,37 @@ same symbols in the shared barcode renderer.
 - Plessey honors the requested wide-to-narrow ratio and prints a full
   transition bar before the reverse stop. With data `12345`, `^BY2,2` and
   `^BY2,3` now produce widths of 222 and 296 dots. Both previously used 294.
+- Six-module captions preserve character spacing on wide bars and after
+  rotation. ZPL `^BL` and `^BP` accept lowercase data. `^BK` uses the
+  command's start and stop letters once even when the data includes them.
+  MSI Mod 11 then Mod 10 (ZPL `^BM` mode D, CPCL `MSI1110`) now encodes
+  `6` as `6106` instead of rejecting an intermediate check of 10.
+
+### Barcode positioning in other languages
+
+The CLI, `POST /convert`, Rust job, WASM and Android rendering calls and
+paper defaults are unchanged. Preview existing jobs with hand-adjusted
+positions or widths. [Language examples](docs/LANGUAGES.md)
+
+- TSPL `BARCODE` honors the optional field alignment separately from the
+  human-readable line. Both anchors account for rotation.
+- CPCL linear widths include the final dot. At 8 dpmm with a 200 dpi
+  header, width 1 now produces two-dot modules. Leave room for EAN/UPC
+  quiet zones. `VBARCODE` reads up from the specified y coordinate.
+  `CENTER`, `RIGHT` and `BARCODE-TEXT` now place the group and its label
+  using the measured bar width. A zero height or invalid ratio code
+  suppresses the field.
+- DPL uses the rotated height to position linear barcodes from the bottom.
+  The previously clipped rotation-2 EAN-13 sample now scans as `4006381333931`.
+
+### Low-level Rust compatibility
+
+Code constructing `BarcodeUca` directly must add `check_digit: true` to
+keep showing the check. Destructuring patterns must bind the field or
+use `..`. The UPC-E encoder validates the number system and any supplied
+eight-digit check. Postal `BarcodeSymbol::ratio` describes pitch in modules.
+An explicit CPCL caption font and offset add a text element after the
+barcode group. See the [element migration notes](docs/ARCHITECTURE.md#constructing-barcode-elements-in-rust).
 
 ### ZPL fields and fonts
 

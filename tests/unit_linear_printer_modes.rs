@@ -6,8 +6,15 @@ use rxing::{helpers::detect_in_luma, BarcodeFormat};
 
 fn image(lang: Language, kind: &str, data: &str) -> GrayImage {
     let job = match lang {
-        Language::Tspl => format!("SIZE 100 mm,20 mm\nDIRECTION 1\nCLS\nBARCODE 40,20,\"{kind}\",80,0,0,2,4,\"{data}\"\nPRINT 1\n"),
-        Language::Cpcl => format!("! 0 200 200 160 1\r\nB {kind} 2 1 80 40 20 {data}\r\nPRINT\r\n"),
+        Language::Tspl => format!(
+            "SIZE 100 mm,20 mm\nDIRECTION 1\nCLS\n\
+             BARCODE 40,20,\"{kind}\",80,0,0,2,4,\"{data}\"\nPRINT 1\n"
+        ),
+        Language::Cpcl => {
+            // Width 1 produces two-dot modules. POSTNET uses a three-dot gap.
+            let ratio = if kind == "POSTNET" { 2 } else { 1 };
+            format!("! 0 200 200 160 1\r\nB {kind} 1 {ratio} 80 40 20 {data}\r\nPRINT\r\n")
+        }
         Language::Epl => format!("N\nB40,20,0,{kind},2,4,80,N,\"{data}\"\nP1\n"),
         Language::Zpl => format!("^XA^FO40,20^BY2,2,80^{kind}^FD{data}^FS^XZ"),
         Language::Dpl => format!("\x02L\rm\r1{kind}4210000750050{data}\rE\r"),
@@ -53,6 +60,9 @@ fn extended_and_guarded_alphabets_scan() {
         "0104601234567893"
     );
     assert_eq!(scan(image(Tspl, "UPCE", "425261"), UPC_E), "04252614");
+    for (lang, kind) in [(Epl, "UE0"), (Dpl, "c"), (Tspl, "UPCE")] {
+        assert_eq!(scan(image(lang, kind, "01234565"), UPC_E), "01234565");
+    }
     for (kind, expected) in [("INDUST2OF5", "12345678"), ("INDUST2OF5C", "12345670")] {
         let value = if kind.ends_with('C') {
             "1234567"
@@ -138,6 +148,16 @@ fn msi_checks_are_encoded_once_in_the_selected_order() {
             expected,
             "{kind}"
         );
+    }
+    // Mod 11 produces 10 for the body 6. Luhn covers all of 610 and
+    // returns 6. Hiding the printed checks must preserve all four digits.
+    for (language, kind) in [
+        (Zpl, "BMN,D,80,Y,N,N"),
+        (Zpl, "BMN,D,80,Y,N,Y"),
+        (Zpl, "BMN,D,80,N,Y,Y"),
+        (Cpcl, "MSI1110"),
+    ] {
+        assert_eq!(msi_digits(image(language, kind, "6")), "6106", "{kind}");
     }
     // These digits distinguish all three pairs of check algorithms.
     assert_eq!(msi_digits(image(Dpl, "k", "246810")), "2468106");
@@ -233,5 +253,86 @@ fn epl_interleaved_check_is_encoded_even_when_hidden_from_the_caption() {
     assert!(rows(&hidden, 100, 60) != rows(&shown, 100, 60));
     for img in [hidden, shown] {
         assert_eq!(scan(img, BarcodeFormat::ITF), "12345670");
+    }
+}
+
+#[test]
+fn bottom_origin_uses_the_rotated_bar_extent_including_retail_guards() {
+    use image::imageops;
+    use BarcodeFormat::*;
+    for (kind, data, format, expected) in [
+        ("b", "04210000526", UPC_A, "042100005264"),
+        ("c", "425261", UPC_E, "04252614"),
+        ("f", "400638133393", EAN_13, "4006381333931"),
+        ("g", "4012345", EAN_8, "40123455"),
+        ("e", "1234567", CODE_128, "1234567"),
+        ("a", "AB-12", CODE_39, "AB-12"),
+        ("d", "012345", ITF, "012345"),
+        ("o", "ABC123", CODE_93, "ABC123"),
+    ] {
+        for hri in [false, true] {
+            let code = if hri {
+                kind.to_uppercase()
+            } else {
+                kind.to_owned()
+            };
+            let mut normal = None;
+            for rotation in 1..=4 {
+                // At 8 dots/mm, column 50 and row 75 place the left
+                // edge at 40 and the bottom edge at 420-60=360 dots.
+                let z = format!("\x02L\rm\r{rotation}{code}4210000750050{data}\rE\r");
+                let out = render_png(
+                    z.as_bytes(),
+                    RenderOptions {
+                        language: Some(Language::Dpl),
+                        width_mm: Some(52.5),
+                        height_mm: Some(52.5),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+                let img = image::load_from_memory(&out.bytes).unwrap().into_luma8();
+                let (l, t, r, b) = img
+                    .enumerate_pixels()
+                    .filter(|(_, _, p)| p[0] < 128)
+                    .fold((420, 420, 0, 0), |(l, t, r, b), (x, y, _)| {
+                        (l.min(x), t.min(y), r.max(x + 1), b.max(y + 1))
+                    });
+                if !hri {
+                    assert_eq!((l, b), (40, 360), "{code} {rotation}");
+                }
+                assert!(
+                    l > 0 && r < 420 && t > 0 && b < 420,
+                    "clipped {code} {rotation}"
+                );
+                let upright = match rotation {
+                    2 => imageops::rotate270(&img),
+                    3 => imageops::rotate180(&img),
+                    4 => imageops::rotate90(&img),
+                    _ => img,
+                };
+                let (x, y, w, h) = match rotation {
+                    2 => (t, 420 - r, b - t, r - l),
+                    3 => (420 - r, 420 - b, r - l, b - t),
+                    4 => (420 - b, l, b - t, r - l),
+                    _ => (l, t, r - l, b - t),
+                };
+                let ink = imageops::crop_imm(&upright, x, y, w, h).to_image();
+                if let Some(ref original) = normal {
+                    assert!(original == &ink, "{code} {rotation}");
+                } else {
+                    normal = Some(ink);
+                }
+                let cropped = imageops::crop_imm(
+                    &upright,
+                    x.saturating_sub(20),
+                    y.saturating_sub(8),
+                    w + 40,
+                    h + 16,
+                )
+                .to_image();
+                assert_eq!(scan(cropped, format), expected, "{code} {rotation}");
+            }
+        }
     }
 }

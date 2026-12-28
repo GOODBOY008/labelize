@@ -3,6 +3,9 @@
 
 use crate::barcodes::code128::{auto_words, literal_words, Set, Token, ESCAPE_FNC_1};
 use crate::elements::barcode_128::BarcodeMode;
+use crate::elements::field_alignment::FieldAlignment;
+use crate::elements::field_orientation::FieldOrientation;
+use crate::elements::label_position::LabelPosition;
 
 pub(super) fn code128(
     kind: &str,
@@ -81,4 +84,24 @@ fn manual(mut input: &[u8], gs1: bool) -> Result<(Vec<u8>, String), String> {
         }
     }
     literal_words(Some(set), &tokens)
+}
+
+/// The optional ninth parameter anchors the bars along their displayed
+/// width. The fifth parameter aligns the caption within that width.
+pub(super) fn align(
+    position: &mut LabelPosition,
+    orientation: FieldOrientation,
+    alignment: FieldAlignment,
+    width: i32,
+) {
+    let offset = match alignment {
+        FieldAlignment::Center => width / 2,
+        FieldAlignment::Right => width,
+        _ => return,
+    };
+    let axis = match orientation {
+        FieldOrientation::Normal | FieldOrientation::Rotated180 => &mut position.x,
+        FieldOrientation::Rotated90 | FieldOrientation::Rotated270 => &mut position.y,
+    };
+    *axis = axis.saturating_sub(offset);
 }

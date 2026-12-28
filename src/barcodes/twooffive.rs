@@ -32,6 +32,12 @@ pub fn encode(
     .map(|(image, _)| image)
 }
 
+pub(crate) fn dot_width(count: usize, narrow: usize, wide: usize) -> u64 {
+    // Each digit contributes two wide runs and three narrow ones.
+    // The start and stop together add six narrow runs and one wide run.
+    (6 * narrow + wide) as u64 + count as u64 * (2 * wide + 3 * narrow) as u64
+}
+
 pub(crate) fn encode_with_caption(
     content: &str,
     height: i32,
@@ -59,9 +65,7 @@ pub(crate) fn encode_with_caption(
     }
 
     let (narrow, wide) = super::linear_widths(narrow_bar, wide_bar_ratio)?;
-    // Each digit contributes two wide runs and three narrow ones.
-    // The start and stop together add six narrow runs and one wide run.
-    let width = (6 * narrow + wide) as u64 + digits.len() as u64 * (2 * wide + 3 * narrow) as u64;
+    let width = dot_width(digits.len(), narrow, wide);
     let height = height.max(1) as usize;
     super::check_dimensions(width, height as u64)?;
     let mut bm = BitMatrix::new(width as usize, 1);

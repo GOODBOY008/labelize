@@ -1214,6 +1214,11 @@ fn get_text_top_left_pos(
             Rotated90 | Rotated270 => h,
             _ => w,
         };
+        // Centered captions follow the symbol axis for vertical fields.
+        if text.alignment == FieldAlignment::Center && matches!(orientation, Rotated90 | Rotated270)
+        {
+            return (x, y - w / 2.0);
+        }
         let x = match text.alignment {
             FieldAlignment::Right => x - width,
             FieldAlignment::Center => x - w / 2.0,
@@ -1418,7 +1423,11 @@ fn adjust_typeset_position(
 ) -> LabelPosition {
     let (width, height) = (dimensions.0 as i32, dimensions.1 as i32);
     let y = if pos.from_bottom {
-        top_from_bottom(canvas_h, pos.y, height)
+        let displayed_height = match ori {
+            FieldOrientation::Rotated90 | FieldOrientation::Rotated270 => width,
+            _ => height,
+        };
+        top_from_bottom(canvas_h, pos.y, displayed_height)
     } else {
         pos.y
     };

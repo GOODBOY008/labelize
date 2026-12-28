@@ -259,9 +259,16 @@ fn upce_full_manufacturer_keeps_its_digits_for_out_of_range_products() {
 }
 
 #[test]
-fn upce_rejects_bad_input_lengths() {
+fn upce_validates_complete_compressed_numbers() {
+    for valid in ["01234565", "12345670", "02345109"] {
+        let complete = upce::encode(valid, 100, 2).unwrap();
+        let body = upce::encode(&valid[..7], 100, 2).unwrap();
+        assert_eq!(complete.image, body.image);
+    }
     assert!(upce::encode("12345", 100, 2).is_err());
+    assert!(upce::encode("123456789", 100, 2).is_err());
     assert!(upce::encode("12345678", 100, 2).is_err());
+    assert!(upce::encode("2234510", 100, 2).is_err());
 }
 
 #[test]

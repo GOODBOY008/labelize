@@ -918,9 +918,13 @@ fn parse_barcode(line: &str, state: &mut TsplState) -> Result<(), String> {
     let orientation = tspl_rotation(&args[5]);
     let narrow = parse_i32_arg(&args[6]).unwrap_or(1).max(1);
     let wide = parse_i32_arg(&args[7]).unwrap_or(narrow).max(narrow);
-    let content_idx = if args.len() >= 10 { 9 } else { 8 };
-    let data = args.get(content_idx).cloned().unwrap_or_default();
-    let position = state.position(x, y);
+    let (alignment, content_idx) = if args.len() >= 10 {
+        (tspl_alignment(&args[8]), 9)
+    } else {
+        (FieldAlignment::Left, 8)
+    };
+    let data = args[content_idx].clone();
+    let mut position = state.position(x, y);
     let width_ratio = (wide as f64 / narrow as f64).max(1.0);
 
     let retail = match code_type.as_str() {
@@ -947,13 +951,17 @@ fn parse_barcode(line: &str, state: &mut TsplState) -> Result<(), String> {
         caption: line.then_some(line_alignment),
     };
     if let Some((kind, extra)) = retail {
+        // Anchor the primary and add-on together, before rotation puts
+        // either component first on the page.
+        let width = kind.dot_width(narrow, extra)?;
+        super::barcode::align(&mut position, orientation, alignment, width);
         state
             .elements
             .extend(kind.elements(field(position), data, extra)?);
         return Ok(());
     }
 
-    let element = match code_type.as_str() {
+    let mut element = match code_type.as_str() {
         "128" | "128M" | "EAN128" | "EAN128M" | "EAN14" => {
             let (mode, codewords, data) = super::barcode::code128(&code_type, data)?;
             LabelElement::Barcode128(Barcode128WithData {
@@ -1062,6 +1070,10 @@ fn parse_barcode(line: &str, state: &mut TsplState) -> Result<(), String> {
         }
     };
 
+    if alignment != FieldAlignment::Left {
+        let (position, width) = super::super::linear::measure(&mut element)?;
+        super::barcode::align(position, orientation, alignment, width);
+    }
     state.elements.push(element);
     Ok(())
 }

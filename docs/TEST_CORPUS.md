@@ -108,6 +108,25 @@ Three more jobs use direct Labelary captures at the same size and density.
   omits captions to compare every POSTNET, PLANET and Plessey bar and space
   at odd and even widths, including a fractional ratio and rotations.
 
+The following synthetic retail jobs also use unmodified Labelary responses
+at 8 dots/mm and 4.005 × 8.01 inches.
+
+- [retail_short_fields.zpl](../testdata/unit/retail_short_fields.zpl) pairs
+  short EAN, UPC and two- or five-digit add-on fields with full inputs.
+- [retail_databar.zpl](../testdata/unit/retail_databar.zpl) compares UPC-A,
+  UPC-E, EAN-13 and EAN-8 in `^BR` variants 7–10, including the raw secondary
+  field `101234567`, four orientations and right-anchored fields.
+- [linear_field_data.zpl](../testdata/unit/linear_field_data.zpl) compares
+  MSI Mod 11/10 with precomputed decimal digits, lowercase Plessey with
+  uppercase input and Codabar data with and without explicit guard letters.
+  These first three jobs require every pixel to match.
+- [retail_check_digits.zpl](../testdata/unit/retail_check_digits.zpl)
+  pairs visible and hidden UPC checks below the bars. The same page tests
+  lower supplement captions at widths 3, 5 and 10 and rotated fields.
+- [linear_caption_cells.zpl](../testdata/unit/linear_caption_cells.zpl)
+  checks spacing, guard size and the gap to the bars for Industrial and
+  Standard 2 of 5, LOGMARS, Code 39, MSI, Plessey, Codabar and Code 128.
+
 The four field-layout jobs use unmodified Labelary responses to their
 adjacent ZPL sources at 8 dots/mm and 4.005 × 8.01 inches.
 

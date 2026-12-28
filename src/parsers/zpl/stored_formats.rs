@@ -284,7 +284,7 @@ pub(super) fn resolve_field(
                 barcode: bc.clone(),
                 width: field.width,
                 position: field.position.clone(),
-                data: text.clone(),
+                data: super::barcode_commands::retail_digits(text, 12),
             })))
         }
         Some(LabelElement::BarcodeEan8Config(bc)) => {
@@ -294,7 +294,7 @@ pub(super) fn resolve_field(
                 barcode: bc.clone(),
                 width: field.width,
                 position: field.position.clone(),
-                data: text.clone(),
+                data: super::barcode_commands::retail_digits(text, 7),
             })))
         }
         Some(LabelElement::BarcodeUcaConfig(bc)) => {
@@ -304,7 +304,7 @@ pub(super) fn resolve_field(
                 barcode: bc.clone(),
                 width: field.width,
                 position: field.position.clone(),
-                data: text.clone(),
+                data: super::barcode_commands::retail_digits(text, 11),
             })))
         }
         Some(LabelElement::Barcode2of5Config(bc)) => {
@@ -380,7 +380,7 @@ pub(super) fn resolve_field(
                 barcode: bc.clone(),
                 width: field.width,
                 position: field.position.clone(),
-                data: text.clone(),
+                data: super::barcode_commands::upce_digits(text),
             })))
         }
         Some(LabelElement::GraphicSymbolConfig(gs)) => {

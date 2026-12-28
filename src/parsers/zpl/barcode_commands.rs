@@ -140,12 +140,20 @@ pub(super) fn configuration(
                 1,
                 10,
             );
-            height = dimension(4, 25, 1, 32000);
+            let variant = num(1, 1, 1, 12) as u8;
+            // The height parameter belongs to the GS1-128 variants.
+            // EAN and UPC use a fixed height in modules, with or without
+            // a secondary component.
+            height = match variant {
+                7..=9 => 74 * module,
+                10 => 60 * module,
+                _ => dimension(4, 25, 1, 32000),
+            };
             orientation = letter(0)
                 .map(to_field_orientation)
                 .unwrap_or(FieldOrientation::Rotated90);
             BarcodeKind::DataBar {
-                variant: num(1, 1, 1, 12) as u8,
+                variant,
                 segments: match num(5, 22, 2, 22) {
                     n if n % 2 == 0 => n as usize,
                     _ => 22,
@@ -184,6 +192,7 @@ pub(super) fn configuration(
             }
         }
         b"^B5" | b"^BZ" => {
+            ratio = 2.5;
             caption = yes(2, false);
             BarcodeKind::Postal(if prefix == b"^B5" || num(4, 0, 0, 3) == 1 {
                 PostalCode::Planet
@@ -285,11 +294,95 @@ pub(super) fn code39_field(text: &str) -> Result<String, String> {
     Ok(data)
 }
 
-/// Interpret the four printable shift markers used in a Code 93 field.
-pub(super) fn field_bytes(kind: &BarcodeKind, bytes: &[u8]) -> Result<Vec<u8>, String> {
-    if !matches!(kind, BarcodeKind::Code93) {
+/// Fit a numeric field after substitution. Preserve the optional supplied
+/// check so an already complete number still uses the same data digits.
+pub(super) fn retail_digits(text: &str, width: usize) -> String {
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return text.to_owned();
+    }
+    if text.len() > width + 1 {
+        return text[text.len() - width..].to_owned();
+    }
+    format!("{text:0>width$}")
+}
+
+/// A complete compressed number includes a number system and a trailing
+/// check. The encoder recomputes the check from the expanded number.
+pub(super) fn upce_digits(text: &str) -> String {
+    match text.as_bytes() {
+        [b'0' | b'1', ..] if text.len() == 8 && text.bytes().all(|b| b.is_ascii_digit()) => {
+            text[..7].to_owned()
+        }
+        digits if digits.len() < 6 => retail_digits(text, 6),
+        _ => text.to_owned(),
+    }
+}
+
+/// The linear part of a composite field may be followed by arbitrary
+/// secondary data. Normalize the primary digits before either encoder runs.
+fn retail_primary(variant: u8, bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let end = bytes.iter().position(|&b| b == b'|').unwrap_or(bytes.len());
+    let (primary, suffix) = bytes.split_at(end);
+    if primary.is_empty() || !primary.iter().all(u8::is_ascii_digit) {
         return Ok(bytes.to_vec());
     }
+    // Both encoders validate supplied checks. Leave complete numbers
+    // intact and never truncate a composite primary or its secondary.
+    let mut body = if variant == 8 && matches!(end, 10..=12) {
+        let digits = std::str::from_utf8(primary).map_err(|_| "Invalid UPC-E data")?;
+        let (system, code) = crate::barcodes::upce::compressed_digits(digits)?;
+        std::iter::once(system)
+            .chain(code)
+            .map(|d| b'0' + d)
+            .chain(primary.get(11).copied())
+            .collect()
+    } else {
+        let width: usize = match variant {
+            7 => 11,
+            // The linked encoder requires an explicit number system.
+            8 | 10 => 7,
+            9 => 12,
+            _ => unreachable!(),
+        };
+        let mut padded = vec![b'0'; width.saturating_sub(end)];
+        padded.extend_from_slice(primary);
+        padded
+    };
+    body.extend_from_slice(suffix);
+    Ok(body)
+}
+
+/// Resolve field conventions without changing the bytes of other symbols.
+pub(super) fn field_bytes(kind: &BarcodeKind, bytes: &[u8]) -> Result<Vec<u8>, String> {
+    match kind {
+        BarcodeKind::Logmars | BarcodeKind::Plessey => return Ok(bytes.to_ascii_uppercase()),
+        BarcodeKind::Codabar { .. } => {
+            // The selected command guards take precedence over an optional
+            // pair of guard letters surrounding the field data.
+            if let [first, body @ .., last] = bytes
+                && !body.is_empty()
+                && matches!(first.to_ascii_uppercase(), b'A'..=b'D')
+                && matches!(last.to_ascii_uppercase(), b'A'..=b'D')
+            {
+                return Ok(body.to_vec());
+            }
+            return Ok(bytes.to_vec());
+        }
+        BarcodeKind::DataBar {
+            variant: v @ 7..=10,
+            ..
+        } => return retail_primary(*v, bytes),
+        BarcodeKind::EanSupplement if !bytes.is_empty() && bytes.iter().all(u8::is_ascii_digit) => {
+            // Labelary retains the first five digits of a longer add-on.
+            let width: usize = if bytes.len() <= 2 { 2 } else { 5 };
+            let mut data = vec![b'0'; width.saturating_sub(bytes.len())];
+            data.extend_from_slice(&bytes[..bytes.len().min(width)]);
+            return Ok(data);
+        }
+        BarcodeKind::Code93 => {}
+        _ => return Ok(bytes.to_vec()),
+    }
+    // Interpret the four printable shift markers used in a Code 93 field.
     let mut iter = bytes.iter().copied();
     let mut out = Vec::with_capacity(bytes.len());
     while let Some(b) = iter.next() {

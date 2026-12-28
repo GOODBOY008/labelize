@@ -28,6 +28,24 @@ impl Retail {
         }
     }
 
+    pub fn guard_height(self) -> i32 {
+        use crate::elements::barcode_info::RetailGuards;
+        match self {
+            Self::Upce { .. } => i32::from(crate::barcodes::upce::GUARD_HEIGHT),
+            _ => i32::from(RetailGuards::default().height),
+        }
+    }
+
+    pub fn dot_width(self, module: i32, extra: usize) -> Result<i32, String> {
+        let mut modules = self.dimensions().1;
+        if extra != 0 {
+            modules += GAP + supplement_modules(extra)?;
+        }
+        modules
+            .checked_mul(module)
+            .ok_or_else(|| "Barcode width overflow".into())
+    }
+
     /// A single digit string carries both the body and any add-on.
     pub fn elements(
         self,
@@ -58,7 +76,7 @@ impl Retail {
     ) -> Result<Vec<LabelElement>, String> {
         let (_, modules) = self.dimensions();
         let supplement = extra
-            .map(|part| add_on(&mut field, modules, part))
+            .map(|part| add_on(&mut field, modules, self.guard_height(), part))
             .transpose()?;
         let LinearField {
             orientation,
@@ -104,6 +122,7 @@ impl Retail {
                     height,
                     line,
                     line_above: false,
+                    check_digit: true,
                 },
                 width,
                 position,
@@ -129,16 +148,26 @@ impl Retail {
     }
 }
 
-fn add_on(field: &mut LinearField, primary: i32, data: &str) -> Result<LabelElement, String> {
-    let modules = match data.len() {
-        2 => 20,
-        5 => 47,
-        _ => return Err("expected two or five supplement digits".into()),
-    };
-    // Nine clear modules are within the separation ranges for both EAN
-    // and UPC. Keep the overall field origin fixed when the add-on comes
-    // first on the page (180 or 270 degrees).
-    const GAP: i32 = 9;
+// Nine clear modules are within the separation ranges for both EAN and UPC.
+const GAP: i32 = 9;
+
+fn supplement_modules(digits: usize) -> Result<i32, String> {
+    match digits {
+        2 => Ok(20),
+        5 => Ok(47),
+        _ => Err("expected two or five supplement digits".into()),
+    }
+}
+
+fn add_on(
+    field: &mut LinearField,
+    primary: i32,
+    guard: i32,
+    data: &str,
+) -> Result<LabelElement, String> {
+    let modules = supplement_modules(data.len())?;
+    // Keep the overall field origin fixed when the add-on comes first
+    // on the page (180 or 270 degrees).
     if field.module > 32000 / (primary + GAP + modules) {
         return Err("retail barcode exceeds the image width limit".into());
     }
@@ -155,8 +184,16 @@ fn add_on(field: &mut LinearField, primary: i32, data: &str) -> Result<LabelElem
             position.x = position.x.saturating_add(offset);
             position.y = position.y.saturating_add(inset);
         }
-        FieldOrientation::Rotated90 => position.y = position.y.saturating_add(offset),
-        FieldOrientation::Rotated180 => field.position.x = position.x.saturating_add(lead),
+        // The supplement ends level with the primary guards, which
+        // project past the data bars on the left or top after rotation.
+        FieldOrientation::Rotated90 => {
+            position.x = position.x.saturating_sub(guard);
+            position.y = position.y.saturating_add(offset);
+        }
+        FieldOrientation::Rotated180 => {
+            position.y = position.y.saturating_sub(guard);
+            field.position.x = position.x.saturating_add(lead);
+        }
         FieldOrientation::Rotated270 => {
             position.x = position.x.saturating_add(inset);
             field.position.y = position.y.saturating_add(lead);
@@ -164,7 +201,7 @@ fn add_on(field: &mut LinearField, primary: i32, data: &str) -> Result<LabelElem
     }
     let supplement = LinearField {
         position,
-        height: field.height - inset,
+        height: (field.height - inset).saturating_add(guard),
         caption: field.caption.map(|_| FieldAlignment::Center),
         ..*field
     };

@@ -46,9 +46,25 @@ impl LinearField {
         Ok(self.build(BarcodeKind::Codabar { start, stop }, bytes))
     }
 
-    pub fn symbol(self, kind: BarcodeKind, data: &str) -> Result<LabelElement, String> {
+    pub fn symbol(mut self, kind: BarcodeKind, data: &str) -> Result<LabelElement, String> {
+        if matches!(kind, BarcodeKind::Postal(_)) {
+            self.ratio = 2.5;
+        }
+        self.checked_symbol(kind, data)
+    }
+
+    pub fn postnet(mut self, data: &str, gap: u32) -> Result<LabelElement, String> {
+        use crate::elements::barcode_symbol::PostalCode;
+        self.ratio = 1.0 + f64::from(gap) / f64::from(self.module.max(1));
+        self.checked_symbol(BarcodeKind::Postal(PostalCode::Postnet), data)
+    }
+
+    fn checked_symbol(self, kind: BarcodeKind, data: &str) -> Result<LabelElement, String> {
         use BarcodeKind::*;
         let mut bytes = data.as_bytes().to_vec();
+        if matches!(kind, Plessey) {
+            bytes.make_ascii_uppercase();
+        }
         if matches!(kind, Postal(_)) {
             bytes.retain(|&b| b != b'-');
         }
@@ -94,4 +110,45 @@ pub(super) fn full_code39(data: &str) -> Result<String, String> {
         crate::barcodes::code39::push_full_ascii(&mut expanded, byte)?;
     }
     Ok(expanded)
+}
+
+/// Return a field origin and the width of the encoded bars without
+/// rendering a temporary image. Only alignment and explicit captions
+/// need this information before layout.
+pub(super) fn measure(element: &mut LabelElement) -> Result<(&mut LabelPosition, i32), String> {
+    use crate::barcodes::{code128, code39, linear, linear_widths, twooffive};
+    let (position, width) = match element {
+        LabelElement::Barcode128(b) => {
+            // Retain the chosen subsets so rendering uses the measured words.
+            let count = match &b.codewords {
+                Some(words) => words.len(),
+                None => b.codewords.insert(code128::auto_words(&b.data)?).len(),
+            };
+            (&mut b.position, code128::dot_width(count, b.width as u64))
+        }
+        LabelElement::Barcode39(b) => {
+            let (narrow, wide) = linear_widths(b.width, b.width_ratio)?;
+            let count = b.data.bytes().filter(|&c| c != b'*').count()
+                + 2
+                + usize::from(b.barcode.check_digit);
+            (&mut b.position, code39::dot_width(count, narrow, wide))
+        }
+        LabelElement::Barcode2of5(b) => {
+            let (narrow, wide) = linear_widths(b.width, b.width_ratio)?;
+            use crate::elements::barcode_2of5::CheckDigitHandling;
+            let check = b.barcode.check_digit && b.check_handling != CheckDigitHandling::Supplied;
+            let digits = b.data.bytes().filter(u8::is_ascii_digit).count();
+            let count = (digits + usize::from(check)).next_multiple_of(2);
+            (&mut b.position, twooffive::dot_width(count, narrow, wide))
+        }
+        LabelElement::BarcodeSymbol(b) => (
+            &mut b.position,
+            u64::from(linear::symbol_width(&b.symbol, &b.data)?),
+        ),
+        _ => return Err("Expected a linear barcode".into()),
+    };
+    Ok((
+        position,
+        i32::try_from(width).map_err(|_| "Barcode width overflow")?,
+    ))
 }
