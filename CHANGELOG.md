@@ -7,11 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.16.3] - 2026-12-28
+
+**Existing label rendering calls need no changes.** Keep using
+`labelize convert`, `POST /convert`, the Worker, or the Rust, WASM and Android
+rendering APIs with the same options and paper defaults. Check labels that
+compensate for the ZPL positioning and barcode issues below. The Rust
+compatibility note at the end applies only to code that constructs or
+destructures rendering elements directly.
+
+### Print job checks and network previews
+
+- The optional [Rust job API](docs/tutorials/rust-library.md#check-the-entire-print-job)
+  adds `job::prepare_with_integrity`. It returns the prepared job, the existing
+  layout report and a separate integrity report. Check input completeness,
+  expected and actual page order, copies and missing symbols before delivery.
+  The existing `job::prepare` and `job::prepare_with_report` still reject a
+  PDF417 capacity loss, even when other content remains.
+- The [network printer](docs/USAGE.md#network-printer) can now preview a
+  label with a capacity-limited PDF417 if each affected page still has
+  visible content. Check `warnings` and `integrity` on the capture. One source
+  field printed twice counts as two missing symbols. The totals distinguish
+  barcodes outside the paper from barcodes the encoder could not fit.
+- If capacity loss leaves a blank page, the entire job fails. A four-page
+  example with two copies of the middle label reports pages 2 and 3 missing.
+  The new API returns `job.page_loss`. The server preserves `job.invalid` for
+  earlier clients and exposes the specific code in `integrity.code`. For
+  automatic sizing, try `^B7N,5,2,,,Y` in place of `^B7N,5,2,3,3,Y`.
+  In the test job this restores all four pages and the PDF417 payloads.
+- Incomplete ZPL, EPL, TSPL, CPCL and DPL jobs now identify the original
+  byte range and the affected page when known. Missing terminators point
+  to the end of the input. The new API also identifies the open format
+  and the expected terminator. Split large jobs if required evidence
+  cannot fit the diagnostic limits.
+
+These checks apply to print jobs. Direct conversion still follows the
+supplied instructions and can omit an oversized barcode. Earlier Studio
+hosts using the updated engine reject PDF417 capacity loss. Reviewing a
+missing barcode requires both a v3-capable Studio host and a compatible
+engine. This release does not update the Studio application.
+
 ### ZPL rendering fixes
 
-Existing CLI, HTTP, Rust rendering and WebAssembly calls take the same inputs.
-Check labels with manual positioning workarounds before printing. All seven
-reported 4 × 2 inch jobs still produce one 813 × 407 PNG at 8 dpmm.
+All seven reported 4 × 2 inch jobs still produce one 813 × 407 PNG at
+8 dpmm. The content within the page changes.
 
 - Right justification from `^FO`, `^FT` or `^FW` now positions text, barcodes
   and graphics. `^FO` uses the displayed width and `^FT` follows the rotated
@@ -41,17 +80,24 @@ reported 4 × 2 inch jobs still produce one 813 × 407 PNG at 8 dpmm.
   [#214](https://github.com/GOODBOY008/labelize/issues/214),
   [#215](https://github.com/GOODBOY008/labelize/issues/215)
 
-**Low-level Rust migration.** Exhaustive
-[`LabelPosition`](src/elements/label_position.rs) literals need
+### Rust code that builds rendering elements
+
+This note concerns four low-level Rust types. Code passing ZPL or other
+printer data to `render_png` or `render_pdf` needs no edits.
+
+Exhaustive
+[`LabelPosition`](https://github.com/GOODBOY008/labelize/blob/v1.16.3/src/elements/label_position.rs) literals need
 `right_anchored: false` to keep the previous left anchor. Destructuring
 patterns can add `..`. Construction with `..Default::default()` still works.
-When building [`BarcodeEan13WithData`](src/elements/barcode_ean13.rs),
-[`BarcodeEan8WithData`](src/elements/barcode_ean8.rs) or
-[`BarcodeUcaWithData`](src/elements/barcode_upca.rs) directly, add
+When building [`BarcodeEan13WithData`](https://github.com/GOODBOY008/labelize/blob/v1.16.3/src/elements/barcode_ean13.rs),
+[`BarcodeEan8WithData`](https://github.com/GOODBOY008/labelize/blob/v1.16.3/src/elements/barcode_ean8.rs) or
+[`BarcodeUcaWithData`](https://github.com/GOODBOY008/labelize/blob/v1.16.3/src/elements/barcode_upca.rs) directly, add
 `guards: Default::default()` to retain the previous 12-dot guards.
-For ZPL geometry use [`RetailGuards`](src/elements/barcode_info.rs)
+For ZPL geometry use [`RetailGuards`](https://github.com/GOODBOY008/labelize/blob/v1.16.3/src/elements/barcode_info.rs)
 with `height: 13` and `extend_upca_digits: true`. The standalone
 `encode` functions keep their existing signatures and defaults.
+
+[GitHub release](https://github.com/GOODBOY008/labelize/releases/tag/v1.16.3)
 
 ## [1.16.2] - 2026-12-27
 
