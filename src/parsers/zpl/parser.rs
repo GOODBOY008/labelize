@@ -416,7 +416,7 @@ impl ZplParser {
                         .current
                         .loss(resolved.omitted_pdf417, trace.enabled)?;
                     let mut shifted = resolved.elements;
-                    apply_label_offsets(
+                    finalize_field_positions(
                         &mut shifted,
                         self.printer.label_shift,
                         self.printer.label_top,
@@ -474,7 +474,7 @@ impl ZplParser {
                                 .current
                                 .loss(resolved.omitted_pdf417, trace.enabled)?;
                             label.elements = resolved.elements;
-                            apply_label_offsets(
+                            finalize_field_positions(
                                 &mut label.elements,
                                 self.printer.label_shift,
                                 self.printer.label_top,
@@ -531,7 +531,7 @@ impl ZplParser {
                         fields.retained =
                             static_sources.loss(resolved.omitted_pdf417, trace.enabled)?;
                         label.elements = resolved.elements;
-                        apply_label_offsets(
+                        finalize_field_positions(
                             &mut label.elements,
                             self.printer.label_shift,
                             self.printer.label_top,
@@ -2342,10 +2342,7 @@ fn image_key(name: &str) -> String {
 /// by `top_y` (clamped at 0) — exactly Labelary's rendering. Stored formats keep
 /// raw positions; only emitted labels are shifted, so a recalled format shifts with
 /// the recall format's own `^LT`/`^LS`.
-fn apply_label_offsets(elements: &mut [LabelElement], shift_x: i32, top_y: i32) {
-    if shift_x == 0 && top_y == 0 {
-        return;
-    }
+pub(super) fn finalize_field_positions(elements: &mut [LabelElement], shift_x: i32, top_y: i32) {
     for el in elements {
         let pos = match el {
             LabelElement::Text(t) => &mut t.position,
@@ -2371,7 +2368,16 @@ fn apply_label_offsets(elements: &mut [LabelElement], shift_x: i32, top_y: i32) 
             LabelElement::StoredField(sf) => &mut sf.field.position,
             _ => continue,
         };
-        pos.x = (pos.x - shift_x).max(0);
-        pos.y = (pos.y + top_y).max(0);
+        if shift_x != 0 {
+            pos.x = pos.x.saturating_sub(shift_x).max(0);
+        }
+        if top_y != 0 {
+            pos.y = pos.y.saturating_add(top_y).max(0);
+        }
+        // Offset the original anchor before QR byte padding can put the
+        // first module outside the label, including on recalled formats.
+        if let LabelElement::BarcodeQr(qr) = el {
+            super::qr_payload::resolve_qr_layout(qr);
+        }
     }
 }

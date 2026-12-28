@@ -223,6 +223,33 @@ fn off_page_field_starts_move_to_the_edge_but_reverse_advances_clip() {
 }
 
 #[test]
+fn right_anchored_qr_applies_label_offsets_before_clipping_and_byte_padding() {
+    for &mode in MODES {
+        let qr = "^BQN,2,5^FDQA,1234";
+        // 21 modules occupy 105 dots. The three modules of byte padding
+        // still clip 15 dots on the left after clamping the anchor.
+        let original = render(&format!("^FT30,150,1{qr}"), mode);
+        assert_eq!(bounds(&original), [0, 30, 90, 135]);
+        let lower = render(&format!("^FT30,151,1{qr}"), mode);
+        assert_eq!(bounds(&lower), [0, 31, 90, 136]);
+        for field in [
+            format!("^LT1^FT30,150,1{qr}"),
+            format!("^FT30,150,1{qr}^FS^LT1"),
+            format!("^DFR:Q.ZPL^FS^FT30,150,1{qr}^FS^XZ^XA^LT1^XFR:Q.ZPL"),
+            "^DFR:V.ZPL^FS^FT30,150,1^BQN,2,5^FN1^FS^XZ^XA^LT1^XFR:V.ZPL^FS^FN1^FDQA,1234"
+                .to_owned(),
+        ] {
+            assert!(render(&field, mode) == lower, "{field} {mode:?}");
+        }
+        for (start, shift, expected) in [(130, 20, 110), (30, -40, 70), (30, -100, 130)] {
+            let shifted = render(&format!("^LS{shift}^FT{start},150,1{qr}"), mode);
+            let direct = render(&format!("^FT{expected},150,1{qr}"), mode);
+            assert!(shifted == direct, "shift {shift} from {start}, {mode:?}");
+        }
+    }
+}
+
+#[test]
 fn automatic_typesetting_continues_from_the_opposite_end_of_right_aligned_fields() {
     for &mode in MODES {
         let first = "^FT220,220,1^GSN,40,40^FDA^FS";

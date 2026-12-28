@@ -10,8 +10,8 @@ use crate::elements::barcode_qr::{
 };
 use qrcode::{optimize::Parser, types::Mode};
 
-/// Resolve printer-specific choices after the field data (including any
-/// stored-format substitution) has been decoded.
+/// Resolve the symbol once the payload, substitutions and label offsets
+/// are known. Byte padding can leave a negative origin for the renderer.
 pub(super) fn resolve_qr_layout(qr: &mut BarcodeQrWithData) {
     use QrErrorCorrectionLevel::{H, M, Q};
 
