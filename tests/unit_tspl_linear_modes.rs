@@ -101,3 +101,114 @@ fn malformed_manual_fields_are_reported_before_rendering() {
         );
     }
 }
+
+#[test]
+fn barcode_alignment_uses_bar_width_independently_of_the_caption() {
+    use image::imageops;
+    // Each row uses the same x anchor. Measure the first row at bar
+    // height so the outside UPC digits do not change the anchor.
+    for (kind, data) in [
+        ("128", "1234ABC"),
+        ("128M", "!1051234!100xy"),
+        ("EAN128", "101234"),
+        ("EAN128M", "!105101234"),
+        ("EAN14", "0123456789012"),
+        ("39", "abc"),
+        ("39C", "ABC"),
+        ("39S", "*ABC*"),
+        ("25", "123456"),
+        ("25C", "12345"),
+        ("ITF14", "0123456789012"),
+        ("ITF14", "01234567890128"),
+        ("CODA", "B12-34C"),
+        ("93", "Abc"),
+        ("11", "123-4"),
+        ("25I", "1234"),
+        ("25S", "1234"),
+        ("MSI", "1234"),
+        ("MSIC", "1234"),
+        ("PLESSEY", "ab12"),
+        ("POST", "12345"),
+        ("PLANET", "12345678901"),
+        ("EAN13", "400638133393"),
+        ("EAN8+2", "401234503"),
+        ("UPCA+5", "0421000052651234"),
+        ("UPE+5", "42526151234"),
+    ] {
+        let mut source = String::from("SIZE 128 mm,120 mm\nDIRECTION 1\nCLS\n");
+        let cases = [
+            (3, ""),
+            (3, "0,"),
+            (3, "1,"),
+            (3, "2,"),
+            (3, "3,"),
+            (0, "2,"),
+            (1, "2,"),
+            (2, "2,"),
+        ];
+        for (i, (hri, align)) in cases.into_iter().enumerate() {
+            source.push_str(&format!(
+                "BARCODE 512,{},\"{kind}\",60,{hri},0,2,5,{align}\"{data}\"\n",
+                120 * i + 20
+            ));
+        }
+        source.push_str("PRINT 1\n");
+        let out = render_png(source.as_bytes(), RenderOptions::default())
+            .unwrap_or_else(|e| panic!("{kind} {e}"));
+        let page = image::load_from_memory(&out.bytes).unwrap().into_luma8();
+        let width = page
+            .rows()
+            .nth(68)
+            .unwrap()
+            .enumerate()
+            .filter(|(_, p)| p[0] == 0)
+            .map(|(i, _)| i as u32 + 1)
+            .next_back()
+            .unwrap()
+            - 512;
+        let strip = |i: u32, dx| {
+            imageops::crop_imm(&page, 512 - 30 - dx, i * 120, width + 60, 120).to_image()
+        };
+        let original = strip(0, 0);
+        assert!(width > 0 && width < 480, "{kind}");
+        for (i, dx) in [(1, 0), (2, 0), (3, width / 2), (4, width)] {
+            assert!(
+                original == strip(i, dx),
+                "{kind} at {i}, expected shift {dx}"
+            );
+        }
+
+        // Keep the field centered while changing only the caption.
+        let bars = strip(5, width / 2);
+        let lines = [6, 7, 3].map(|i| strip(i, width / 2));
+        if matches!(kind, "EAN13" | "EAN8+2" | "UPCA+5" | "UPE+5") {
+            // Retail digits stay in fixed cells. Add-ons with a caption
+            // reserve the top half for it, retaining the lower bar pattern.
+            assert!(lines.iter().all(|line| line == &original));
+            assert!(bars != original);
+            let lower = |img| imageops::crop_imm(img, 0, 50, width + 60, 30).to_image();
+            assert!(lower(&bars) == lower(&original), "{kind}");
+            continue;
+        }
+        let starts = lines.map(|line| {
+            assert!(
+                line.rows()
+                    .take(80)
+                    .flatten()
+                    .eq(bars.rows().take(80).flatten()),
+                "{kind}"
+            );
+            line.enumerate_pixels()
+                .filter(|(_, y, p)| *y >= 80 && p[0] < 128)
+                .map(|(x, _, _)| x)
+                .min()
+                .expect("caption should add ink")
+        });
+        let [left, center, right] = starts;
+        assert!(left < center && center < right, "{kind} {starts:?}");
+        assert!(
+            (left + right).abs_diff(2 * center) <= 2,
+            "{kind} {starts:?}"
+        );
+    }
+}

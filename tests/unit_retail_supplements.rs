@@ -14,7 +14,12 @@ fn render(lang: Language, kind: &str, rotation: u32, data: &str, caption: bool) 
         Language::Epl => format!("N\nB40,40,{rotation},{kind},2,4,120,{},\"{data}\"\nP1\n",
             if caption { "B" } else { "N" }
         ),
-        Language::Cpcl => format!("! 0 200 200 480 1\r\nB {kind} 2 1 120 40 40 {data}\r\nPRINT\r\n"),
+        Language::Cpcl => {
+            // A one-dot argument gives two-dot bars. Back up over the
+            // quiet zone so the first primary module starts at x=40.
+            let x = if kind.starts_with("EAN13") { 18 } else if kind.starts_with("EAN8") {26} else {22};
+            format!("! 0 200 200 480 1\r\nB {kind} 1 1 120 {x} 40 {data}\r\nPRINT\r\n")
+        },
         _ => unreachable!(),
     };
     let options = RenderOptions {
@@ -102,30 +107,84 @@ fn main_digit_is_calculated_before_appending_the_supplement() {
 
 #[test]
 fn rotations_preserve_separation_and_the_reading_direction() {
-    for rotation in 0..4 {
-        let img = render(
-            Language::Tspl,
-            "EAN13+5",
-            rotation,
-            "40063813339300123",
-            true,
-        );
-        let upright = match rotation {
-            1 => imageops::rotate270(&img),
-            2 => imageops::rotate180(&img),
-            3 => imageops::rotate90(&img),
-            _ => img,
-        };
-        // Remove white margins so the central scan line always crosses the bars.
-        let (l, t, r, b) = upright
-            .enumerate_pixels()
-            .filter(|(_, _, p)| p[0] < 128)
-            .fold((480, 480, 0, 0), |(l, t, r, b), (x, y, _)| {
-                (l.min(x), t.min(y), r.max(x), b.max(y))
-            });
-        let cropped =
-            imageops::crop_imm(&upright, l - 20, t - 8, r - l + 41, b - t + 17).to_image();
-        verify(cropped, BarcodeFormat::EAN_13, "4006381333931", "00123");
+    use BarcodeFormat::*;
+    for (kind, base, modules, format, expected) in [
+        ("EAN13", "400638133393", 95, EAN_13, "4006381333931"),
+        ("EAN8", "4012345", 67, EAN_8, "40123455"),
+        ("UPCA", "04210000526", 95, UPC_A, "042100005264"),
+        ("UPCE", "425261", 51, UPC_E, "04252614"),
+    ] {
+        for (extra, addon_modules) in [("03", 20), ("00123", 47)] {
+            let code = format!("{kind}+{}", extra.len());
+            let data = format!("{base}{extra}");
+            let width = (modules + 9 + addon_modules) * 2;
+            let mut normal = None;
+            for rotation in 0..4 {
+                let img = render(Language::Tspl, &code, rotation, &data, true);
+                let epl = match kind {
+                    "EAN13" => "E3",
+                    "EAN8" => "E8",
+                    "UPCA" => "UA",
+                    _ => "UE",
+                };
+                let other = render(
+                    Language::Epl,
+                    &format!("{epl}{}", extra.len()),
+                    rotation,
+                    &data,
+                    true,
+                );
+                assert!(img == other, "EPL {code} rotated {rotation}");
+                // Align the whole symbol, including the nine-module gap.
+                // The add-on comes first on the page for 180 and 270 degrees.
+                for (alignment, shift) in [(2, width / 2), (3, width)] {
+                    let (x, y) = if rotation % 2 == 0 {
+                        (40 + shift, 40)
+                    } else {
+                        (40, 40 + shift)
+                    };
+                    let source = format!("SIZE 60 mm,60 mm\nDIRECTION 1\nCLS\nBARCODE {x},{y},\"{code}\",120,2,{},2,4,{alignment},\"{data}\"\nPRINT 1\n", rotation * 90);
+                    let out = render_png(source.as_bytes(), RenderOptions::default()).unwrap();
+                    let other = image::load_from_memory(&out.bytes).unwrap().into_luma8();
+                    assert!(
+                        img == other,
+                        "{code} rotation {rotation}, anchor {alignment}"
+                    );
+                }
+                let upright = match rotation {
+                    1 => imageops::rotate270(&img),
+                    2 => imageops::rotate180(&img),
+                    3 => imageops::rotate90(&img),
+                    _ => img,
+                };
+                // Remove white margins so the central scan line always crosses the bars.
+                let (l, t, r, b) = upright
+                    .enumerate_pixels()
+                    .filter(|(_, _, p)| p[0] < 128)
+                    .fold((480, 480, 0, 0), |(l, t, r, b), (x, y, _)| {
+                        (l.min(x), t.min(y), r.max(x), b.max(y))
+                    });
+                assert!(
+                    l > 0 && t > 0 && r < 479 && b < 479,
+                    "clipped {code} {rotation}"
+                );
+                let ink = imageops::crop_imm(&upright, l, t, r - l + 1, b - t + 1).to_image();
+                if let Some(ref expected) = normal {
+                    assert!(expected == &ink, "{code} rotated {rotation}");
+                } else {
+                    normal = Some(ink);
+                }
+                let cropped = imageops::crop_imm(
+                    &upright,
+                    l.saturating_sub(20),
+                    t.saturating_sub(8),
+                    r - l + 41,
+                    b - t + 17,
+                )
+                .to_image();
+                verify(cropped, format, expected, extra);
+            }
+        }
     }
 }
 

@@ -169,7 +169,7 @@ fn linear_barcodes_map_types_ratio_and_hri() {
     match &label.elements[0] {
         LabelElement::Barcode128(bc) => {
             assert_eq!(bc.barcode.mode, BarcodeMode::Automatic);
-            assert_eq!(bc.width, 2);
+            assert_eq!(bc.width, 3); // CPCL adds one dot after unit conversion.
             assert_eq!(bc.barcode.height, 60);
             assert!(!bc.barcode.line, "HRI off by default");
         }
@@ -194,7 +194,8 @@ fn linear_barcodes_map_types_ratio_and_hri() {
         other => panic!("expected Barcode2of5, got {other:?}"),
     }
 
-    // BARCODE-TEXT flips the human-readable line for subsequent codes.
+    // An explicit BARCODE-TEXT font produces one separately positioned
+    // label. The built-in line must stay off to avoid duplicate text.
     let label = parse_one(
         b"! 0 200 200 400 1\r\n\
           BARCODE-TEXT 7 0 5\r\n\
@@ -203,11 +204,16 @@ fn linear_barcodes_map_types_ratio_and_hri() {
           BARCODE 128 2 1 60 10 120 8412345678\r\n\
           PRINT\r\n",
     );
+    assert_eq!(label.elements.len(), 3);
     match &label.elements[0] {
-        LabelElement::Barcode128(bc) => assert!(bc.barcode.line),
+        LabelElement::Barcode128(bc) => assert!(!bc.barcode.line),
         other => panic!("expected Barcode128, got {other:?}"),
     }
-    match &label.elements[1] {
+    let caption = text_at(&label, 1);
+    assert_eq!(caption.font.name, "7");
+    assert_eq!(caption.position.y, 20 + 60 + 5);
+    assert_eq!(caption.text, "8412345678");
+    match &label.elements[2] {
         LabelElement::Barcode128(bc) => assert!(!bc.barcode.line),
         other => panic!("expected Barcode128, got {other:?}"),
     }
@@ -749,4 +755,44 @@ fn datamatrix_rejects_invalid_decimal_escapes_before_and_after_formatting() {
             assert!(error.contains(expected), "{error}");
         }
     }
+}
+
+#[test]
+fn barcode_annotations_follow_font_units_and_session_state() {
+    let pages = CpclParser::new()
+        .parse(
+            b"! 0 200 200 220 1\r\n\
+        IN-MILLIMETERS\r\nBT 0 2 1.5\r\nIN-DOTS\r\n\
+        B 128 1 1 50 30 20 12345678\r\nPRINT\r\n\
+        ! 0 200 200 400 1\r\nSETMAG 2 1\r\n\
+        VB 128 1 1 50 30 400 12345678\r\nPRINT\r\n\
+        ! 0 200 200 240 1\r\nSETMAG 0 0\r\nBARCODE-TEXT Label.TTF 14 20 6\r\n\
+        B EAN132 1 1 60 10 20 400638133393 03\r\nBT OFF\r\n\
+        B 128 1 1 50 30 140 12345678\r\nPRINT\r\n\
+        ! 0 200 200 160 1\r\nB 128 1 1 50 30 20 12345678\r\nPRINT\r\n",
+        )
+        .unwrap();
+    assert_eq!(pages.len(), 4);
+    assert_eq!(
+        pages.iter().map(|l| l.elements.len()).collect::<Vec<_>>(),
+        [2, 2, 4, 1]
+    );
+    let first = text_at(&pages[0], 1);
+    assert_eq!((first.font.width, first.font.height), (10.0, 18.0));
+    assert_eq!(
+        (first.position.x, first.position.y),
+        (30 + 158 / 2, 20 + 50 + 12)
+    );
+    let second = text_at(&pages[1], 1);
+    assert_eq!(second.font.orientation, FieldOrientation::Rotated270);
+    assert_eq!((second.font.width, second.font.height), (20.0, 18.0));
+    assert_eq!(
+        (second.position.x, second.position.y),
+        (30 + 50 + 12, 400 - 158 / 2)
+    );
+    let pair = text_at(&pages[2], 2);
+    assert_eq!((pair.font.width, pair.font.height), (14.0, 20.0));
+    assert_eq!(pair.position.x, 10 + 2 * 11 + (95 + 9 + 20));
+    assert_eq!(pair.position.y, 20 + 60 + 12 + 6);
+    assert_eq!(pair.text, "400638133393 03");
 }

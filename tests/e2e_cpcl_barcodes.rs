@@ -4,7 +4,11 @@ use labelize::{render_png, Language, RenderOptions};
 use rxing::{helpers::detect_in_luma, BarcodeFormat};
 
 fn render(body: &str) -> GrayImage {
-    let job = format!("! 0 203 203 160 1\r\nPAGE-WIDTH 480\r\n{body}\r\nPRINT\r\n");
+    render_width(body, 480)
+}
+
+fn render_width(body: &str, width: u32) -> GrayImage {
+    let job = format!("! 0 203 203 160 1\r\nPAGE-WIDTH {width}\r\n{body}\r\nPRINT\r\n");
     let options = RenderOptions {
         language: Some(Language::Cpcl),
         dpmm: 8,
@@ -12,7 +16,7 @@ fn render(body: &str) -> GrayImage {
     };
     let png = render_png(job.as_bytes(), options).unwrap();
     let image = image::load_from_memory(&png.bytes).unwrap().into_luma8();
-    assert_eq!(image.dimensions(), (480, 160));
+    assert_eq!(image.dimensions(), (width, 160));
     image
 }
 
@@ -106,4 +110,103 @@ fn unsigned_element_pitches_ignore_the_sign() {
     // Preserve the one-dot minimum for nonzero fractions smaller than a dot.
     assert!(qr("U 0.25") == qr("U 1"));
     assert!(pdf("XD -.25 YD -.75") == pdf("XD 1 YD 1"));
+}
+
+#[test]
+fn linear_widths_and_retail_quiet_zones_are_measured_in_modules() {
+    for (kind, data, quiet, bars, trailing) in [
+        ("EAN13", "400638133393", 11, 95, 7),
+        ("EAN8", "4012345", 7, 67, 7),
+        ("UPCA", "04210000526", 9, 95, 9),
+        ("UPCE", "425261", 9, 51, 7),
+        ("EAN132", "400638133393 03", 11, 95 + 9 + 20, 5),
+        ("UPCA5", "04210000526 00123", 9, 95 + 9 + 47, 5),
+    ] {
+        for m in [1, 2, 3] {
+            let width = (quiet + bars + trailing) * m;
+            for (justify, x) in [
+                ("LEFT", 10),
+                ("CENTER 550", 280 - width / 2),
+                ("RIGHT 550", 550 - width),
+                ("RIGHT 30", 10),
+            ] {
+                let img = render_width(
+                    &format!("{justify}\r\nB {kind} {} 1 60 10 25 {data}", m - 1),
+                    560,
+                );
+                let (l, t, r, b) = ink_bounds(&img);
+                assert_eq!(
+                    (l, t, r),
+                    (x + quiet * m, 25, x + (quiet + bars) * m),
+                    "{kind} {m} {justify}"
+                );
+                assert_eq!(b, 25 + 60 + if kind == "UPCE" { 13 } else { 12 });
+                if kind.ends_with(['2', '5']) {
+                    // The last bar of the add-on reaches the guard baseline.
+                    assert_eq!(img.get_pixel(r - 1, b - 1)[0], 0);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn vertical_barcodes_read_up_from_y_and_center_their_caption() {
+    let cmd = "VB 128 0 1 40 20 145 12345678";
+    let image = render(cmd);
+    assert_eq!(ink_bounds(&image), (20, 66, 60, 145));
+    assert_scan(
+        image::imageops::rotate90(&image),
+        BarcodeFormat::CODE_128,
+        "12345678",
+    );
+    for (align, top) in [("LEFT", 66), ("CENTER 15", 41), ("RIGHT 15", 15)] {
+        let with = render(&format!("{align}\r\nBT 7 0 11\r\n{cmd}"));
+        let bars = image::imageops::crop_imm(&with, 0, 0, 70, 160).to_image();
+        assert_eq!(ink_bounds(&bars), (20, top, 60, top + 79));
+        let text = image::imageops::crop_imm(&with, 70, 0, 410, 160).to_image();
+        let (l, t, r, b) = ink_bounds(&text);
+        assert!(
+            r > l && b > t && (t + b).abs_diff(2 * top + 79) <= 6,
+            "{align}: {l} {t} {r} {b}"
+        );
+    }
+}
+
+#[test]
+fn changing_the_text_offset_moves_only_the_printed_line() {
+    let cmd = "B 128 1 1 50 60 10 12345678";
+    let first = render(&format!("BARCODE-TEXT 0 2 4\r\n{cmd}"));
+    let second = render(&format!("BT 0 2 21\r\n{cmd}"));
+    let blank = render(&format!("BT 0 2 4\r\nBT OFF\r\n{cmd}"));
+    let bars = |img: &GrayImage| image::imageops::crop_imm(img, 0, 0, 480, 60).to_image();
+    assert!(bars(&first) == bars(&blank) && bars(&second) == bars(&blank));
+    let caption = |img: &GrayImage, top| image::imageops::crop_imm(img, 0, top, 480, 60).to_image();
+    assert!(caption(&first, 60) == caption(&second, 77));
+    assert!(caption(&first, 60) != caption(&blank, 60));
+    assert_eq!(ink_bounds(&blank), (60, 10, 218, 60));
+    assert!(blank == render(&format!("B 128 1 1 0 0 0 00\r\n{cmd}")));
+}
+
+#[test]
+fn postnet_spacing_is_independent_of_the_module_width() {
+    for pitch in [1, 2, 3] {
+        for gap in [1, 2, 3, 5] {
+            let img = render(&format!(
+                "RIGHT 400\r\nB POSTNET {} {} 40 10 20 12345",
+                pitch - 1,
+                gap - 1
+            ));
+            let width = 32 * pitch + 31 * gap;
+            assert_eq!(ink_bounds(&img), (400 - width, 20, 400, 60));
+            for x in 400 - width..400 {
+                assert_eq!(
+                    img.get_pixel(x, 58)[0] == 0,
+                    (x - (400 - width)) % (pitch + gap) < pitch
+                );
+            }
+        }
+    }
+    let valid = "B 128 1 1 50 60 10 12345678";
+    assert!(render(&format!("B 128 1 19 20 0 0 123\r\n{valid}")) == render(valid));
 }

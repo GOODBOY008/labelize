@@ -76,6 +76,14 @@ fn header_dpmm(dpi: f64) -> f64 {
     }
 }
 
+/// SETMAG and BARCODE-TEXT carry across labels within the current input.
+#[derive(Clone)]
+struct Persistent {
+    mag_w: f64,
+    mag_h: f64,
+    hri_text: linear::Annotation,
+}
+
 /// One control session (`!` header … PRINT/END/ABORT).
 struct CpclSession {
     explicit_qr_masks: bool,
@@ -93,12 +101,11 @@ struct CpclSession {
     offset_mm: f64,
     height_mm: Option<f64>,
     page_width_mm: Option<f64>,
-    mag_w: f64,
-    mag_h: f64,
+    settings: Persistent,
     justify: Justify,
     /// Justification end point, millimetres from the label origin.
     justify_end_mm: f64,
-    hri_text: bool,
+    vertical_end_mm: f64,
     rotate_deg: f64,
 }
 
@@ -226,8 +233,11 @@ impl CpclParser {
     ) -> Result<Vec<LabelInfo>, String> {
         let mut lines = CpclLines::new(cpcl_data);
         let mut labels = Vec::new();
-        // SETMAG persists across sessions (manual); everything else resets.
-        let mut mag = (1.0f64, 1.0f64);
+        let mut settings = Persistent {
+            mag_w: 1.0,
+            mag_h: 1.0,
+            hri_text: linear::Annotation::Off,
+        };
 
         let mut session: Option<CpclSession> = None;
         let mut line_no = 0usize;
@@ -289,12 +299,13 @@ impl CpclParser {
             // flushed (lenient, same convention as the TSPL tail flush).
             if line.starts_with('!') {
                 if let Some(s) = session.take() {
+                    settings = s.settings.clone();
                     finish_open_session(s, &mut labels, trace, start..end)?;
                 }
                 trace.cursor.opened = Some(start);
                 session = Some(start_session(
                     line,
-                    mag,
+                    settings.clone(),
                     self.dpmm as f64,
                     self.explicit_qr_masks,
                 ));
@@ -308,15 +319,16 @@ impl CpclParser {
             // The trimmed whitespace is valid UTF-8. Align the raw view so
             // TEXT can decode its original bytes after the ASCII command.
             let raw = &raw[text.len() - line.len()..];
-            match parse_line(s, &mut mag, line, raw, &mut lines) {
+            match parse_line(s, line, raw, &mut lines) {
                 Ok(Flow::Continue) => {}
-                Ok(Flow::Flush) => {
+                Ok(action @ (Flow::Flush | Flow::Discard)) => {
                     let s = session.take().unwrap();
-                    flush(s, &mut labels, policy, trace, end)?;
-                }
-                Ok(Flow::Discard) => {
-                    trace.cursor.opened = None;
-                    session.take();
+                    settings = s.settings.clone();
+                    if matches!(action, Flow::Flush) {
+                        flush(s, &mut labels, policy, trace, end)?;
+                    } else {
+                        trace.cursor.opened = None;
+                    }
                 }
                 Err(e) => {
                     if let Some(tag) = lines.missing {
@@ -344,7 +356,12 @@ enum Flow {
     Discard,
 }
 
-fn start_session(line: &str, mag: (f64, f64), dpmm: f64, explicit_qr_masks: bool) -> CpclSession {
+fn start_session(
+    line: &str,
+    settings: Persistent,
+    dpmm: f64,
+    explicit_qr_masks: bool,
+) -> CpclSession {
     let mut s = CpclSession {
         explicit_qr_masks,
         encoding: TextEncoding::default(),
@@ -359,11 +376,10 @@ fn start_session(line: &str, mag: (f64, f64), dpmm: f64, explicit_qr_masks: bool
         offset_mm: 0.0,
         height_mm: None,
         page_width_mm: None,
-        mag_w: mag.0,
-        mag_h: mag.1,
+        settings,
         justify: Justify::Left,
         justify_end_mm: 0.0,
-        hri_text: false,
+        vertical_end_mm: 0.0,
         rotate_deg: 0.0,
     };
 
@@ -411,7 +427,6 @@ fn flush(
 
 fn parse_line(
     s: &mut CpclSession,
-    mag: &mut (f64, f64),
     line: &str,
     raw: &[u8],
     lines: &mut CpclLines,
@@ -454,7 +469,7 @@ fn parse_line(
             parse_barcode(s, rest, raw, cmd == "VBARCODE" || cmd == "VB", lines)
         }
         "BARCODE-TEXT" | "BT" => {
-            s.hri_text = !rest.trim().eq_ignore_ascii_case("off");
+            s.settings.hri_text = linear::Annotation::parse(s, &args)?;
             Ok(Flow::Continue)
         }
         "BOX" => parse_box(s, &args).map(|_| Flow::Continue),
@@ -484,9 +499,8 @@ fn parse_line(
             if h == 0.0 {
                 h = 1.0;
             }
-            *mag = (w, h);
-            s.mag_w = w;
-            s.mag_h = h;
+            s.settings.mag_w = w;
+            s.settings.mag_h = h;
             Ok(Flow::Continue)
         }
         "ROTATE" | "R" => {
@@ -502,14 +516,17 @@ fn parse_line(
             s.rotate_deg = deg;
             Ok(Flow::Continue)
         }
-        "CENTER" => {
-            s.justify = Justify::Center;
+        "CENTER" | "RIGHT" => {
+            s.justify = if cmd == "CENTER" {
+                Justify::Center
+            } else {
+                Justify::Right
+            };
             s.justify_end_mm = justify_end(s, args.first().copied());
-            Ok(Flow::Continue)
-        }
-        "RIGHT" => {
-            s.justify = Justify::Right;
-            s.justify_end_mm = justify_end(s, args.first().copied());
+            s.vertical_end_mm = args
+                .first()
+                .and_then(|v| v.parse().ok())
+                .map_or(0.0, |v| s.y_mm(v));
             Ok(Flow::Continue)
         }
         "LEFT" => {
@@ -544,7 +561,7 @@ fn parse_line(
 /// the page width (PAGE-WIDTH when declared, else the 576-dot mobile
 /// printhead — the common QL/MZ 3-inch class).
 fn justify_end(s: &CpclSession, arg: Option<&str>) -> f64 {
-    if let Some(v) = arg.and_then(|v| v.parse::<f64>().ok()) {
+    if let Some(v) = arg.and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0) {
         return s.x_mm(v);
     }
     s.page_width_mm.unwrap_or_else(|| s.x_mm(576.0))
@@ -566,6 +583,25 @@ fn text_command(name: &str) -> Option<(TextParser, FieldOrientation)> {
     })
 }
 
+fn resident_font(
+    s: &CpclSession,
+    font: &str,
+    size: usize,
+    orientation: FieldOrientation,
+) -> FontInfo {
+    let font_id = super::fonts::resident_font(font, size);
+    FontInfo {
+        resources: None,
+        name: font.to_string(),
+        face: font_id.face,
+        advance_mult: 1.0,
+        dedot_zero: false,
+        width: (font_id.width * s.settings.mag_w * s.dpmm / header_dpmm(s.hdpi)).round(),
+        height: (font_id.height * s.settings.mag_h * s.dpmm / header_dpmm(s.vdpi)).round(),
+        orientation,
+    }
+}
+
 /// `TEXT {font} {size} {x} {y} {data…}` — data is the rest of the line.
 fn parse_text(
     s: &mut CpclSession,
@@ -583,20 +619,10 @@ fn parse_text(
     let x = parse_num(x_tok)?;
     let y = parse_num(y_tok)?;
 
-    let font_id = super::fonts::resident_font(font, size.parse::<usize>().unwrap_or(0));
     let text = TextField {
         flow: Default::default(),
         reverse_print: ReversePrint::default(),
-        font: FontInfo {
-            resources: None,
-            name: font.to_string(),
-            face: font_id.face,
-            advance_mult: 1.0,
-            dedot_zero: false,
-            width: (font_id.width * s.mag_w * s.dpmm / header_dpmm(s.hdpi)).round(),
-            height: (font_id.height * s.mag_h * s.dpmm / header_dpmm(s.vdpi)).round(),
-            orientation,
-        },
+        font: resident_font(s, font, size.parse().unwrap_or(0), orientation),
         position: s.position(x, y),
         alignment: FieldAlignment::Left,
         text: data.to_string(),
@@ -605,6 +631,18 @@ fn parse_text(
     let text = apply_justify(s, text);
     s.elements.push(LabelElement::Text(text));
     Ok(())
+}
+
+// The preview uses an embedded substitute for printer-resident scalable fonts.
+fn scalable_font(width: f64, height: f64, orientation: FieldOrientation) -> FontInfo {
+    FontInfo {
+        name: "CPCL-SCALABLE".to_string(),
+        face: FontFace::CondensedBold,
+        width: width.round() as i32 as f64,
+        height: height.round() as i32 as f64,
+        orientation,
+        ..Default::default()
+    }
 }
 
 /// `SCALE-TEXT {name} {w-pt} {h-pt} {x} {y} {data}` — 72 points per inch.
@@ -631,16 +669,11 @@ fn parse_scale_text(
     let text = TextField {
         flow: Default::default(),
         reverse_print: ReversePrint::default(),
-        font: FontInfo {
-            resources: None,
-            name: "CPCL-SCALABLE".to_string(),
-            face: FontFace::CondensedBold,
-            advance_mult: 1.0,
-            dedot_zero: false,
-            width: (w_pt * mm_per_pt * s.dpmm + 0.5) as i32 as f64,
-            height: (h_pt * mm_per_pt * s.dpmm + 0.5) as i32 as f64,
-            orientation: rotated_by(s.rotate_deg, orientation),
-        },
+        font: scalable_font(
+            w_pt * mm_per_pt * s.dpmm,
+            h_pt * mm_per_pt * s.dpmm,
+            rotated_by(s.rotate_deg, orientation),
+        ),
         position: s.position(x, y),
         alignment: FieldAlignment::Left,
         text: data.to_string(),
@@ -998,17 +1031,22 @@ fn parse_linear_barcode(
     }
     let code = code.to_ascii_uppercase();
     let narrow = parse_num(w_tok)?;
-    let ratio_code = ratio_tok.trim().parse::<i32>().unwrap_or(0);
+    let ratio_code = ratio_tok.trim().parse::<i32>().unwrap_or(-1);
     let height = parse_num(h_tok)?;
     let x = parse_num(x_tok)?;
     let y = parse_num(y_tok)?;
 
     let orientation = orientation_for(vertical);
-    let line = s.hri_text;
-    let height_dots = s.h(height).max(1);
-    let width_dots = s.w(narrow).max(1);
+    let line = matches!(s.settings.hri_text, linear::Annotation::Default);
+    // The 1D width is inclusive. Convert units first, then add one
+    // printer dot. A zero-height command leaves the following field intact.
+    let height_dots = s.h(height);
+    if height_dots <= 0 || narrow < 0.0 || !matches!(ratio_code, 0..=4 | 20..=30) {
+        return Ok(());
+    }
+    let width_dots = s.w(narrow).saturating_add(1);
     let width_ratio = cpcl_ratio(ratio_code);
-    let position = s.position(x, y);
+    let mut position = s.position(x, y);
     let centered = FieldAlignment::Center;
     let field = |position| crate::parsers::linear::LinearField {
         position,
@@ -1019,7 +1057,7 @@ fn parse_linear_barcode(
         caption: line.then_some(centered),
     };
 
-    let element = match code.as_str() {
+    let mut element = match code.as_str() {
         "128" | "128A" | "128B" | "128C" | "128E" | "UCCEAN128" | "UCCEAN128E" => {
             let raw_data = raw
                 .get(rest.len() - data.len()..)
@@ -1074,8 +1112,21 @@ fn parse_linear_barcode(
         }
         "UPCA" | "UPCA2" | "UPCA5" | "UPCE" | "UPCE2" | "UPCE5" | "EAN13" | "EAN132" | "EAN135"
         | "EAN8" | "EAN82" | "EAN85" => {
-            s.elements
-                .extend(linear::retail(field(position), &code, data)?);
+            let (kind, body, suffix) = linear::retail(&code, data)?;
+            let width = kind.dot_width(width_dots, suffix.map_or(0, str::len))?;
+            linear::place_retail(
+                s,
+                &mut position,
+                vertical,
+                kind,
+                width_dots,
+                width,
+                suffix.is_some(),
+            );
+            let full_height = height_dots.saturating_add(kind.guard_height());
+            let text = linear::Annotation::field(s, &position, vertical, width, full_height, data);
+            s.elements.extend(kind.pair(field(position), body, suffix)?);
+            s.elements.extend(text);
             return Ok(());
         }
         "CODABAR" | "CODABAR16" | "NW7" | "NW7HEX" => {
@@ -1118,8 +1169,10 @@ fn parse_linear_barcode(
             data: data.to_string(),
         }
         .into(),
+        // For POSTNET the ratio parameter is the gap in dots minus one.
+        "POSTNET" => field(position).postnet(data, ratio_code as u32 + 1)?,
         other => {
-            use crate::elements::barcode_symbol::{BarcodeKind::*, PostalCode};
+            use crate::elements::barcode_symbol::BarcodeKind::*;
             let kind = match other {
                 "93" => Code93,
                 "MSI" => Msi { check: b'A' },
@@ -1129,7 +1182,6 @@ fn parse_linear_barcode(
                 "PLUS2" if data.len() == 2 => EanSupplement,
                 "PLUS5" if data.len() == 5 => EanSupplement,
                 "PLUS2" | "PLUS5" => return Err(format!("invalid CPCL {other} supplement length")),
-                "POSTNET" => Postal(PostalCode::Postnet),
                 _ => return Err(format!("unsupported CPCL barcode type {other}")),
             };
             if matches!(kind, Msi { .. }) && data.len() > 13 {
@@ -1138,7 +1190,24 @@ fn parse_linear_barcode(
             field(position).symbol(kind, data)?
         }
     };
-    s.elements.push(element);
+    if vertical
+        || s.justify != Justify::Left
+        || matches!(s.settings.hri_text, linear::Annotation::Text { .. })
+    {
+        let (origin, width) = crate::parsers::linear::measure(&mut element)?;
+        linear::place(s, origin, vertical, width);
+        let position = origin.clone();
+        // The decoded words strip subset controls from Code 128 data.
+        let caption = match &element {
+            LabelElement::Barcode128(b) => b.data.as_str(),
+            _ => data,
+        };
+        let text = linear::Annotation::field(s, &position, vertical, width, height_dots, caption);
+        s.elements.push(element);
+        s.elements.extend(text);
+    } else {
+        s.elements.push(element);
+    }
     Ok(())
 }
 
