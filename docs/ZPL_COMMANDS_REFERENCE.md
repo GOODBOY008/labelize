@@ -340,7 +340,7 @@ The following commands are currently implemented in this project:
 - `^BC` - Code 128 with manual, automatic, UCC case and UCC/EAN modes
 - `^BE` - EAN-13
 - `^B8` - EAN-8 (7/8-digit input; check digit recomputed)
-- `^B9` - UPC-E (6/7/11/12-digit input; standard zero-suppression and check digit)
+- `^B9` - UPC-E (6/7/10/11/12-digit input; 10-digit input has no number system and uses 0; standard zero-suppression and check digit)
 - `^BU` - UPC-A (11/12-digit input; Labelary-style 6/5 digit split, all-L left half)
 - `^B2` - Interleaved 2 of 5. The final `Y` requests Mod 10. Alternate
   weights 3 and 1 from the left, append the check, then pad on the left

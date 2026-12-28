@@ -221,6 +221,17 @@ fn upce_eleven_digit_input_compresses() {
 }
 
 #[test]
+fn upce_ten_digit_input_uses_number_system_zero() {
+    // 10 digits are M + P without a number system; they match 11-digit input with a leading 0.
+    let a = upce::encode("2300000451", 100, 2).expect("encode");
+    let b = upce::encode("02300000451", 100, 2).expect("encode");
+    assert_eq!(a.number_system, 0);
+    assert_eq!(a.digits, b.digits);
+    assert_eq!(a.check_digit, b.check_digit);
+    assert_eq!(a.image, b.image);
+}
+
+#[test]
 fn upce_zero_suppression_rules() {
     // M ends 000/100/200 -> e = M1M2M3 P3P4P5
     let sym = upce::encode("012000003457", 100, 2).expect("encode");
