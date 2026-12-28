@@ -247,6 +247,18 @@ fn upce_long_and_short_forms_scan_as_the_same_product() {
 }
 
 #[test]
+fn upce_full_manufacturer_keeps_its_digits_for_out_of_range_products() {
+    // A suffix of 0–4 would decode as a *different manufacturer*.
+    // Labelary maps those product digits to the first representable one.
+    for product in 0..=5 {
+        let sym = upce::encode(&format!("123450000{product}"), 60, 2).unwrap();
+        assert_eq!(scan_upce(&sym), "01234558");
+    }
+    let upper = upce::encode("1234500009", 60, 2).unwrap();
+    assert_eq!(scan_upce(&upper), "01234596");
+}
+
+#[test]
 fn upce_rejects_bad_input_lengths() {
     assert!(upce::encode("12345", 100, 2).is_err());
     assert!(upce::encode("12345678", 100, 2).is_err());

@@ -69,7 +69,10 @@ fn compress(upca: &[u8; 11]) -> (u8, [u8; 6]) {
         (0..=2, 0, 0) => [a, b, x, y, z, c],
         (_, 0, 0) => [a, b, c, y, z, 3],
         (_, _, 0) => [a, b, c, d, z, 4],
-        _ => [a, b, c, d, e, z],
+        // With all five manufacturer digits present, 0–4 would select a
+        // different expansion rule. Labelary uses 5 for these out-of-range
+        // products. Valid product digits (5–9) pass through unchanged.
+        _ => [a, b, c, d, e, z.max(5)],
     };
     (ns, digits)
 }

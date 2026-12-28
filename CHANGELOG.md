@@ -17,7 +17,11 @@ that compensated for UPC-E compression or adjusted text around retail symbols.
   failed to render and the second scanned as `02304519`. The short input
   `234574` now prints check digit 9 and scans as `02345749`. Its previous
   parity failed decoding. Existing six-, seven-, eleven- and twelve-digit
-  calls still work.
+  calls still work. Validate the product range before printing. With no
+  trailing manufacturer zero, only products 00005 through 00009 fit.
+  Labelize follows Labelary for out-of-range values in this case and
+  raises a final product digit below 5 to 5. Use `^BU` to preserve a
+  product that cannot be represented in UPC-E.
 - ZPL `^BE`, `^B8` and `^BU` now print full-width digits below one- and
   two-dot modules. The compact twelve-dot guard layout in other languages
   keeps its existing digit widths. Above-bar EAN/UPC supplements, including
