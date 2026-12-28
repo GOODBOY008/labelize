@@ -11,8 +11,8 @@
 //! | `0`        | Roboto Flex / Condensed Bold| scalable, FONT0_* tuning     |
 //! | `1`        | DejaVu Sans Mono           | FONT1_* tuning               |
 //! | `A`, `C`   | DejaVu Sans Mono           | bitmap 7/6 cap correction    |
-//! | `B`        | DejaVu Sans Mono Bold      | bitmap 1.59 cap correction   |
-//! | `D`        | DejaVu Sans Mono Bold      | bitmap 7/6 cap correction    |
+//! | `B`        | DejaVu Sans Mono Bold      | bitmap full-height caps      |
+//! | `D`        | DejaVu Sans Mono           | bitmap 7/6 cap correction    |
 //! | `K`        | DejaVu Sans Mono           | plain (no bitmap correction) |
 //! | `P`–`V`    | DejaVu Sans Mono Bold      | resident-matrix 0.85 model   |
 //!
@@ -61,7 +61,7 @@ use common::render_helpers;
 fn font_data(letter: &str) -> &'static [u8] {
     match letter {
         "0" => assets::FONT_ZERO_SUBSTITUTE,
-        "B" | "D" | "P" | "Q" | "R" | "S" | "T" | "U" | "V" => assets::FONT_DEJAVU_SANS_MONO_BOLD,
+        "B" | "P" | "Q" | "R" | "S" | "T" | "U" | "V" => assets::FONT_DEJAVU_SANS_MONO_BOLD,
         _ => assets::FONT_DEJAVU_SANS_MONO,
     }
 }
@@ -125,7 +125,14 @@ fn render_field(letter: &str, orientation: char, ch: char, h: u32, w: u32) -> us
 
 fn render_field_img(letter: &str, orientation: char, ch: char, h: u32, w: u32) -> image::RgbaImage {
     let zpl = format!("^XA\n^CI28\n^FO120,70^A{letter}{orientation},{h},{w}^FD{ch}^FS\n^XZ\n");
-    let png = render_helpers::render_zpl_to_png(&zpl, small_options());
+    let mut options = small_options();
+    if letter == "B" && ch.to_uppercase().count() > 1 {
+        // Uppercase expansion can occupy three 45-dot cells (e.g. ΐ).
+        // Leave room beyond (120,70) to test rotation without page clipping.
+        options.label_width_mm = 36.0;
+        options.label_height_mm = 28.0;
+    }
+    let png = render_helpers::render_zpl_to_png(&zpl, options);
     image::load_from_memory(&png)
         .expect("decode png")
         .to_rgba8()
@@ -744,7 +751,11 @@ fn fb_deep_descent_on_last_line_survives_rotation() {
         };
         let normal = render('N');
         let n_ink = ink_count(&normal);
-        assert!(n_ink > 100, "^A{letter} ˎˎˎ rendered only {n_ink} ink px");
+        // Regular and bold faces have different stroke weights. Each of
+        // the three lines must preserve a full standalone glyph.
+        let single = render_field(letter, 'N', 'ˎ', 36, 32);
+        assert!(single > 0, "^A{letter} ˎ rendered blank");
+        assert_eq!(n_ink, 3 * single, "^A{letter} lost deep-descent ink");
         for &o in &['R', 'I', 'B'] {
             let rotated = render(o);
             assert_eq!(

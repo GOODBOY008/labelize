@@ -39,6 +39,67 @@ fn bounds(image: &GrayImage) -> [u32; 4] {
 }
 
 #[test]
+fn centered_blocks_measure_the_word_separator_only_when_present_or_available() {
+    for &mode in MODES {
+        let start = |width, gap, text: &str| {
+            let field = format!("^FO10,40^A0N,60^FPH,{gap}^FB{width},2,0,C^FD{text}");
+            bounds(&render(&field, mode))[0]
+        };
+        // Same half-space shift as in the 500-dot example, on a smaller page.
+        let plain = start(250, 0, "Centred");
+        assert!(plain.abs_diff(36) <= 1);
+        assert_eq!(start(250, 0, "Centred\\&"), plain + 9);
+        assert_eq!(start(250, 0, "Centred \\&"), plain);
+        assert_eq!(start(250, 0, "Centred "), plain);
+        assert_eq!(start(250, 0, "Centred  "), plain - 9);
+        assert_eq!(start(195, 0, "Centred"), start(195, 0, "Centred\\&"));
+        assert_eq!(start(250, 4, "Centred\\&"), start(250, 4, "Centred") + 11);
+        assert_eq!(start(250, 0, "A B"), start(250, 0, "A  B") + 9);
+        let marked = render(
+            "^CI27^FO0,40^A0N,65,55^FB408,1,0,C^FH^FDPRIORITY MAIL_AE",
+            mode,
+        );
+        assert!(bounds(&marked)[0].abs_diff(14) <= 1);
+        for orientation in ['N', 'R', 'I', 'B'] {
+            let block = format!("^FO60,80^A0{orientation},60^FB250,1,0,C^FDCentred");
+            let plain = bounds(&render(&block, mode));
+            let hard = bounds(&render(&format!("{block}\\&"), mode));
+            let delta = (
+                hard[0] as i32 - plain[0] as i32,
+                hard[1] as i32 - plain[1] as i32,
+            );
+            let expected = match orientation {
+                'N' => (9, 0),
+                'R' => (0, 9),
+                'I' => (-9, 0),
+                _ => (0, -9),
+            };
+            assert_eq!(delta, expected, "{orientation} {mode:?}");
+        }
+    }
+}
+
+#[test]
+fn bitmap_letters_use_their_body_matrix_and_share_regular_outlines() {
+    for &mode in MODES {
+        let b = render("^FO20,20^ABN,33,21^FDFont B 123", mode);
+        let [left, _, right, _] = bounds(&b);
+        assert_eq!((left, right - left), (20, 265));
+        for orientation in ['N', 'R', 'I', 'B'] {
+            let sample = |face| {
+                render(
+                    &format!("^FO80,80^A{face}{orientation},36,20^FDRegular 123"),
+                    mode,
+                )
+            };
+            assert!(sample('C') == sample('D'), "{orientation} {mode:?}");
+        }
+        let high = render("^FO20,20^ACN,300,20^FDx", mode);
+        assert!(high == render("^FO20,20^ACN,180,20^FDx", mode));
+    }
+}
+
+#[test]
 fn right_justified_text_uses_the_displayed_width_or_the_baseline_end() {
     // Substitute letter outlines can differ by a few dots at the edges.
     for &mode in MODES {
@@ -99,7 +160,7 @@ fn right_justification_uses_the_page_edge_or_the_rotated_baseline() {
                 "~DGR:T.GRF,2,2,FFFF^FT220,220,1^XGR:T.GRF,3,2",
                 [172, 218, 220, 220],
             ),
-            ("^FO5,10,1^GFA,2,2,2,FFFF", [0, 10, 5, 11]),
+            ("^FO5,10,1^GFA,2,2,2,FFFF", [0, 10, 16, 11]),
             (
                 "^DFR:B.ZPL^FS^FT220,220,1^BY2^BCN,60,N^FN1^FS^XZ\
                  ^XA^XFR:B.ZPL^FS^FN1^FD1234",
@@ -119,6 +180,44 @@ fn right_justification_uses_the_page_edge_or_the_rotated_baseline() {
             let actual = render(&format!("{anchor}{shape}"), mode);
             let expected = render(&format!("{origin}{shape}"), mode);
             assert!(actual == expected, "{shape} {mode:?}");
+        }
+    }
+}
+
+#[test]
+fn off_page_field_starts_move_to_the_edge_but_reverse_advances_clip() {
+    for &mode in MODES {
+        for (field, expected) in [
+            ("^FO50,140,1^BY2^BCN,80,N^FD1234", [0, 140, 158, 220]),
+            ("^FO50,260,1^BXN,8,200^FD1234", [0, 260, 80, 340]),
+            ("^FO30,30,1^BY2^BCR,80,N^FD1234", [0, 30, 30, 188]),
+            ("^FO30,30,1^BY2^BCI,80,N^FD1234", [0, 30, 30, 110]),
+            ("^FO30,30,1^BY2^BCB,80,N^FD1234", [0, 30, 80, 188]),
+            ("^FT30,30,1^BY2^BCN,80,N^FD1234", [0, 0, 158, 80]),
+            ("^FT30,30,1^BY2^BCR,80,N^FD1234", [30, 0, 110, 158]),
+            ("^FT30,30,1^BY2^BCI,80,N^FD1234", [30, 30, 188, 110]),
+            ("^FT30,30,1^BY2^BCB,80,N^FD1234", [0, 30, 80, 188]),
+            ("^FT30,30^BY2^BCI,80,N^FD1234", [0, 30, 30, 110]),
+            ("^FT30,30^BY2^BCB,80,N^FD1234", [0, 0, 80, 30]),
+            // A QR field also includes three modules of byte padding.
+            ("^FT30,30,1^BQN,2,5^FDQA,1234", [0, 0, 90, 90]),
+            ("^FT5,1,1^GFA,4,4,2,FFFFFFFF", [0, 0, 16, 2]),
+            ("~DGR:T.GRF,2,2,FFFF^FT5,1,1^XGR:T.GRF,3,2", [0, 0, 48, 2]),
+        ] {
+            assert_eq!(bounds(&render(field, mode)), expected, "{field} {mode:?}");
+        }
+        for (anchor, origin, content) in [
+            ("^FO50,20,1", "^FO0,20", "^GB200,60,4"),
+            ("^FT300,30", "^FO300,0", "^GB200,60,4"),
+            ("^FT30,30,1", "^FO0,0", "^GC80,4"),
+            ("^FT30,30,1", "^FO0,0", "^GE100,80,4"),
+            ("^FT30,30,1", "^FO0,0", "^GD100,80,4"),
+            ("^FT30,30,1", "^FO0,0", "^BY2^BCN,80,N^FD1234"),
+            ("^FO50,260,1", "^FO0,260", "^BXN,8,200^FD1234"),
+        ] {
+            let actual = render(&format!("{anchor}{content}"), mode);
+            let expected = render(&format!("{origin}{content}"), mode);
+            assert!(actual == expected, "{anchor}{content} {mode:?}");
         }
     }
 }

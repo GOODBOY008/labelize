@@ -12,6 +12,7 @@ pub const FIXED_REFERENCES: &[(&str, &str, f64)] = &[
     ("zpl", "zpl_spec_field_reverse", 0.0),
     ("zpl", "zpl_spec_by_defaults", 0.0),
     ("zpl", "ean_upc_guards", 0.0),
+    ("zpl", "field_edges", 0.0),
     ("zpl", "postal_plessey_widths", 0.0),
     ("zpl", "upce_compression", 0.0),
     ("tspl", "tspl_bitmap_hex", 0.0),

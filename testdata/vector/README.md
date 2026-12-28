@@ -14,6 +14,14 @@ Pixel changes are confined to the human-readable line under each barcode.
 The decoded payloads, PDF structure expectations and external printer
 references are unchanged.
 
+The bitmap font correction for [#231](https://github.com/GOODBOY008/labelize/issues/231)
+refreshes the 1× and 3× scene and PDFium snapshots for `labels-fedex-001`.
+Font D now accounts for 167 painted runs in regular DejaVu Sans Mono.
+The 56 font B runs keep the bold face with corrected bearings. Rendering
+the same job without its B and D fields produced identical old and new
+images at both scales. PDF text, Code 128 and PDF417 payloads, and the
+independent Labelary capture are unchanged.
+
 `cases.json` selects twelve cases spanning all five languages: native glyph
 placement, source bitmap QR/barcodes, shipping labels, crossing EPL lines,
 TSPL physical dimensions and compositing, CPCL barcodes, DPL bottom-origin

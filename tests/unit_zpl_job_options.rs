@@ -63,9 +63,63 @@ fn copy_limit_is_cumulative_and_checked_before_expansion() {
 }
 
 #[test]
+fn format_end_finishes_only_the_pending_field_once() {
+    use labelize::elements::label_element::LabelElement;
+
+    let labels = ZplParser::new()
+        .parse_with_options(
+            b"^XA^FO40,40^A0N,60^FDFirst^FS^FO40,140^A0N,60^FDLast\r\n^XZ\
+              ^XA^XZ^XA^FO0,0^GB80,80,2^XZ\
+              ^XA^FDExplicit^FS^XZ^CC!!XA!FH!FVEscaped_5EXZ!xz",
+            options(),
+        )
+        .unwrap();
+    assert_eq!(labels.len(), 4);
+    assert_eq!(labels[0].elements.len(), 2);
+    assert!(matches!(
+        &labels[1].elements[..],
+        [LabelElement::GraphicBox(_)]
+    ));
+    assert_eq!(labels[2].elements.len(), 1);
+    assert_eq!(labels[3].elements.len(), 1);
+    for (page, index, text) in [
+        (0, 0, "First"),
+        (0, 1, "Last"),
+        (2, 0, "Explicit"),
+        (3, 0, "Escaped^XZ"),
+    ] {
+        let LabelElement::Text(field) = &labels[page].elements[index] else {
+            panic!("expected text on page {page}");
+        };
+        assert_eq!(field.text, text);
+    }
+}
+
+#[test]
+fn implicit_field_end_precedes_format_storage_recall_and_copy_expansion() {
+    use labelize::elements::label_element::LabelElement;
+    let labels = ZplParser::new()
+        .parse_with_options(
+            b"^XA^DFR:END.ZPL^FS^FO40,140^A0N,60^FN7^XZ\
+              ^XA^XFR:END.ZPL^FS^FN7^FDLast^XZ\
+              ^XA^PQ2^FO10,20^SN08,1,Y^XZ",
+            options(),
+        )
+        .unwrap();
+    assert_eq!(labels.len(), 3);
+    for (label, expected) in labels.iter().zip(["Last", "08", "09"]) {
+        let [LabelElement::Text(field)] = &label.elements[..] else {
+            panic!("expected a single text field");
+        };
+        assert_eq!(field.text, expected);
+    }
+}
+
+#[test]
 fn complete_jobs_reject_partial_or_nested_formats() {
     for source in [
         b"^XA^FDpartial^FS".as_slice(),
+        b"^XA^FDpartial",
         b"^XA^XA^FDnested^FS^XZ",
         b"^XZ",
     ] {

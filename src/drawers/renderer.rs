@@ -45,6 +45,8 @@ static FONT_DEJAVU_MONO: &[u8] = crate::assets::FONT_DEJAVU_SANS_MONO;
 #[derive(Clone, Copy)]
 struct SubstMetrics {
     f0: bool,
+    /// Place ink at the cell's left edge, with the natural gap after it.
+    left_align_ink: bool,
     adv_mult: f32,
     dedot_zero: bool,
     character_spacing: f32,
@@ -75,6 +77,7 @@ impl SubstMetrics {
     /// bitmap zero de-dotting.
     const PLAIN: Self = SubstMetrics {
         f0: false,
+        left_align_ink: false,
         adv_mult: 1.0,
         dedot_zero: false,
         character_spacing: 0.0,
@@ -554,14 +557,14 @@ impl BitmapRows<'_> {
         let ch = i64::from(canvas_height);
         let mut x = i64::from(position.x) + offset_x;
         if position.right_anchored {
-            x -= width * mx;
+            x = (x - width * mx).max(0);
         }
         let mut y = i64::from(position.y);
         if position.from_bottom {
             y = ch - y - height * my;
         }
         if position.calculate_from_bottom {
-            y -= height * my;
+            y = (y - height * my).max(0);
         }
 
         (x, y, width, height, mx, my)
@@ -662,7 +665,7 @@ fn font0_ink_adjust(
 /// Scale, pen shifts and glyph id for drawing `ch`'s outline in a layout walk:
 /// font 0 applies the ink calibration plus the curly-quote shape substitution
 /// (Labelary's font-0 substitute draws `'`/`` ` ``/`"` as `’`/`‘`/`“`);
-/// every other face draws the glyph untouched. Advances and kerning stay
+/// a left-aligned cell removes the substitute bearings. Advances and kerning stay
 /// keyed on the original character's metrics either way.
 #[inline]
 fn outline_placement(
@@ -673,6 +676,20 @@ fn outline_placement(
     scale: PxScale,
     width_ratio: f32,
 ) -> (PxScale, f32, f32, ab_glyph::GlyphId) {
+    if m.left_align_ink {
+        // The nine-dot advance includes the two-dot gap. Scale the
+        // outline as an eleven-dot cap at the horizontal magnification,
+        // keeping the advance and vertical magnification independent.
+        let cap = FontFace::BitmapBold.cap_scale() as f32;
+        let ink = PxScale {
+            x: font.as_scaled(scale).h_advance(glyph_id) * (11.0 / 9.0) * cap,
+            y: scale.y,
+        };
+        let scaled = font.as_scaled(ink);
+        let dx = -scaled.h_side_bearing(glyph_id);
+        let dy = ink.y / cap - scaled.ascent();
+        return (ink, dx, dy, glyph_id);
+    }
     if !m.f0 {
         return (scale, 0.0, 0.0, glyph_id);
     }
@@ -819,32 +836,41 @@ fn measure_text_width_with_superscript(
     width
 }
 
-/// Alignment uses the full pen advance, including the final extra gap. Keep
-/// the zero-gap font calibration unchanged while applying the extra separator
-/// contribution of centred, word-wrapped text relative to that baseline.
+/// Keep the pen measurement separate from the drawn text. A centred
+/// word-wrapped line includes its separator in the advance. At the end
+/// of the field the separator is implicit, provided there is room. An
+/// explicit line break consumes only the spaces preceding it.
 fn block_alignment_width(
-    text: &str,
+    line: &WrappedLine,
+    source: &str,
     font: &FontRef,
     scale: PxScale,
     m: SubstMetrics,
     block: &crate::elements::field_block::FieldBlock,
 ) -> f32 {
-    let mut width = measure_text_width(text, font, scale, m);
-    if text.is_empty() {
+    if line.text.is_empty() {
+        return 0.0;
+    }
+    let width =
+        measure_text_width_with_superscript(&line.text, font, scale, m) + m.character_spacing;
+    if !block.centers_word_separators() {
         return width;
     }
-    width += m.character_spacing;
-    if block.alignment == crate::elements::text_alignment::TextAlignment::Center
-        && m.character_spacing != 0.0
-    {
-        let space = measure_text_width(" ", font, scale, m);
-        if width + space + m.character_spacing <= block.max_width as f32 {
-            width += m.character_spacing;
-        } else {
-            width -= space;
+    let tail = &source[line.source_end..];
+    let rest = tail.trim_start_matches(' ');
+    let spaces = tail.len() - rest.len();
+    let space = measure_text_width(" ", font, scale, m) + m.character_spacing;
+    let limit = block.max_width as f32;
+    if rest.is_empty() {
+        let padded = width + space * spaces.max(1) as f32;
+        if padded <= limit {
+            return padded;
         }
+        return width.min(limit);
     }
-    width
+    // A separator that forced a wrap can extend past the available space.
+    // The first character then starts at the block's left edge.
+    (width + space * spaces as f32).min(limit)
 }
 
 /// Ink extents of `text` as `draw_text_snapped` lays it out, pen-relative:
@@ -1068,19 +1094,6 @@ fn dedotted_pixels(g: &ab_glyph::OutlinedGlyph) -> Vec<bool> {
     ink.iter().zip(&keep).map(|(&i, &k)| i && !k).collect()
 }
 
-fn word_wrap(
-    text: &str,
-    font: &FontRef,
-    scale: PxScale,
-    block: &crate::elements::field_block::FieldBlock,
-    m: SubstMetrics,
-) -> Vec<String> {
-    word_wrap_details(text, font, scale, block, m)
-        .into_iter()
-        .map(|line| line.text)
-        .collect()
-}
-
 struct WrappedLine {
     text: String,
     trailing_word_space: bool,
@@ -1094,7 +1107,7 @@ fn source_range(source: &str, slice: &str) -> std::ops::Range<usize> {
     start..start + slice.len()
 }
 
-fn word_wrap_details(
+fn word_wrap(
     text: &str,
     font: &FontRef,
     scale: PxScale,
@@ -1122,8 +1135,13 @@ fn word_wrap_details(
         for word in words {
             let word_range = source_range(text, word);
             if !current_line.is_empty() {
-                let test = format!("{} {}", current_line, word);
-                if measure_text_width(&test, font, scale, m) <= max_width {
+                let gap = if block.centers_word_separators() {
+                    &text[source_end..word_range.start]
+                } else {
+                    " "
+                };
+                let test = format!("{current_line}{gap}{word}");
+                if measure_text_width_with_superscript(&test, font, scale, m) <= max_width {
                     current_line = test;
                     source_end = word_range.end;
                     continue;
@@ -1134,12 +1152,15 @@ fn word_wrap_details(
                     source_end,
                 });
             }
-            if block.wrap_long_words && measure_text_width(word, font, scale, m) > max_width {
+            if block.wrap_long_words
+                && measure_text_width_with_superscript(word, font, scale, m) > max_width
+            {
                 for (offset, ch) in word.char_indices() {
                     let previous_len = current_line.len();
                     current_line.push(ch);
                     if previous_len > 0
-                        && measure_text_width(&current_line, font, scale, m) > max_width
+                        && measure_text_width_with_superscript(&current_line, font, scale, m)
+                            > max_width
                     {
                         current_line.truncate(previous_len);
                         lines.push(WrappedLine {
@@ -1292,21 +1313,20 @@ fn resolve_fixed_origin(element: &LabelElement, canvas_h: u32) -> Option<LabelEl
     let needs_shift =
         |p: &LabelPosition| p.from_bottom || p.calculate_from_bottom || p.right_anchored;
     let shift = |p: &mut LabelPosition, w: i32, h: i32| {
-        let (dx, dy) = field_anchor(
-            w,
-            h,
-            FieldOrientation::Normal,
-            p.calculate_from_bottom,
-            p.right_anchored,
-        );
         *p = LabelPosition {
-            x: p.x.saturating_sub(dx),
+            x: if p.right_anchored {
+                p.x.saturating_sub(w).max(0)
+            } else {
+                p.x
+            },
             // A bottom-of-page origin already anchors the lower edge,
             // including lines that also request bottom alignment.
             y: if p.from_bottom {
                 top_from_bottom(canvas_h, p.y, h)
+            } else if p.calculate_from_bottom {
+                p.y.saturating_sub(h).max(0)
             } else {
-                p.y.saturating_sub(dy)
+                p.y
             },
             ..Default::default()
         };
@@ -1411,13 +1431,15 @@ fn adjust_typeset_position(
     );
     let mut x = pos.x.saturating_sub(dx);
     let mut y = y.saturating_sub(dy);
-    // Barcodes clamp the height axis at the media edge. The advance axis
-    // can still overhang the page and must clip in place.
-    if pos.calculate_from_bottom {
-        match ori {
-            FieldOrientation::Normal => y = y.max(0),
-            FieldOrientation::Rotated270 => x = x.max(0),
-            _ => {}
+    // Clamp a back-calculated start to the media edge. A field that
+    // reads towards the edge can still end off the page and clip there.
+    if !pos.from_bottom {
+        use FieldOrientation::*;
+        if dx > 0 && matches!(ori, Normal | Rotated270) {
+            x = x.max(0);
+        }
+        if dy > 0 && matches!(ori, Normal | Rotated90) {
+            y = y.max(0);
         }
     }
 

@@ -195,7 +195,9 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `barcode128_mode_u` | Font metrics |
 | `barcode128_rotated` | Sub-pixel positioning |
 | `bitmap_font_advance` | The A–H rows `HHHHHHHHHH 0000000000` check cell advances at 1× (C=12, E=20, F=16, G=48, H=19 dots). E and H use plain zeros. Other fonts use dotted zeros. Substitute glyph shapes differ. |
-| `cf_font_designator` | ^CF default font metrics |
+| `bitmap_font_cells` | Width and height selection, fixed-cell advances and the magnification ceiling. The regular C and D substitutes have different outlines from Labelary. |
+| `block_centering` | Automatic and explicit line endings, wraps, multiple spaces, spacing and a right-aligned control. Local tests pin the half-space shift independently of glyph shapes. |
+| `cf_font_designator` | The first character selects font B. The first comma introduces the height. |
 | `cf_font_no_orientation` | ^CF default font metrics |
 | `cjk_font0_ci28` | With `^CI28`, font 0 advances through blank CJK glyphs like Labelary. See `tuning::FONT0_MISSING_GLYPH_ADVANCE_EM`. The Latin prefix has different font metrics. |
 | `code128_invocations` | Literal escapes, functions, subset switches and shifts. Differences remain in the captions. |
@@ -213,6 +215,7 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `encodings_013` | Character encoding |
 | `fb_bitmap_line_pitch` | Multiline `^FB` in A/C/D/E/F. A unit test checks the line pitch. Cell advances and zero dots match Labelary, with remaining differences in glyph shapes and ink widths. |
 | `fb_single_line_overflow` | A long identifier wraps at character boundaries and overprints the last `^FB` line. Font metrics still differ. |
+| `field_edges` | Exact masks for graphics and barcodes whose origins reach the left or top edge, including rotated clipping controls. |
 | `field_parameters` | Independent Labelary capture for fonts 0/A, H/R/V and signed spacing. Font A magnifies its five-dot body before adding its natural gap. Geometry tests check glyph origins and displacements separately from substitute shapes and bearings. |
 | `fo_lenient_coord` | ^FO coordinate parsing leniency |
 | `font0_latin_ext_a` | Issue #65 covers Ă ă Đ đ Ţ ţ in the Roboto Condensed subset. Ș ș Ț ț Ħ ħ stay blank with calibrated advances on both sides. |
@@ -236,6 +239,7 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `ge_ellipse` | The `^GE` ring matches. The Labelary rasterizer cap differs slightly. |
 | `gs` | Graphic symbol font |
 | `gs1_modes` | Shipping case, GTIN and SSCC checks with grouped and rotated captions |
+| `implicit_field_end` | Both lines must print when only the first has `^FS`. The remaining differences come from font 0 outlines. |
 | `inpost_qr` | Isolated InPost pickup code, version 3-Q |
 | `linear_captions` | Code 11 and Code 93 guards, checks, Codabar start/stop letters and Plessey ratios. Residual differences are in the digit and symbol outlines. |
 | `linear_checks` | Interleaved 2 of 5 Mod 10 and Code 39 Mod 43 with captions and rotations |

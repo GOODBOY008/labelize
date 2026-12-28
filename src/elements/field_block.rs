@@ -16,6 +16,12 @@ pub struct FieldBlock {
 }
 
 impl FieldBlock {
+    /// Word-wrapped, overprinting blocks centre the word separators along
+    /// with the words. Alignment-only and height-bounded blocks centre ink.
+    pub(crate) fn centers_word_separators(&self) -> bool {
+        self.alignment == TextAlignment::Center && self.wrap_long_words && self.overwrite_last_line
+    }
+
     pub(crate) fn line_limit(&self) -> usize {
         if self.overwrite_last_line {
             usize::MAX
