@@ -1,6 +1,7 @@
 //! Standalone client with no CLI, HTTP, serde or runtime dependency.
 use labelize::job::{
-    prepare, prepare_with_report, AnalysisTarget, JobOptions, MediaPolicy, Source,
+    prepare, prepare_with_integrity, prepare_with_report, AnalysisTarget, JobOptions, MediaPolicy,
+    Source,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -68,6 +69,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &data[error.bytes.unwrap()],
         b"^B7N,5,2,3,3,Y^FD123456789012345^FS"
     );
+    let loss = prepare_with_integrity(data, &opts, &target).unwrap_err();
+    assert_eq!(loss.error.code, "job.page_loss");
+    assert_eq!(loss.context.expected_pages, Some(4));
+    assert_eq!(loss.context.missing_pages, [2, 3]);
+    let visible = b"^XA^FO20,10^B7N,5,2,3,3,Y^FD123456789012345^FS^FO1,1^GB40,40,5^FS^PQ2^XZ";
+    let reviewed = prepare_with_integrity(visible, &opts, &target)?;
+    assert_eq!(reviewed.report().capacity_fields, 1);
+    assert_eq!(reviewed.report().missing_barcodes, 2);
+    assert_eq!(
+        reviewed.report().pages[0].omissions[0].reason,
+        "barcode.capacity"
+    );
+    assert_eq!(reviewed.layout().summary.outside_barcodes, 0);
     println!("{} x {} dots", geometry.width_dots, geometry.height_dots);
     Ok(())
 }

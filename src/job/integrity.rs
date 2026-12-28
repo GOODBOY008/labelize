@@ -45,11 +45,18 @@ impl PrintPlan {
             return Err("Unexpected extra pages in the print job.".into());
         }
 
+        // Only the new API can prove that each affected page still has ink.
+        // Legacy callers have no way to represent this additional loss.
+        if trace.verify_integrity {
+            trace.parsed_pages = Some(index);
+            return Ok(());
+        }
+
         // The v2 protocol cannot express consent to an omitted barcode.
         // Fail closed and locate the first affected run, even if there is
         // other ink. A later substitution or recall may have different data.
         for (index, page) in trace.pages.iter().enumerate() {
-            let Some(span) = &page.omitted_pdf417 else {
+            let Some(omission) = page.omitted_pdf417.first() else {
                 continue;
             };
             let first = index + 1;
@@ -57,7 +64,7 @@ impl PrintPlan {
                 + trace.pages[first..]
                     .iter()
                     .take_while(|p| {
-                        p.format == page.format && p.omitted_pdf417.as_ref() == Some(span)
+                        p.format == page.format && p.omitted_pdf417.first() == Some(omission)
                     })
                     .count();
             let location = if last == first {
@@ -65,7 +72,9 @@ impl PrintPlan {
             } else {
                 format!("pages {first}-{last}")
             };
-            trace.cursor.fail("job.invalid", first, span.clone());
+            trace
+                .cursor
+                .fail("job.invalid", first, omission.bytes.clone());
             return Err(format!(
                 "Label {} cannot fit PDF417 on {location} of {output_pages}. Check data length, rows, columns and error correction.",
                 page.format

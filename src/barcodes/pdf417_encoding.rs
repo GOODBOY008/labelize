@@ -430,6 +430,15 @@ pub struct Pdf417Symbol {
     pub rows: Vec<Vec<bool>>,
 }
 
+/// Preserve the cause at the point where the encoder decides feasibility.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum SymbolError {
+    #[error("PDF417: empty content")]
+    Empty,
+    #[error("{0}")]
+    Capacity(String),
+}
+
 /// Compute the shape before padding or allocating any image. Row and
 /// column hints may be adjusted for frontends that allow a taller symbol.
 fn prepare_symbol(
@@ -438,13 +447,15 @@ fn prepare_symbol(
     column_count: i32,
     row_count: i32,
     binary_compaction: bool,
-) -> Result<(Vec<u16>, u32, usize, usize), String> {
+) -> Result<(Vec<u16>, u32, usize, usize), SymbolError> {
     if data.is_empty() {
-        return Err("PDF417: empty content".into());
+        return Err(SymbolError::Empty);
     }
     // Even pure numeric compaction can encode at most 2710 digits.
     if data.len() > 2710 {
-        return Err("PDF417: input exceeds symbol capacity".into());
+        return Err(SymbolError::Capacity(
+            "PDF417: input exceeds symbol capacity".into(),
+        ));
     }
     let payload = if binary_compaction {
         let mut words = Vec::new();
@@ -469,9 +480,9 @@ fn prepare_symbol(
 
     let total = payload.len() + 1 + ecc_count as usize;
     if total > 928 {
-        return Err(format!(
+        return Err(SymbolError::Capacity(format!(
             "PDF417: {total} codewords exceed 928-codeword limit"
-        ));
+        )));
     }
 
     let mut cols = column_count.clamp(0, 30) as usize;
@@ -496,7 +507,7 @@ fn prepare_symbol(
     // A fixed short symbol may require more than 30 columns. Silently
     // clamping to 30 would underflow the padding calculation.
     if cols > 30 || rows > 90 || rows * cols > 928 || rows * cols < total {
-        return Err(format!("PDF417: {cols} columns x {rows} rows cannot hold {total} codewords within symbol limits"));
+        return Err(SymbolError::Capacity(format!("PDF417: {cols} columns x {rows} rows cannot hold {total} codewords within symbol limits")));
     }
     Ok((payload, level, cols, rows))
 }
@@ -507,7 +518,7 @@ pub(crate) fn dimensions(
     security: i32,
     column_count: i32,
     row_count: i32,
-) -> Result<(i32, i32), String> {
+) -> Result<(i32, i32), SymbolError> {
     let (_, _, cols, rows) = prepare_symbol(data, security, column_count, row_count, false)?;
     Ok((cols as i32, rows as i32))
 }
@@ -539,7 +550,8 @@ pub(super) fn build_with_compaction(
     binary_compaction: bool,
 ) -> Result<Pdf417Symbol, String> {
     let (payload, level, cols, rows) =
-        prepare_symbol(data, security, column_count, row_count, binary_compaction)?;
+        prepare_symbol(data, security, column_count, row_count, binary_compaction)
+            .map_err(|e| e.to_string())?;
     let ecc_count = 2usize << level;
     let total = payload.len() + 1 + ecc_count;
     let padding = cols * rows - total;

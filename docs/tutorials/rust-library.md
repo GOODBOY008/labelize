@@ -246,6 +246,42 @@ split the job. Editing with `Framing::Preview` leaves `complete` false.
 Run strict preparation before delivery and handle `JobError` separately.
 The application decides how to show warnings and obtain confirmation.
 
+### Check the entire print job
+
+Use `prepare_with_integrity` to match requested copies to the pages produced
+and inspect PDF417 capacity losses before committing output. This opt-in
+API requires complete framing for previews too. It keeps the layout report
+at version 2. The separate version 3 integrity report describes fields that
+never reached layout as well as symbols outside the paper.
+
+```rust
+use labelize::job::{prepare_with_integrity, AnalysisTarget, JobOptions};
+
+let data = b"^XA^FO1,1^GB40,40,5^FS^B7N,5,2,3,3,Y^FD123456789012345^FS^PQ2^XZ";
+let checked = prepare_with_integrity(data, &JobOptions::default(), &AnalysisTarget::default())?;
+let facts = checked.report();
+assert_eq!((facts.expected_pages, facts.actual_pages), (2, 2));
+assert_eq!((facts.capacity_fields, facts.missing_barcodes), (1, 2));
+assert_eq!(facts.pages[1].omissions[0].reason, "barcode.capacity");
+assert_eq!(checked.layout().summary.outside_barcodes, 0);
+# Ok::<(), labelize::job::IntegrityError>(())
+```
+
+Only offer an approximate preview if you can explain the missing barcodes.
+Use both reports before deciding whether to proceed. `details_complete`
+can be false when ordinary layout examples were summarized. The limits
+are shared between both reports. Missing mandatory evidence fails the
+job with `limit.exceeded`. The existing `prepare` and `prepare_with_report`
+interfaces reject capacity loss even when the label has other visible ink.
+
+If capacity loss leaves a blank page, `IntegrityError.error.code` is
+`job.page_loss`. Check `context.missing_pages` and `context.affected_copies`
+for the loss and `error.bytes` for the first source field. A complete
+input can still lose a page. The error returns no partial job. Formats,
+pages and copies start at one. Ranges use zero-based original bytes with
+an exclusive end. At a missing terminator the range is `len..len`, with
+`context.format_start` and `context.expected_terminator` when known.
+
 ## 4. Validate without rendering
 
 Before you spend a render — or before you show a user an error — check the

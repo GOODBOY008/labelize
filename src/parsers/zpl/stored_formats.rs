@@ -83,8 +83,8 @@ pub fn resolve_elements(rf: &RecalledFormat) -> Result<Vec<LabelElement>, String
 
 pub(super) struct ResolvedCopy {
     pub elements: Vec<LabelElement>,
-    /// First field that could not be printed at its requested capacity.
-    pub omitted_pdf417: Option<usize>,
+    /// Element slots before binding. Keep one extra to detect excess evidence.
+    pub omitted_pdf417: Vec<(usize, &'static str)>,
 }
 
 pub(super) fn resolve_copy(
@@ -93,7 +93,7 @@ pub(super) fn resolve_copy(
     clock: &super::field_clock::FieldClock,
     implicit: &ImplicitFields,
 ) -> Result<ResolvedCopy, String> {
-    let mut omitted_pdf417 = None;
+    let mut omitted_pdf417 = Vec::new();
     let references = std::cell::OnceCell::new();
     let mut result = Vec::with_capacity(elements.len());
     for (slot, el) in elements.iter().enumerate() {
@@ -130,8 +130,10 @@ pub(super) fn resolve_copy(
             } else {
                 TextDecoding::Printer
             };
-            if let Some(drawable) = resolve_field(&field, decoding, || {
-                omitted_pdf417.get_or_insert(slot);
+            if let Some(drawable) = resolve_field(&field, decoding, |reason| {
+                if omitted_pdf417.len() <= crate::job::MAX_DETAILS {
+                    omitted_pdf417.push((slot, reason));
+                }
             })? {
                 result.push(drawable);
             }
@@ -195,7 +197,7 @@ impl RecalledFormat {
 pub(super) fn resolve_field(
     f: &RecalledField,
     decoding: TextDecoding,
-    omitted_pdf417: impl FnOnce(),
+    omitted_pdf417: impl FnOnce(&'static str),
 ) -> Result<Option<LabelElement>, String> {
     let field = &f.stored.field;
     let original;
@@ -232,10 +234,19 @@ pub(super) fn resolve_field(
                 bc.columns,
                 bc.rows,
             );
-            if !matches!(dimensions, Ok((cols, rows))
-                if (bc.columns == 0 || bc.columns == cols) && (bc.rows == 0 || bc.rows == rows))
-            {
-                omitted_pdf417();
+            use crate::barcodes::pdf417_encoding::SymbolError;
+            let reason = match dimensions {
+                Ok((cols, rows))
+                    if (bc.columns == 0 || bc.columns == cols)
+                        && (bc.rows == 0 || bc.rows == rows) =>
+                {
+                    None
+                }
+                Ok(_) | Err(SymbolError::Capacity(_)) => Some("barcode.capacity"),
+                Err(SymbolError::Empty) => Some("barcode.invalid"),
+            };
+            if let Some(reason) = reason {
+                omitted_pdf417(reason);
                 return Ok(None);
             }
             Ok(Some(LabelElement::BarcodePdf417(

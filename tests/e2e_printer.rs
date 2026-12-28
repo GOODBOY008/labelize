@@ -523,6 +523,15 @@ fn unfinished_second_label_fails_the_whole_job_in_each_language() {
         let failed = &server.wait_for(id)[0];
         assert_eq!(failed["language"], language);
         assert_eq!(failed["labels"], 0, "{failed}");
+        assert_eq!(failed["error_page"], 2);
+        assert_eq!(
+            failed["error_bytes"],
+            serde_json::json!({"start":partial.len(),"end":partial.len()})
+        );
+        assert_eq!(failed["integrity"]["code"], "job.incomplete");
+        assert_eq!(failed["integrity"]["source_format"], 2);
+        assert_eq!(failed["integrity"]["input_complete"], false);
+        assert!(failed["integrity"]["expected_terminator"].is_string());
         assert!(
             failed["error"].as_str().unwrap().contains("missing"),
             "{failed}"
@@ -758,6 +767,17 @@ fn a_missing_pdf417_rejects_the_entire_job_before_history_eviction() {
     let failed = &entries[0];
     assert_eq!(failed["labels"], 0, "{failed}");
     assert_eq!(failed["error_code"], "job.invalid");
+    assert_eq!(failed["integrity"]["code"], "job.page_loss");
+    assert_eq!(
+        failed["integrity"]["missing_pages"],
+        serde_json::json!([2, 3])
+    );
+    assert_eq!(
+        failed["integrity"]["affected_copies"],
+        serde_json::json!([1, 2])
+    );
+    assert_eq!(failed["integrity"]["input_complete"], true);
+    assert_eq!(failed["integrity"]["expected_pages"], 4);
     assert_eq!(failed["error_page"], 2);
     assert_eq!(
         failed["error_bytes"],
@@ -791,17 +811,41 @@ fn a_missing_pdf417_rejects_the_entire_job_before_history_eviction() {
 }
 
 #[test]
-fn a_pdf417_omission_with_visible_text_is_never_a_successful_capture() {
+fn retained_page_warns_about_omissions_after_history_eviction() {
+    let server = Server::start(true, &["--printer-history", "1"]);
+    let data = b"^XA^FO10,10^B7N,5,2,3,3,Y^FD123456789012345^FS^FO1,1^GB40,40,5^FS^PQ2^XZ^XA^FO1,1^GB40,40,5^FS^XZ";
+    server.print(data);
+    let entry = &server.wait_for(1)[0];
+    assert_eq!(entry["integrity"]["actual_pages"], 3);
+    assert_eq!(entry["integrity"]["capacity_barcodes"], 2);
+    assert_eq!(entry["integrity"]["page"]["actual_page"], 3);
+    assert_eq!(entry["integrity"]["page"]["missing_barcodes"], 0);
+    assert!(entry["warnings"][0]
+        .as_str()
+        .unwrap()
+        .contains("Other pages"));
+}
+
+#[test]
+fn a_pdf417_omission_with_remaining_ink_is_previewed_with_a_warning() {
     let server = Server::start(true, &[]);
     let data = b"^XA^FO10,10^B7N,5,2,3,3,Y^FD123456789012345^FS^FO10,100^A0N,42,42^FDText^FS^XZ";
     server.print(data);
-    let failed = &server.wait_for(1)[0];
-    assert_eq!(failed["labels"], 0);
-    assert_eq!(failed["error_page"], 1);
-    assert_eq!(failed["error_code"], "job.invalid");
-    assert!(failed.get("geometry").is_none());
-    assert!(failed.get("analysis").is_none());
-    assert_eq!(server.get("/printer/labels/1/image").status(), 404);
+    let entry = &server.wait_for(1)[0];
+    assert_eq!(entry["labels"], 1);
+    assert!(entry["error"].is_null());
+    assert_eq!(entry["analysis"]["version"], 2);
+    assert_eq!(entry["analysis"]["summary"]["outside_barcodes"], 0);
+    assert_eq!(entry["analysis"]["summary"]["omitted"], 0);
+    assert_eq!(entry["integrity"]["version"], 3);
+    assert_eq!(entry["integrity"]["capacity_barcodes"], 1);
+    assert_eq!(
+        entry["integrity"]["page"]["omissions"][0]["reason"],
+        "barcode.capacity"
+    );
+    assert!(entry["warnings"][0].as_str().unwrap().contains("PDF417"));
+    assert!(!entry.to_string().contains("123456789012345"));
+    assert!(ink(&server.image(entry)) > 0);
 
     // HTTP conversion keeps its existing printer rendering behavior.
     let png = server

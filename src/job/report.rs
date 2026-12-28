@@ -17,7 +17,7 @@ pub struct AnalysisTarget {
     pub detail_bytes: usize,
 }
 
-const MAX_DETAILS: usize = 64;
+pub(crate) const MAX_DETAILS: usize = 64;
 const DETAIL_BUDGET: usize = 1024 * 1024;
 
 impl Default for AnalysisTarget {
@@ -197,6 +197,7 @@ impl AnalyzedJob {
 struct Budget {
     per_page: usize,
     remaining: usize,
+    require_all_missing: bool,
 }
 impl Budget {
     fn push(&mut self, p: &mut PageReport, f: Finding) -> bool {
@@ -211,7 +212,7 @@ impl Budget {
         // of a lost barcode even when preceding losses filled the page.
         p.summary.omitted += 1;
         if f.barcode_lost()
-            && p.summary.outside_barcodes == 1
+            && (self.require_all_missing || p.summary.outside_barcodes == 1)
             && let Some(slot) = p
                 .findings
                 .iter_mut()
@@ -242,6 +243,15 @@ pub fn prepare_with_report(
     options: &JobOptions,
     target: &AnalysisTarget,
 ) -> Result<AnalyzedJob, JobError> {
+    analyze(bytes, options, target, &mut Trace::active())
+}
+
+pub(super) fn analyze(
+    bytes: &[u8],
+    options: &JobOptions,
+    target: &AnalysisTarget,
+    trace: &mut Trace,
+) -> Result<AnalyzedJob, JobError> {
     target
         .output
         .validate(target.pdf)
@@ -257,7 +267,7 @@ pub fn prepare_with_report(
             "Diagnostic limits must be positive",
         ));
     }
-    let job = prepare_impl(bytes, options, false)?;
+    let job = prepare_traced(bytes, options, false, trace)?;
     // Reject invalid sizes anywhere in a job before laying out the first label.
     let sizes = job
         .pages()
@@ -274,6 +284,7 @@ pub fn prepare_with_report(
     let mut budget = Budget {
         per_page: target.max_details.min(MAX_DETAILS),
         remaining: target.detail_bytes.min(DETAIL_BUDGET),
+        require_all_missing: trace.verify_integrity,
     };
     for (source, (width, height)) in job.pages().iter().zip(sizes) {
         let g = *source.geometry();
@@ -288,6 +299,20 @@ pub fn prepare_with_report(
             findings: Vec::new(),
             summary: ReportSummary::default(),
         };
+        // Reserve part of the same detail budget for lost source fields.
+        // They cannot be inferred from layout, even if the page has other ink.
+        let omissions = source.omissions.len();
+        if trace.verify_integrity {
+            budget.per_page = target
+                .max_details
+                .min(MAX_DETAILS)
+                .checked_sub(omissions)
+                .ok_or_else(|| insufficient(source))?;
+            budget.remaining = budget
+                .remaining
+                .checked_sub(omissions * 256)
+                .ok_or_else(|| insufficient(source))?;
+        }
         for d in source.diagnostics() {
             if !budget.push(&mut page, Finding::from_parser(d)) && d.severity == Severity::Warning {
                 let mut err = JobError::new(
@@ -315,7 +340,15 @@ pub fn prepare_with_report(
             bytes: None,
             source: source_error,
         })?;
+        if trace.verify_integrity
+            && (page.summary.outside_barcodes
+                != page.findings.iter().filter(|f| f.barcode_lost()).count()
+                || (page.summary.warnings > 0 && page.findings.is_empty()))
+        {
+            return Err(insufficient(source));
+        }
         if options.media == MediaPolicy::Fixed
+            && omissions == 0
             && page.summary.warnings == before
             && (g.declared_width_mm.is_some_and(|w| w > g.width_mm)
                 || g.declared_height_mm.is_some_and(|h| h > g.height_mm))
@@ -336,4 +369,18 @@ pub fn prepare_with_report(
         report.pages.push(page);
     }
     Ok(AnalyzedJob { job, report })
+}
+
+fn insufficient(page: &PreparedPage) -> JobError {
+    let mut e = JobError::new(
+        "limit.exceeded",
+        "Review details exceed the job limit. Split the input.",
+    );
+    e.page = Some(page.number);
+    e.bytes = page
+        .omissions
+        .first()
+        .map(|o| o.bytes.clone())
+        .or_else(|| page.source_bytes());
+    e
 }
