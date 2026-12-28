@@ -369,9 +369,20 @@ The following commands are currently implemented in this project:
 - `^BQ` - Model 2 QR Code with automatic or manual input, explicit mask
   selection and structured append
 - `^BD` - [MaxiCode](RENDERING_NOTES.md#maxicode)
-- `^B1` Code 11, `^BA` Code 93, `^BI` Industrial 2 of 5, `^BJ` Standard 2 of 5, `^BK` Codabar, `^BL` LOGMARS, `^BM` MSI, and `^BP` Plessey
+- `^B1` Code 11 prints the check characters between triangular guards.
+  The second parameter selects one check (`Y`) or two (`N`, the default).
+- `^BA` Code 93 places a box at each end of the interpretation line. The
+  fifth parameter controls whether the C and K checks appear in that line.
+- `^BK` Codabar prints the selected start and stop letters, both A by default.
+- `^BP` Plessey uses the `^BY` ratio. Its termination bar spans one narrow
+  and one wide element.
+- `^BI` Industrial 2 of 5, `^BJ` Standard 2 of 5, `^BL` LOGMARS and `^BM` MSI
 - `^B4` Code 49, `^BB` Codablock, `^BF` MicroPDF417, and `^BT` TCIF Linked Code 39
-- `^BR` GS1 DataBar and Composite, `^B5` PLANET and `^BZ` USPS postal symbols
+- `^BR` GS1 DataBar and Composite
+- `^B5` PLANET and `^BZ` USPS postal symbols use a pitch of 2.5 modules rounded
+  down to whole dots. For three-dot modules the first gap is one dot shorter
+  in Labelary. Type 3 (Intelligent Mail) groups barcode ID, service type,
+  mailer ID, serial number and any routing digits in the interpretation line.
 - `^BS` prints a two- or five-digit EAN/UPC supplement. Its default caption
   sits above the bars and uses the same digit sizes as the lower captions
   on EAN and UPC symbols.

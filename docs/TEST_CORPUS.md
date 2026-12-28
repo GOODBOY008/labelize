@@ -95,6 +95,19 @@ sources at 8 dots/mm and 4.005 × 8.01 inches.
   [#226](https://github.com/GOODBOY008/labelize/issues/226) with additional
   one-dot fields, larger supplements and rotated interpretation lines.
 
+Three more jobs use direct Labelary captures at the same size and density.
+
+- [linear_captions.zpl](../testdata/unit/linear_captions.zpl) exercises Code 11,
+  Code 93 and Codabar guards from [#224](https://github.com/GOODBOY008/labelize/issues/224)
+  with checks on and off, above-bar text, rotations and the Plessey examples
+  from [#228](https://github.com/GOODBOY008/labelize/issues/228).
+- [postal_captions.zpl](../testdata/unit/postal_captions.zpl) extends
+  [#227](https://github.com/GOODBOY008/labelize/issues/227) to both mailer ID
+  lengths, all four routing lengths and rotated captions.
+- [postal_plessey_widths.zpl](../testdata/unit/postal_plessey_widths.zpl)
+  omits captions to compare every POSTNET, PLANET and Plessey bar and space
+  at odd and even widths, including a fractional ratio and rotations.
+
 Seven more synthetic jobs in `testdata/unit/` use the same Labelary settings.
 The PNGs were captured on 2026-12-26 by posting each adjacent ZPL file
 unchanged. The jobs contain synthetic data only.

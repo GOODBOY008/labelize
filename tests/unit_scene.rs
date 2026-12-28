@@ -511,6 +511,45 @@ fn explicit_output_options_keep_raster_defaults_and_validate_before_rendering() 
 }
 
 #[test]
+fn interpretation_lines_expose_the_printed_guards_checks_and_postal_groups() {
+    for (command, data, expected) in [
+        ("B1N,N,80,Y,N", "123456", "▵12345611△"),
+        ("B1N,Y,80,Y,N", "123456", "▵1234561▵"),
+        ("B1N,Y,80,Y,Y", "18", "▵18-▵"),
+        ("BAN,80,Y,N,N", "12345ABC", "▯12345ABC▯"),
+        ("BAN,80,Y,N,Y", "12345ABC", "▯12345ABC37▯"),
+        ("BKN,N,80,Y,N", "123456", "A123456A"),
+        ("BKR,N,80,Y,N,B,D", "123456", "B123456D"),
+        (
+            "BZN,40,Y,N,3",
+            "01234567094987654321",
+            "01 234 567094 987654321",
+        ),
+        (
+            "BZN,40,Y,Y,3",
+            "0123456709498765432101234",
+            "01 234 567094 987654321 01234",
+        ),
+        (
+            "BZN,40,Y,N,3",
+            "01234567094987654321012345678",
+            "01 234 567094 987654321 01234 5678",
+        ),
+        (
+            "BZR,40,Y,N,3",
+            "0123496709498765432101234567890",
+            "01 234 967094987 654321 01234 5678 90",
+        ),
+    ] {
+        let source = format!("^XA^FO100,60^BY2^{command}^FD{data}^FS^XZ");
+        let label = scene(&source, 60.0, 60.0);
+        assert_eq!(label.stats().images, 0, "{source}");
+        let pdf = lopdf::Document::load_mem(&label.to_pdf().unwrap()).unwrap();
+        assert_eq!(mapped_text(&pdf), expected, "{source}");
+    }
+}
+
+#[test]
 fn barcode_interpretation_is_native_but_overlapping_source_text_is_local() {
     for source in [
         "^XA^FO20,20^BEN,60,Y,N^FD590123412345^FS^XZ",

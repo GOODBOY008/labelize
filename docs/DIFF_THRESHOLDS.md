@@ -237,6 +237,7 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `gs` | Graphic symbol font |
 | `gs1_modes` | Shipping case, GTIN and SSCC checks with grouped and rotated captions |
 | `inpost_qr` | Isolated InPost pickup code, version 3-Q |
+| `linear_captions` | Code 11 and Code 93 guards, checks, Codabar start/stop letters and Plessey ratios. Residual differences are in the digit and symbol outlines. |
 | `linear_checks` | Interleaved 2 of 5 Mod 10 and Code 39 Mod 43 with captions and rotations |
 | `lowercase_orientation` | Lowercase single-letter params (^FWr, ^BCr, ^A0r, ^FB c, y/n) — issue #104 |
 | `lt_ls` | `^LT` and `^LS` also shift UPC-E. Residual differences are in text and caption edges. |
@@ -250,6 +251,8 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `pdf417_basic` | PDF417 compaction matches the Labelary reference |
 | `pdf417_modes` | Exact full and truncated symbols, explicit control bytes, quoted backslashes and binary data |
 | `pdf417_shapes` | Exact row and column constraints, padding and omission of impossible symbols |
+| `postal_captions` | POSTNET, PLANET and grouped Intelligent Mail text. Font edges and rounding at a boundary between four-state bar heights can differ. |
+| `postal_plessey_widths` | Exact postal pitch and Plessey widths including the transition bar. |
 | `postnl_qr` | Isolated PostNL QR |
 | `print_mirror` | [Print mirror](RENDERING_NOTES.md#print-mirror) on the full label |
 | `print_mirror_inverted` | [Print mirror](RENDERING_NOTES.md#print-mirror) with inverted orientation |

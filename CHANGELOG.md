@@ -28,6 +28,24 @@ that compensated for UPC-E compression or adjusted text around retail symbols.
   `^BS`, place their digits closer to the bars and use OCR-B at larger
   module widths. The bars and their payloads are unchanged for these commands.
 
+### Linear and postal barcodes
+
+The same printer data and rendering calls work across the CLI, HTTP and
+SDKs. These changes also apply to other printer languages that select the
+same symbols in the shared barcode renderer.
+
+- Code 11 captions include the check characters and triangular guards.
+  Code 93 shows both guard boxes and honors the check display option.
+  Codabar shows the selected start and stop letters. These changes affect
+  the printed text only. The Code 93 and Codabar examples still scan as
+  `12345ABC` and `123456`.
+- ZPL `^BY3` now gives the five-digit POSTNET and eleven-digit PLANET examples
+  widths of 219 and 429 dots, down from 251 and 491. Intelligent Mail uses
+  small grouped tracking and routing digits aligned with the first bar.
+- Plessey honors the requested wide-to-narrow ratio and prints a full
+  transition bar before the reverse stop. With data `12345`, `^BY2,2` and
+  `^BY2,3` now produce widths of 222 and 296 dots. Both previously used 294.
+
 ## [1.16.3] - 2026-12-28
 
 **Existing label rendering calls need no changes.** Keep using

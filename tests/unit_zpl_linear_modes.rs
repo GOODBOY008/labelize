@@ -28,6 +28,17 @@ fn barcode(command: &str, data: &str, format: BarcodeFormat) -> RXingResult {
 }
 
 #[test]
+fn guards_and_displayed_checks_do_not_enter_the_scanned_data() {
+    for (command, data, format) in [
+        ("BAN,80,Y,N,N", "12345ABC", BarcodeFormat::CODE_93),
+        ("BAN,80,Y,N,Y", "12345ABC", BarcodeFormat::CODE_93),
+        ("BKN,N,80,Y,N,B,D", "123456", BarcodeFormat::CODABAR),
+    ] {
+        assert_eq!(barcode(command, data, format).getText(), data);
+    }
+}
+
+#[test]
 fn interleaving_pads_only_after_the_requested_check() {
     for (check, digits, expected) in [
         ("N", "1234567", "01234567"),
