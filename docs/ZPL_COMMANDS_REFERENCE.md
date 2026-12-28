@@ -346,6 +346,13 @@ The following commands are currently implemented in this project:
   leading number system on the short form or a trailing check on the long
   form. The check is computed from the expanded UPC-A digits even when hidden.
   For example, `2300000451`, `02300000451` and `234510` all scan as `02345109`.
+  Check that the product fits the manufacturer’s zero-suppression rule before
+  printing. Manufacturers ending in 000, 100 or 200 can encode products 00000
+  to 00999. Other endings in 00 allow up to 00099, and a single trailing zero
+  allows up to 00009. With no trailing zero, only 00005 to 00009 fit. Like
+  Labelary, Labelize keeps the low product digits that fit and raises the
+  last digit to 5 if it would otherwise select a different manufacturer rule.
+  Use `^BU` for a UPC-A number that cannot be compressed losslessly.
 - `^BU` - UPC-A (11/12-digit input; Labelary-style 6/5 digit split, all-L left half)
 - `^B2` - Interleaved 2 of 5. The final `Y` requests Mod 10. Alternate
   weights 3 and 1 from the left, append the check, then pad on the left
