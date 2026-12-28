@@ -57,6 +57,7 @@ pub struct FontResources {
     pub primary: Option<std::sync::Arc<[u8]>>,
     pub fallbacks: Vec<std::sync::Arc<[u8]>>,
     pub properties: TextProperties,
+    /// Native bitmap body width and height before magnification.
     pub native_cell: Option<(u16, u16)>,
 }
 

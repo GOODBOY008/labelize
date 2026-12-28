@@ -135,7 +135,7 @@ fn other_codepages_retain_the_undeclared_text_behavior() {
     for (language, job) in [
         (
             Language::Tspl,
-            b"CODEPAGE 936\nCODEPAGE 1252\nTEXT 0,0,\"3\",0,1,1,\"\xff\"\nPRINT 1".as_slice(),
+            b"CODEPAGE 936\nCODEPAGE UNKNOWN\nTEXT 0,0,\"3\",0,1,1,\"\xff\"\nPRINT 1".as_slice(),
         ),
         (
             Language::Cpcl,
@@ -248,4 +248,188 @@ fn implicit_fields_follow_recalled_format_offsets_and_mixed_declarations() {
     let actual = zpl_text(source.as_bytes(), true);
     assert_eq!(actual[..2], ["先頭", "かな"]);
     assert_eq!(actual[2], zpl_text(source.as_bytes(), false)[2]);
+}
+
+#[test]
+fn zpl_display_code_pages_decode_both_literal_and_hex_bytes() {
+    for (ci, encoded, expected) in [
+        (13, b"Caf\x82 \xe1 \xf5".as_slice(), "Café ß §"),
+        (13, b"\xc3\xa9", "├®"),
+        (15, b"\x83\x5c\x81\x5b\x83\x58", "ソース"),
+        (27, b"\x801.99 / caf\xe9", "€1.99 / café"),
+        (27, b"\xc3\xa9", "Ã©"),
+        (28, b"\xc3\xa9", "é"),
+        (31, b"\xa3\xf3\x64\x9f", "Łódź"),
+        (33, b"\xd2\xee\xe2\xe0\xf0", "Товар"),
+        (34, b"\xc1\xc2\xc3", "ΑΒΓ"),
+        (35, b"\xdd\xfe", "İş"),
+        (36, b"\xe0\xe1\xe2", "אבג"),
+    ] {
+        let raw = [format!("^XA^CI{ci}^FD").as_bytes(), encoded, b"^FS^XZ"].concat();
+        let escaped: String = encoded.iter().map(|c| format!("_{c:02X}")).collect();
+        let hex = format!("^XA^CI{ci}^FH^FD{escaped}^FS^XZ");
+        for unicode in [false, true] {
+            assert_eq!(zpl_text(&raw, unicode), [expected], "raw {ci}");
+            assert_eq!(
+                zpl_text(hex.as_bytes(), unicode),
+                [expected],
+                "escaped {ci}"
+            );
+        }
+    }
+}
+
+#[test]
+fn zpl_wide_text_decodes_before_block_controls_and_after_field_recall() {
+    for (ci, le) in [(29, false), (30, true)] {
+        let bytes: Vec<_> = r"特价\&A€"
+            .encode_utf16()
+            .flat_map(|unit| {
+                if le {
+                    unit.to_le_bytes()
+                } else {
+                    unit.to_be_bytes()
+                }
+            })
+            .collect();
+        let escaped: String = bytes.iter().map(|c| format!("_{c:02X}")).collect();
+        let job = format!("^XA^CI{ci}^FB220,2^FH^FD{escaped}^FS^XZ");
+        let recall = format!(
+            "^XA^DFR:C.ZPL^CI{ci}^FB220,2^FN1^FS^XZ^XA^XFR:C.ZPL^FS^FN1^FH^FD{escaped}^FS^XZ"
+        );
+        for input in [job, recall] {
+            assert_eq!(zpl_text(input.as_bytes(), false), ["特价\nA€"], "ci {ci}");
+        }
+    }
+    let jp = b"^XA^CI15^FB300,2^FH^FD_83_5C_81_5B_83_58\\&A^FS^XZ";
+    assert_eq!(zpl_text(jp, false), ["ソース\nA"]);
+}
+
+#[test]
+fn tspl_codepages_apply_to_text_and_block_without_swallowing_the_closing_quote() {
+    for (page, data, expected) in [
+        ("850", b"Caf\x82".as_slice(), "Café"),
+        ("866", b"\x8c", "М"),
+        ("932", b"\x83\x5c", "ソ"),
+        ("949", b"\xc7\xd1", "한"),
+        ("950", b"\xa5\x5c", "功"),
+        ("1250", b"\xa3", "Ł"),
+        ("1251", b"\xc0", "А"),
+        ("1252", b"\x80\xff", "€ÿ"),
+        ("1253", b"\xc1", "Α"),
+        ("1254", b"\xdd", "İ"),
+        ("1255", b"\xe0", "א"),
+        ("1256", b"\xc7", "ا"),
+        ("1257", b"\xc0", "Ą"),
+        ("1258", b"\xd0", "Đ"),
+        ("8859-1", b"\xa4", "¤"),
+        ("8859-15", b"\xa4", "€"),
+    ] {
+        let source = [
+            format!("CODEPAGE {page}\nTEXT 4,5,\"3\",0,1,1,\"").as_bytes(),
+            data,
+            b"\"\nBLOCK 10,40,120,80,\"3\",0,1,1,\"",
+            data,
+            b"\"\nPRINT 1\n",
+        ]
+        .concat();
+        let (_, fmt) = format_source(&source, Some(Language::Tspl));
+        for job in [&source, &fmt] {
+            let labels = Language::Tspl.parse(job, 8).unwrap();
+            let actual = labels[0].elements.iter().map(text).collect::<Vec<_>>();
+            assert_eq!(actual, [expected, expected], "{page}");
+        }
+    }
+}
+
+#[test]
+fn cpcl_codepages_decode_ordinary_and_multiline_commands() {
+    for (page, data, expected) in [
+        ("BIG5", b"\xa5\x5c".as_slice(), "功"),
+        ("CHINA", b"\xb2\xe8", "茶"),
+        ("JAPAN", b"\xb2\xe8", "茶"),
+        ("KOREA", b"\xb2\xe8", "茶"),
+        ("JAPAN-S", b"\x83\x5c\xb6\xc5", "ソｶﾅ"),
+        ("VIETNAM", "Cà phê sữa".as_bytes(), "Cà phê sữa"),
+        ("CP850", b"Caf\x82", "Café"),
+        ("CP874", b"\xa1", "ก"),
+        ("LATIN9", b"\xa4", "€"),
+    ] {
+        let source = [
+            format!("! 0 203 203 300 1\nCOUNTRY {page}\nT 7 0 5 5 ").as_bytes(),
+            data,
+            b"\nML 32 T 7 0 5 50\n",
+            data,
+            b"\nENDML\nPRINT\n",
+        ]
+        .concat();
+        let labels = Language::Cpcl.parse(&source, 8).unwrap();
+        let actual = labels[0].elements.iter().map(text).collect::<Vec<_>>();
+        assert_eq!(actual, [expected, expected], "{page}");
+    }
+}
+
+#[test]
+fn epl_and_tspl_select_dos_pages_by_different_identifiers() {
+    for (index, (page, expected)) in [
+        (437, "Éÿ¢óΣ"),
+        (850, "Éÿøóõ"),
+        (852, "ÉśŤóń"),
+        (860, "ÉÌ¢óΣ"),
+        (863, "É¤¢óΣ"),
+        (865, "ÉÿøóΣ"),
+        (857, "Éİøóõ"),
+        (861, "ÉýøóΣ"),
+        (862, "נר¢óΣ"),
+        (855, "љўЏбС"),
+        (866, "РШЫвф"),
+        (737, "Ραδλϊ"),
+        (851, "ΊΏάόκ"),
+        (869, "ΊΏάόκ"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (lang, head, tail) in [
+            (
+                Language::Epl,
+                format!("I8,{index},001\nN\nA0,0,0,2,1,1,N,\""),
+                "\"\nP1\n",
+            ),
+            (
+                Language::Tspl,
+                format!("CODEPAGE {page}\nTEXT 0,0,\"3\",0,1,1,\""),
+                "\"\nPRINT 1\n",
+            ),
+        ] {
+            let job = [head.as_bytes(), b"\x90\x98\x9b\xa2\xe4", tail.as_bytes()].concat();
+            let labels = lang.parse(&job, 8).unwrap();
+            assert_eq!(text(&labels[0].elements[0]), expected, "{lang:?} {page}");
+        }
+    }
+    let job = b"CODEPAGE 864\nTEXT 0,0,\"3\",0,1,1,\"20%\x9d\"\nPRINT 1";
+    assert_eq!(
+        text(&Language::Tspl.parse(job, 8).unwrap()[0].elements[0]),
+        "20٪ﻻ"
+    );
+}
+
+#[test]
+fn national_replacements_follow_escapes_and_respect_text_boundaries() {
+    let epl =
+        b"I7,2,001\nN\nA20,20,0,1,1,1,N,\"[\\\\]\"\nI8,A,001\nA10,50,0,1,1,1,N,\"[9\x80]\"\nP1";
+    let tspl = b"CODEPAGE GER\nBLOCK 0,0,128,120,\"3\",0,1,1,\"[\\]\\[R]\\[L]~\"\nPRINT 1";
+    let cpcl=b"! 0 200 200 300 1\nCHAR-SET GERMANY\nT 0 0 20 20 [\\]\nCOUNTRY UK\nML 30 T 7 0 20 60\n#12~\nENDML\nPRINT";
+    for (language, source, expected) in [
+        (Language::Epl, epl.as_slice(), vec!["ÄÖÜ", "[9€]"]),
+        (Language::Tspl, tspl.as_slice(), vec!["ÄÖÜ\nß"]),
+        (Language::Cpcl, cpcl.as_slice(), vec!["ÄÖÜ", "£12¯"]),
+    ] {
+        let (_, formatted) = format_source(source, Some(language));
+        for bytes in [source, &formatted] {
+            let labels = language.parse(bytes, 8).unwrap();
+            let found = labels[0].elements.iter().map(text).collect::<Vec<_>>();
+            assert_eq!(found, expected, "{language:?}");
+        }
+    }
 }

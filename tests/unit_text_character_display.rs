@@ -14,7 +14,7 @@
 //! | `B`        | DejaVu Sans Mono Bold      | bitmap full-height caps      |
 //! | `D`        | DejaVu Sans Mono           | bitmap 7/6 cap correction    |
 //! | `K`        | DejaVu Sans Mono           | plain (no bitmap correction) |
-//! | `P`–`V`    | DejaVu Sans Mono Bold      | resident-matrix 0.85 model   |
+//! | `P`–`V`    | Condensed Bold + Mono Bold | proportional resident cells  |
 //!
 //! Three invariants are asserted per character:
 //!
@@ -60,8 +60,8 @@ use common::render_helpers;
 
 fn font_data(letter: &str) -> &'static [u8] {
     match letter {
-        "0" => assets::FONT_ZERO_SUBSTITUTE,
-        "B" | "P" | "Q" | "R" | "S" | "T" | "U" | "V" => assets::FONT_DEJAVU_SANS_MONO_BOLD,
+        "0" | "P" | "Q" | "R" | "S" | "T" | "U" | "V" => assets::FONT_ZERO_SUBSTITUTE,
+        "B" => assets::FONT_DEJAVU_SANS_MONO_BOLD,
         _ => assets::FONT_DEJAVU_SANS_MONO,
     }
 }
@@ -310,8 +310,13 @@ fn sweep_letter(letter: &str, universe: &[char], min_covered: usize) {
             ch.to_string()
         };
         let covered = displayed.chars().any(|c| {
-            has_glyph(letter, c)
-                && !(letter == "0" && labelize::FONT0_LABELARY_BLANKED.contains(&c))
+            // Include the full previous bold mono coverage alongside the
+            // proportional Latin outline. The fallback retains lowercase.
+            let fallback =
+                matches!(letter, "P" | "Q" | "R" | "S" | "T" | "U" | "V") && has_glyph("B", c);
+            fallback
+                || (has_glyph(letter, c)
+                    && !(letter == "0" && labelize::FONT0_LABELARY_BLANKED.contains(&c)))
         });
         let normal_img = render_field_img(letter, 'N', ch, 36, 32);
         let normal = ink_count(&normal_img);

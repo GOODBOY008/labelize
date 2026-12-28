@@ -6,6 +6,20 @@
 
 pub(crate) mod condensed;
 
+/// Proportional matrix advances for printable ASCII, starting at space.
+/// Measured in each P–V size from pairs of 'I' markers separated by
+/// five copies of the character. The shared integer grid is independent
+/// of both the outline and the horizontal dot magnification.
+#[rustfmt::skip]
+pub(crate) const RESIDENT_ADVANCES: [u8; 95] = [
+    16, 16, 26, 26, 26, 49, 33, 16, 16, 16, 26, 49, 16, 49, 16, 16, // 20–2F
+    26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 16, 16, 54, 49, 54, 24, // 30–3F
+    49, 30, 30, 29, 32, 27, 27, 32, 33, 15, 24, 30, 26, 41, 33, 31, // 40–4F
+    30, 31, 32, 29, 27, 33, 29, 44, 30, 30, 27, 16, 26, 16, 27, 27, // 50–5F
+    16, 25, 27, 24, 27, 26, 15, 27, 27, 14, 14, 24, 14, 41, 27, 26, // 60–6F
+    27, 27, 18, 23, 15, 27, 24, 36, 24, 24, 21, 27, 27, 27, 54,     // 70–7E
+];
+
 /// Ink measured on Labelary for the five resident symbols at 1×, 2× and 3×.
 /// The matrix is 24 dots square with two more dots of horizontal advance.
 pub(crate) fn symbol_ink_size(ch: char, advance: f32, height: f32) -> (f32, f32) {

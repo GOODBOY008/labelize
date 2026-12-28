@@ -136,16 +136,27 @@ impl Fonts {
             }
             return font;
         }
-        let name = if font.name.len() == 1 {
-            format!("Z:{}.FNT", font.name)
-        } else {
-            key(&font.name, "FNT")
+        let name = match font.name.as_str() {
+            "E" | "H" => format!("Z:{}8.FNT", font.name),
+            "GS" => "Z:GS.FNT".to_owned(),
+            f if f.len() == 1 => format!("Z:{f}.FNT"),
+            _ => key(&font.name, "FNT"),
         };
-        let primary = self.files.get(&name);
+        // Retain compatibility with links and objects addressed by the
+        // shorter OCR filenames. Prefer the explicit 8 dpmm object.
+        let short = match font.name.as_str() {
+            "E" => Some("Z:E.FNT"),
+            "H" => Some("Z:H.FNT"),
+            _ => None,
+        };
+        let primary = self
+            .files
+            .get(&name)
+            .or_else(|| short.and_then(|s| self.files.get(s)));
         let fallbacks: Vec<_> = self
             .links
             .iter()
-            .filter(|(base, _)| wildcard(base, &name))
+            .filter(|(base, _)| wildcard(base, &name) || short.is_some_and(|s| wildcard(base, s)))
             .filter_map(|(_, ext)| self.files.get(ext).map(|f| f.bytes.clone()))
             .take(5)
             .collect();

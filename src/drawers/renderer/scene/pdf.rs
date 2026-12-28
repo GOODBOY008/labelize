@@ -120,6 +120,19 @@ fn draw_ops(
                 }));
                 surface.draw_path(&pdf_path(path)?);
             }
+            Op::TextBackground(r) => {
+                // PDFium can round a solid backing outward by a device
+                // pixel, leaving a black hairline beyond the white glyphs.
+                let inner = Rect::from_ltrb(
+                    r.left() + EDGE_GUARD,
+                    r.top() + EDGE_GUARD,
+                    r.right() - EDGE_GUARD,
+                    r.bottom() - EDGE_GUARD,
+                )
+                .unwrap_or(*r);
+                surface.set_fill(Some(Fill::default()));
+                surface.draw_path(&pdf_path(&PathBuilder::from_rect(inner))?);
+            }
             Op::Image { image, x, y } => {
                 surface.push_transform(&PdfTransform::from_translate(*x, *y));
                 if let Some(paths) = binary_image_paths(image) {
@@ -185,7 +198,11 @@ fn draw_ops(
                 surface.pop();
                 result?;
             }
-            Op::TextBlock { logical_text, ops } => {
+            Op::TextBlock {
+                logical_text,
+                reverse_lines,
+                ops,
+            } => {
                 // A word can wrap across lines or span multiple shaped runs.
                 surface.start_tagged(ContentTag::Span(
                     SpanTag::empty().with_actual_text(Some(logical_text)),
@@ -193,10 +210,13 @@ fn draw_ops(
                 // Reverse blocks wrap from the end of the source. Emit shaped
                 // lines in reading order so viewers can locate the span even
                 // when each run has its own clipping transform.
-                let result = ops
-                    .chunk_by(|a, b| first_text_line(a) == first_text_line(b))
-                    .rev()
-                    .try_for_each(|line| draw_ops(line, surface, fonts, outlined, true, None));
+                let result = if *reverse_lines {
+                    ops.chunk_by(|a, b| first_text_line(a) == first_text_line(b))
+                        .rev()
+                        .try_for_each(|line| draw_ops(line, surface, fonts, outlined, true, None))
+                } else {
+                    draw_ops(ops, surface, fonts, outlined, true, None)
+                };
                 surface.end_tagged();
                 result?;
             }

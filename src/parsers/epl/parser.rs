@@ -1,5 +1,5 @@
 use super::super::retail::Retail;
-use super::fonts::epl_font_size;
+use super::fonts::{text_cell, TextSettings};
 use crate::elements::barcode_128::{Barcode128, Barcode128WithData, BarcodeMode};
 use crate::elements::barcode_2of5::{Barcode2of5, Barcode2of5WithData};
 use crate::elements::barcode_39::{Barcode39, Barcode39WithData};
@@ -10,6 +10,7 @@ use crate::elements::barcode_datamatrix::{
 use crate::elements::barcode_pdf417::{BarcodePdf417, BarcodePdf417WithData};
 use crate::elements::barcode_qr::{BarcodeQr, BarcodeQrWithData, QrErrorCorrectionLevel};
 use crate::elements::field_alignment::FieldAlignment;
+use crate::elements::field_block::FieldBlock;
 use crate::elements::field_orientation::FieldOrientation;
 use crate::elements::font::FontInfo;
 use crate::elements::font_face::FontFace;
@@ -23,6 +24,7 @@ use crate::elements::line_color::LineColor;
 use crate::elements::maxicode::{Maxicode, MaxicodeWithData};
 use crate::elements::reverse_print::ReversePrint;
 use crate::elements::text_field::TextField;
+use crate::elements::text_flow::{TextDirection, TextFlow, TextOrigin};
 
 // EPL Programming Guide, q/Q/R (pp. 137–143). Media settings belong to
 // the job, not to the image buffer cleared by N or consumed by P.
@@ -212,6 +214,7 @@ impl EplParser {
         let mut current_elements: Vec<LabelElement> = Vec::new();
         let mut ref_x = 0i32;
         let mut ref_y = 0i32;
+        let mut settings = TextSettings::default();
 
         // The input is walked with a byte cursor instead of pre-splitting into
         // lines: `GW` embeds raw binary data that may contain newline bytes,
@@ -256,7 +259,14 @@ impl EplParser {
                 continue;
             }
 
-            let line = String::from_utf8_lossy(raw_line);
+            let line = if raw_line.trim_ascii_start().starts_with(b"A") {
+                settings
+                    .encoding
+                    .decode(raw_line)
+                    .map_err(|e| format!("EPL A: {e}"))?
+            } else {
+                String::from_utf8_lossy(raw_line)
+            };
             let line = line.trim_end_matches('\r').trim();
 
             if line.is_empty() {
@@ -332,10 +342,21 @@ impl EplParser {
                 continue;
             }
 
-            if line.starts_with('A') {
-                if let Some(el) = parse_epl_text(line, ref_x, ref_y)? {
-                    current_elements.push(el);
+            if let Some(params) = line.strip_prefix('I') {
+                settings.select(params);
+                cursor = next_cursor;
+                continue;
+            }
+            if let Some(space) = line.strip_prefix('i') {
+                if let Ok(n @ 0..=9) = space.trim().parse() {
+                    settings.asian_spacing = n;
                 }
+                cursor = next_cursor;
+                continue;
+            }
+
+            if line.starts_with('A') {
+                parse_epl_text(line, ref_x, ref_y, dpmm, &settings, &mut current_elements)?;
                 cursor = next_cursor;
                 continue;
             }
@@ -477,62 +498,143 @@ fn epl_fixed_data(line: &str) -> Option<(&str, String)> {
     Some((parameters.trim_end_matches(','), data))
 }
 
-fn parse_epl_text(line: &str, ref_x: i32, ref_y: i32) -> Result<Option<LabelElement>, String> {
-    match epl_fixed_data(line) {
-        Some((param_str, text)) => {
-            let parts: Vec<&str> = param_str.split(',').collect();
+fn parse_epl_text(
+    line: &str,
+    ref_x: i32,
+    ref_y: i32,
+    dpmm: i32,
+    settings: &TextSettings,
+    output: &mut Vec<LabelElement>,
+) -> Result<(), String> {
+    let Some((param_str, text)) = epl_fixed_data(line) else {
+        return Ok(());
+    };
+    let parts: Vec<&str> = param_str.split(',').collect();
 
-            if parts.len() < 7 {
-                return Err(format!(
-                    "EPL A command requires at least 7 parameters, got {}",
-                    parts.len()
-                ));
-            }
-
-            let x: i32 = parts[0].trim().parse().unwrap_or(0);
-            let y: i32 = parts[1].trim().parse().unwrap_or(0);
-            let rotation: i32 = parts[2].trim().parse().unwrap_or(0);
-            let font_num: i32 = parts[3].trim().parse().unwrap_or(1);
-            let h_mult: i32 = parts[4].trim().parse::<i32>().unwrap_or(1).max(1);
-            let v_mult: i32 = parts[5].trim().parse::<i32>().unwrap_or(1).max(1);
-            let reverse = parts[6].trim();
-
-            let (base_w, base_h) = epl_font_size(font_num);
-
-            let font_height = (base_h * v_mult) as f64;
-            let font_width = if h_mult != v_mult {
-                font_height * (h_mult * base_w) as f64 / (v_mult * base_h) as f64
-            } else {
-                font_height
-            };
-
-            Ok(Some(LabelElement::Text(TextField {
-                flow: Default::default(),
-                reverse_print: ReversePrint {
-                    value: reverse == "R",
-                },
-                font: FontInfo {
-                    resources: None,
-                    name: "0".to_string(),
-                    face: FontFace::CondensedBold,
-                    advance_mult: 1.0,
-                    dedot_zero: false,
-                    width: font_width,
-                    height: font_height,
-                    orientation: epl_rotation(rotation),
-                },
-                position: LabelPosition {
-                    x: x + ref_x,
-                    y: y + ref_y,
-                    ..Default::default()
-                },
-                text,
-                alignment: Default::default(),
-                block: None,
-            })))
-        }
-        _ => Ok(None),
+    if parts.len() < 7 {
+        return Err(format!(
+            "EPL A command requires at least 7 parameters, got {}",
+            parts.len()
+        ));
     }
+
+    let x: i32 = parts[0].trim().parse().unwrap_or(0);
+    let y: i32 = parts[1].trim().parse().unwrap_or(0);
+    let rotation: i32 = parts[2].trim().parse().unwrap_or(0);
+    let font_num: i32 = parts[3].trim().parse().unwrap_or(1);
+    let h_mult = parts[4].trim().parse::<i32>().unwrap_or(1).clamp(1, 8);
+    let v_mult = parts[5].trim().parse::<i32>().unwrap_or(1).clamp(1, 9);
+
+    let reverse = parts[6].trim().eq_ignore_ascii_case("R");
+    let (base_w, base_h, advance) = text_cell(font_num, dpmm);
+    let asian = matches!(font_num, 8 | 9);
+    let mut text = settings.encoding.display(text);
+    if font_num == 5 {
+        // The large Latin matrix has capitals only.
+        text.make_ascii_uppercase();
+    }
+    // On Asian models 4–7 stack upright characters, then rotate the
+    // entire column. The i gap scales along the direction of advance.
+    let vertical = asian && (4..=7).contains(&rotation);
+    let spacing = if asian {
+        settings.asian_spacing * if vertical { v_mult } else { h_mult }
+    } else {
+        0
+    };
+    let orientation = epl_rotation(if vertical { rotation - 4 } else { rotation });
+    let mut position = LabelPosition {
+        x: x.saturating_add(ref_x),
+        y: y.saturating_add(ref_y),
+        ..Default::default()
+    };
+
+    // 300 dpi Asian fonts switch between the single-byte 24×26
+    // and double-byte 36×36 matrices within the same field.
+    let mut rest = text.as_str();
+    while !rest.is_empty() {
+        let ascii = rest.as_bytes()[0].is_ascii();
+        let end = if asian && dpmm >= 12 {
+            rest.find(|c: char| c.is_ascii() != ascii)
+                .unwrap_or(rest.len())
+        } else {
+            rest.len()
+        };
+        let value = &rest[..end];
+        rest = &rest[end..];
+        let (w, height, pitch, face) = if asian && dpmm >= 12 && ascii {
+            (24, 26, 24, FontFace::BitmapMono)
+        } else if asian {
+            (base_w, base_h, advance, FontFace::BitmapSquare)
+        } else {
+            (base_w, base_h, advance, FontFace::BitmapMono)
+        };
+        let cell_height = height * v_mult;
+        let step = cell_height + spacing;
+        let (width, height) = if vertical {
+            let count = i32::try_from(value.chars().count()).unwrap_or(i32::MAX);
+            (w * h_mult, count.saturating_mul(step))
+        } else {
+            let width = value.chars().fold(0_i32, |n, c| {
+                let advance = if face == FontFace::BitmapSquare && c.is_ascii() {
+                    pitch / 2
+                } else {
+                    pitch
+                };
+                n.saturating_add(advance * h_mult + spacing)
+            });
+            (width, cell_height)
+        };
+        output.push(LabelElement::Text(TextField {
+            flow: TextFlow {
+                origin: TextOrigin::TopLeft,
+                // EPL guide, A, example 6. The field supplies its own
+                // black rectangle under the white lettering.
+                // Allow a matrix row on either side of the ink. Scale
+                // that row on the cross axis, leaving the pitch alone.
+                reverse_inset: reverse.then_some(if vertical { h_mult } else { v_mult } as u16),
+                direction: if vertical {
+                    TextDirection::Vertical
+                } else {
+                    TextDirection::Horizontal
+                },
+                character_spacing: if vertical { 0 } else { spacing },
+                origin_width: f64::from(w * h_mult),
+                line_height: vertical.then_some(f64::from(step)),
+                ..Default::default()
+            },
+            reverse_print: ReversePrint { value: reverse },
+            font: FontInfo {
+                name: font_num.to_string(),
+                face,
+                advance_mult: f64::from(pitch) / f64::from(w),
+                width: f64::from(w * h_mult),
+                height: f64::from(cell_height),
+                orientation,
+                ..Default::default()
+            },
+            position: position.clone(),
+            text: value.to_owned(),
+            alignment: Default::default(),
+            // Substituted outlines can overhang their bitmap. Limit
+            // the knockout mask to the same rectangle as the backing.
+            block: reverse.then_some(FieldBlock {
+                max_width: width,
+                max_height: Some(height),
+                ..Default::default()
+            }),
+        }));
+        use FieldOrientation::*;
+        let (dx, dy) = if vertical { (0, height) } else { (width, 0) };
+        let (dx, dy) = match orientation {
+            Normal => (dx, dy),
+            Rotated90 => (-dy, dx),
+            Rotated180 => (-dx, -dy),
+            Rotated270 => (dy, -dx),
+        };
+        position.x = position.x.saturating_add(dx);
+        position.y = position.y.saturating_add(dy);
+    }
+    Ok(())
 }
 
 fn parse_epl_barcode(

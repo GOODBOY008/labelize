@@ -4,6 +4,7 @@
 //! It never rasterizes. The raster and vector backends consume the same result.
 use super::*;
 use crate::elements::field_alignment::FieldAlignment;
+use crate::elements::text_flow::TextFit;
 
 #[derive(Clone, Debug)]
 pub(crate) struct PlacedGlyph {
@@ -30,6 +31,12 @@ pub(crate) struct TextBuffer {
     pub y: i32,
 }
 
+/// Bound temporary surfaces before allocating them. Even a very short
+/// field can have a huge declared width or line advance.
+fn oversized_buffer(width: i64, height: i64) -> bool {
+    width > 32_000 || height > 32_000 || width * height > 16 * 1024 * 1024
+}
+
 /// Bounded text and fixed symbol cells anchor their entire rectangle. The
 /// visible ink can occupy only part of it and may clip at the page edge.
 fn fixed_text_buffer(
@@ -47,6 +54,22 @@ fn fixed_text_buffer(
         text.position.calculate_from_bottom,
         text.alignment == FieldAlignment::Right,
     );
+    if text.flow.origin == TextOrigin::TopLeft {
+        // Apply alignment about the unrotated corner of the full box.
+        let (px, py) = get_text_top_left_pos(text, width.into(), height.into(), 0., state, 0.);
+        let (x, y) = match orientation {
+            FieldOrientation::Rotated90 => (px - f64::from(height), py),
+            FieldOrientation::Rotated180 => (px, py - f64::from(height)),
+            _ => (px, py),
+        };
+        return TextBuffer {
+            width,
+            height,
+            orientation,
+            x: x as i32,
+            y: y as i32,
+        };
+    }
     if text.alignment == FieldAlignment::Center {
         let displayed_width = match orientation {
             FieldOrientation::Rotated90 | FieldOrientation::Rotated270 => height,
@@ -200,10 +223,12 @@ impl TextLayout {
 }
 
 pub(crate) struct FieldLayout {
+    /// Solid backing of a reverse field, in rotated page coordinates.
+    pub backing: Option<(i32, i32, i32, i32)>,
     #[cfg(feature = "vector")]
     pub prefer_native_runs: bool,
     pub runs: Vec<TextLayout>,
-    /// Reading order for a reverse block, shared by all of its lines and fonts.
+    /// Reading order of the visible block, shared across its lines and fonts.
     #[cfg_attr(not(feature = "vector"), allow(dead_code))]
     pub logical_text: Option<String>,
 }
@@ -220,10 +245,7 @@ pub(crate) fn layouts(
     {
         let width = block.max_width.max(1) as u32;
         let height = height.max(1) as u32;
-        if width > 32000
-            || height > 32000
-            || u64::from(width) * u64::from(height) > 16 * 1024 * 1024
-        {
+        if oversized_buffer(width.into(), height.into()) {
             return Err(LabelizeError::Render(
                 "Text block dimensions exceed the supported image size".into(),
             ));
@@ -232,9 +254,39 @@ pub(crate) fn layouts(
         local.font.orientation = FieldOrientation::Normal;
         local.alignment = FieldAlignment::Left;
         local.position = Default::default();
-        local.block.as_mut().unwrap().max_height = None;
+        let inner = local.block.as_mut().unwrap();
+        inner.max_height = None;
+        if local.flow.fit == TextFit::Natural
+            && inner.alignment_only()
+            && local.flow.direction == TextDirection::Vertical
+        {
+            // A fixed knockout rectangle clips the column as a unit. Its
+            // width does not turn the column into a wrapped paragraph.
+            local.block = None;
+        }
+        if local.flow.fit == TextFit::Shrink {
+            fit_paragraph(&mut local, width, height, options)?;
+        }
         let mut field = layouts(&local, &mut DrawerState::new(), options)?;
+        if local.flow.fit == TextFit::Stretch {
+            stretch_ink(&mut field, width, height)?;
+        }
         let buffer = fixed_text_buffer(text, state, width, height);
+        if text.is_knockout() {
+            let (w, h) = match buffer.orientation {
+                FieldOrientation::Rotated90 | FieldOrientation::Rotated270 => (height, width),
+                _ => (width, height),
+            };
+            field.backing = Some((buffer.x, buffer.y, w as i32, h as i32));
+            let column = text.flow.direction == TextDirection::Vertical;
+            let inset = text.flow.reverse_inset.unwrap_or(0);
+            knockout_ink(
+                &mut field,
+                column,
+                if column { width } else { height },
+                inset,
+            )?;
+        }
         for run in &mut field.runs {
             run.buffer = Some(buffer.clone());
         }
@@ -252,7 +304,175 @@ pub(crate) fn layouts(
                 .map_err(LabelizeError::Render)?;
         }
     }
+    if text.flow.overstrike != 0 {
+        overstrike(&mut field, text)?;
+    }
     Ok(field)
+}
+
+/// Include actual accent and descender extents, using the outline
+/// face that painted each run rather than the face that owns its pitch.
+fn ink_bounds(field: &FieldLayout) -> Result<Option<[f32; 4]>, LabelizeError> {
+    let (mut left, mut top) = (f32::INFINITY, f32::INFINITY);
+    let (mut right, mut bottom) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
+    for run in &field.runs {
+        for (face, glyphs) in run.fonts.runs(&run.glyphs) {
+            let font = FontRef::try_from_slice(face.ttf_data())
+                .map_err(|e| LabelizeError::Render(e.to_string()))?;
+            for g in glyphs {
+                let Some(outline) = font.outline(g.glyph.id) else {
+                    continue;
+                };
+                let bounds = outline.bounds;
+                let scaled = font.as_scaled(g.glyph.scale);
+                let x = g.x as f32 + g.glyph.position.x;
+                let y = g.y as f32 + g.glyph.position.y;
+                left = left.min(x + bounds.min.x * scaled.h_scale_factor());
+                right = right.max(x + bounds.max.x * scaled.h_scale_factor());
+                top = top.min(y - bounds.min.y * scaled.v_scale_factor());
+                bottom = bottom.max(y - bounds.max.y * scaled.v_scale_factor());
+            }
+        }
+    }
+    Ok((right > left && bottom > top).then_some([left, top, right, bottom]))
+}
+
+/// Scale the actual ink, keeping each run's positions relative to the
+/// entire line. A space-only line has no outlines to stretch.
+fn stretch_ink(field: &mut FieldLayout, width: u32, height: u32) -> Result<(), LabelizeError> {
+    if let Some([left, top, right, bottom]) = ink_bounds(field)? {
+        let sx = width as f32 / (right - left);
+        let sy = height as f32 / (bottom - top);
+        for g in field.runs.iter_mut().flat_map(|r| &mut r.glyphs) {
+            g.glyph.position.x = (g.x as f32 + g.glyph.position.x - left) * sx;
+            g.glyph.position.y = (g.y as f32 + g.glyph.position.y - top) * sy;
+            g.x = 0;
+            g.y = 0;
+            g.glyph.scale.x *= sx;
+            g.glyph.scale.y *= sy;
+        }
+    }
+    Ok(())
+}
+
+/// Fit the nominal cell and any overhanging outlines between two black
+/// edges. Only the cross axis changes, so the character advance is stable.
+fn knockout_ink(
+    field: &mut FieldLayout,
+    column: bool,
+    extent: u32,
+    inset: u16,
+) -> Result<(), LabelizeError> {
+    let extent = extent as f32;
+    let inset = f32::from(inset).min((extent - 1.) / 2.);
+    let Some([left, top, right, bottom]) = ink_bounds(field)? else {
+        return Ok(());
+    };
+    let (lo, hi) = if column { (left, right) } else { (top, bottom) };
+    let lo = lo.min(0.);
+    let factor = (extent - 2. * inset) / (hi.max(extent) - lo);
+    for g in field.runs.iter_mut().flat_map(|r| &mut r.glyphs) {
+        g.color = Rgba([255; 4]);
+        let (origin, pen, scale) = if column {
+            (&mut g.x, &mut g.glyph.position.x, &mut g.glyph.scale.x)
+        } else {
+            (&mut g.y, &mut g.glyph.position.y, &mut g.glyph.scale.y)
+        };
+        *pen = inset + (*origin as f32 + *pen - lo) * factor;
+        *origin = 0;
+        *scale *= factor;
+    }
+    Ok(())
+}
+
+/// Additional impressions move right on the page, including when the
+/// original cell is rotated. Keep one reading-order span for the PDF.
+fn overstrike(field: &mut FieldLayout, text: &TextField) -> Result<(), LabelizeError> {
+    let count = field.runs.len();
+    let glyphs: usize = field.runs.iter().map(|r| r.glyphs.len()).sum();
+    if glyphs == 0 {
+        return Ok(());
+    }
+    // Bound the product, not just the input length: a short command can
+    // request hundreds of impressions for a long field.
+    let copies = text.flow.overstrike;
+    if glyphs.saturating_mul(usize::from(copies) + 1) > 262_144 {
+        return Err(LabelizeError::Render("Too many overprinted glyphs".into()));
+    }
+    for offset in 1..=copies {
+        for i in 0..count {
+            let mut run = field.runs[i].clone();
+            if let Some(buffer) = &mut run.buffer {
+                buffer.x = buffer.x.saturating_add(i32::from(offset));
+            } else {
+                for g in &mut run.glyphs {
+                    g.x = g.x.saturating_add(i32::from(offset));
+                }
+            }
+            field.runs.push(run);
+        }
+    }
+    #[cfg(feature = "vector")]
+    field.logical_text.get_or_insert_with(|| text.text.clone());
+    Ok(())
+}
+
+/// Find the largest whole-dot cell height that keeps all the paragraph's
+/// cells in the box. Measure with the same shaping and grapheme wrapping
+/// used for painting. The probe retains one overflow row to detect clipping.
+fn fit_paragraph(
+    local: &mut TextField,
+    width: u32,
+    height: u32,
+    options: &crate::TextOptions,
+) -> Result<(), LabelizeError> {
+    let original = local.font.height.max(1.);
+    let aspect = local.font.width / original;
+    let cell = local.flow.cell;
+    let adjust = |field: &mut TextField, h: u32| {
+        field.font.height = f64::from(h);
+        field.font.width = (aspect * f64::from(h)).max(1.);
+        field.flow.cell = cell.map(|mut cell| {
+            let factor = (f64::from(h) / original) as f32;
+            cell.baseline *= factor;
+            cell.cap_height *= factor;
+            cell.proportional_unit *= factor;
+            cell
+        });
+        let block = field.block.as_mut().unwrap();
+        let pitch = (i64::from(h) + i64::from(block.line_spacing)).max(1);
+        field.flow.line_height = Some((pitch - i64::from(block.line_spacing)) as f64);
+        block.max_lines = 1 + (i64::from(height - h) / pitch) as i32;
+    };
+    let mut low = 1;
+    let mut high = height.min(original as u32);
+    while low < high {
+        let h = low + (high - low).div_ceil(2);
+        adjust(local, h);
+        let block = local.block.as_mut().unwrap();
+        let lines = block.max_lines as usize;
+        block.max_lines += 1;
+        let layout = layout_unclipped(local, &mut DrawerState::new(), options)?;
+        let mut fits = true;
+        for run in &layout.runs {
+            let font = FontRef::try_from_slice(run.fonts.base.ttf_data())
+                .map_err(|e| LabelizeError::Render(e.to_string()))?;
+            if run.glyphs.iter().any(|g| {
+                g.logical_line >= lines
+                    || font.as_scaled(g.glyph.scale).h_advance(g.glyph.id) > width as f32 + 0.01
+            }) {
+                fits = false;
+                break;
+            }
+        }
+        if fits {
+            low = h;
+        } else {
+            high = h - 1;
+        }
+    }
+    adjust(local, low);
+    Ok(())
 }
 
 fn layout_unclipped(
@@ -280,7 +500,11 @@ fn layout_unclipped(
         && (!props.bidirectional || !unicode_bidi::BidiInfo::new(&text.text, None).has_rtl());
     if simple {
         // Keep the calibrated resident path when no font switch is needed.
-        if !options.is_unicode() && !props.show_missing && resources.fallbacks.is_empty() {
+        if !options.is_unicode()
+            && !props.show_missing
+            && resources.fallbacks.is_empty()
+            && (text.font.face != FontFace::ResidentBitmap || text.text.is_ascii())
+        {
             return resident_field(text, state).map_err(LabelizeError::Render);
         }
         let face = text.font.face;
@@ -296,7 +520,9 @@ fn layout_unclipped(
                 !crate::text::resolver::requires_glyph(c)
             } else {
                 c.is_whitespace()
-            }) || effective_glyph_id(&font, c, face == FontFace::CondensedBold).0 != 0
+            }) || (!(text.flow.cell.is_some_and(|cell| cell.uppercase_ocr)
+                && c.is_ascii_lowercase())
+                && effective_glyph_id(&font, c, face == FontFace::CondensedBold).0 != 0)
         });
         if ordinary {
             return resident_field(text, state).map_err(LabelizeError::Render);
@@ -313,19 +539,35 @@ fn resident_field(text: &TextField, state: &mut DrawerState) -> Result<FieldLayo
     }
     // Only complete horizontal symbol fields use a fixed cell buffer.
     // The directed pen also calls layout() for an unbuffered glyph origin.
-    let run = if text.font.face == FontFace::Symbol
+    let (run, lines) = if text.font.face == FontFace::Symbol
         && text.block.is_none()
         && text.flow.direction == TextDirection::Horizontal
     {
-        layout_symbols(text, state)?
+        (layout_symbols(text, state)?, Vec::new())
     } else {
         layout(text, state)?
     };
+    // Alignment and a partial final word can reorder independently
+    // positioned PDF lines. Tag the retained source only, never its
+    // clipped suffix. Use the very same wrap as the painting pass.
+    let logical_text = text.block.as_ref().and_then(|block| {
+        if cfg!(feature = "vector")
+            && block.wrap_long_words
+            && !block.overwrite_last_line
+            && lines.len().min(block.line_limit()) > 1
+        {
+            let end = lines[lines.len().min(block.line_limit()) - 1].source_end;
+            Some(resident_text(text)[..end].to_owned())
+        } else {
+            None
+        }
+    });
     Ok(FieldLayout {
+        backing: None,
         #[cfg(feature = "vector")]
         prefer_native_runs: false,
         runs: vec![run],
-        logical_text: None,
+        logical_text,
     })
 }
 
@@ -364,7 +606,11 @@ impl ResidentMetrics {
         // Compute font ascent for ^FT baseline positioning.
         // Use a ZPL-proportional ascent (~76% of cell height) to match Zebra font metrics,
         // since our substitute TTF fonts have different ascent ratios.
-        let ascent = font_size * 0.76;
+        let ascent = if face == FontFace::BitmapBold {
+            font_size
+        } else {
+            font_size * 0.76
+        };
 
         // Bitmap fonts (A–H) correction:
         // Zebra's built-in bitmap Font A uses 7 of its 9 dot rows for capital letters (cap-height
@@ -378,6 +624,16 @@ impl ResidentMetrics {
         let subst = SubstMetrics {
             f0,
             left_align_ink: face == FontFace::BitmapBold,
+            ocr_body: if face == text.font.face && text.flow.cell.is_some_and(|c| c.uppercase_ocr) {
+                text.font.width as f32
+            } else {
+                0.
+            },
+            proportional_unit: text
+                .flow
+                .cell
+                .filter(|_| face == text.font.face)
+                .map_or(0., |cell| cell.proportional_unit),
             adv_mult: if face == text.font.face {
                 text.font.advance_mult as f32
             } else {
@@ -387,9 +643,57 @@ impl ResidentMetrics {
             character_spacing: text.flow.character_spacing as f32,
             wrap_spacing: text.flow.wrap_spacing as f32,
         };
-        // Fonts P-V (resident bitmaps): Labelary caps measure ~0.60-0.625x the base
-        // cell (P: 12/20, Q: 17/28, S: 25/40), where DejaVu Mono Bold caps land at
-        // ~0.72em -- hence ~0.85 (sweep 0.80-0.90 converged on 0.85).
+        // A requested outline family measures its width and height in ems.
+        // Keep that contract when the registry has no matching font. The
+        // default fixed-cell width ratio would expand each letter to a full
+        // cell and make Arabic and Latin words nearly twice as wide.
+        if face == FontFace::Mono
+            && text
+                .font
+                .resources
+                .as_ref()
+                .is_some_and(|r| r.family.is_some())
+        {
+            let factor =
+                font.height_unscaled() / font.units_per_em().unwrap_or(font.height_unscaled());
+            scale.x = text.font.width.max(1.) as f32 * factor;
+            scale.y = font_size * factor;
+            return Self {
+                face,
+                scale,
+                subst,
+                ascent,
+                bitmap_y_shift: 0.,
+                line_height_factor: factor.recip(),
+            };
+        }
+        let resident_fallback =
+            face == FontFace::BitmapBoldWide && text.font.face == FontFace::ResidentBitmap;
+        if (face == text.font.face || resident_fallback)
+            && let Some(cell) = text.flow.cell
+        {
+            if resident_fallback {
+                // Preserve the mono substitute's advance for uncovered glyphs.
+                scale.x = text.font.width as f32 * 0.8;
+            }
+            // Actual cap extent divided by the face's unscaled height.
+            let cap = if face == FontFace::ResidentBitmap {
+                1456. / 2701.
+            } else {
+                1493. / 2384.
+            };
+            scale.y = cell.cap_height / cap;
+            let ascent = cell.baseline;
+            let bitmap_y_shift = f64::from((ascent - font.as_scaled(scale).ascent()).round());
+            return Self {
+                face,
+                scale,
+                ascent,
+                bitmap_y_shift,
+                line_height_factor: font_size / scale.y,
+                subst,
+            };
+        }
         // Font 1 (mono substitute): DejaVu Sans Mono regular caps land at 1493/2384
         // ≈ 0.626 of the ab_glyph scale and must read as 0.73 of the height param.
         let line_height_factor: f32 = face.line_height_factor() as f32;
@@ -470,7 +774,10 @@ impl ResidentMetrics {
         advance: f32,
     ) -> f32 {
         let c = self.letter(c);
-        let base = effective_glyph_id(font, c, self.subst.f0);
+        let base = self.subst.glyph_id(font, c);
+        if self.subst.ocr_body > 0. && c.is_ascii_lowercase() {
+            glyph.id = base;
+        }
         let ordinary = glyph.id == font.glyph_id(c);
         let mut scale = self.scale;
         if ordinary && is_superscript_mark(c, self.subst.f0) {
@@ -496,7 +803,8 @@ impl ResidentMetrics {
         glyph.scale = size;
         glyph.position.x += dx;
         glyph.position.y += dy;
-        (font.as_scaled(scale).h_advance(base) + kerning) * self.subst.adv_mult
+        self.subst.advance(c, font.as_scaled(scale).h_advance(base))
+            + kerning * self.subst.adv_mult
             + if self.subst.f0 {
                 crate::tuning::font0_advance_delta(c) as f32 * scale.y * ratio
             } else {
@@ -567,7 +875,29 @@ fn layout_symbols(text: &TextField, state: &mut DrawerState) -> Result<TextLayou
     })
 }
 
-fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, String> {
+/// Unrotated advance for one resolved printer line, including the final
+/// separator. Used for choosing a resident font and joining adjacent runs.
+pub(crate) fn resident_advance(text: &TextField) -> Result<f64, String> {
+    let face = text.font.face;
+    let font = FontRef::try_from_slice(face.ttf_data()).map_err(|e| e.to_string())?;
+    let m = ResidentMetrics::new(text, face, &font);
+    Ok(line_advance(&resident_text(text), &font, m.scale, m.subst))
+}
+
+fn line_advance(value: &str, font: &FontRef, scale: PxScale, subst: SubstMetrics) -> f64 {
+    if value.is_empty() {
+        return 0.;
+    }
+    f64::from(
+        measure_text_width_with_superscript(value, font, scale, subst) + subst.character_spacing,
+    )
+}
+
+/// Size, paint and extract text from one shared set of wrap decisions.
+fn layout(
+    text: &TextField,
+    state: &mut DrawerState,
+) -> Result<(TextLayout, Vec<WrappedLine>), String> {
     let mut glyphs = Vec::new();
     let face = text.font.face;
     let drawn_text = resident_text(text);
@@ -587,17 +917,11 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
     let f0 = subst.f0;
 
     if text.flow.direction != TextDirection::Horizontal {
-        return layout_directed(text, state, &drawn_text, &font, scale, subst);
+        return layout_directed(text, state, &drawn_text, &font, scale, subst)
+            .map(|run| (run, Vec::new()));
     }
 
-    // Measure text width approximately (scale already includes scale_x).
-    // Use superscript-aware measurement so that ® is counted at its rendered size.
-    let text_width = (measure_text_width_with_superscript(&drawn_text, &font, scale, subst)
-        + if drawn_text.is_empty() {
-            0.0
-        } else {
-            subst.character_spacing
-        }) as f64;
+    let text_width = line_advance(&drawn_text, &font, scale, subst);
 
     // For field blocks, use block width for positioning instead of measured text width
     let pos_width = if let Some(ref block) = text.block {
@@ -606,6 +930,10 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
         text_width
     };
 
+    let line_height_factor = text
+        .flow
+        .line_height
+        .map_or(line_height_factor, |h| h as f32 / scale.y);
     // Effective between-line pitch actually drawn by draw_text_block. For
     // font 1 (fractional factor + cap-scaled em) this differs from the raw
     // height param, and multiline ^FT anchoring must span the drawn extent.
@@ -619,18 +947,23 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
         text,
         pos_width,
         font_size as f64,
-        ascent as f64,
+        // Plain clockwise condensed text uses a three-quarter cell
+        // baseline. Keep that calibration independent of buffer padding.
+        if f0 && text.block.is_none() && text.font.orientation == FieldOrientation::Rotated90 {
+            f64::from(font_size) * 0.75
+        } else {
+            f64::from(ascent)
+        },
         state,
         line_pitch as f64,
     );
-    // An inverted block is anchored at its bottom edge, so the local
-    // correction for a bitmap face runs in the opposite direction.
-    let inverted_block =
-        text.font.orientation == FieldOrientation::Rotated180 && text.block.is_some();
-    let y = if inverted_block {
-        y - bitmap_y_shift
-    } else {
-        y + bitmap_y_shift
+    // A cap correction belongs to the cell's local vertical axis.
+    // Rotate it with the baseline, including for bitmap fonts.
+    let (x, y) = match text.font.orientation {
+        FieldOrientation::Normal => (x, y + bitmap_y_shift),
+        FieldOrientation::Rotated90 => (x - bitmap_y_shift, y),
+        FieldOrientation::Rotated180 => (x, y - bitmap_y_shift),
+        FieldOrientation::Rotated270 => (x + bitmap_y_shift, y),
     };
     // Font 1's mono substitute lsb rounds one pixel wider than Labelary's
     // face. The nudge lives in LOCAL text space (pen axis) so it rotates
@@ -646,11 +979,12 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
     // buffer for every orientation in that case: blending directly onto
     // white rounds coverage differently from accumulating alpha, which can
     // change the final monochrome mask after several overlapping lines.
+    let lines = text.block.as_ref().map_or_else(Vec::new, |block| {
+        word_wrap(&drawn_text, &font, scale, block, subst)
+    });
     let buffer_overflow = orientation == FieldOrientation::Normal
         && text.block.as_ref().is_some_and(|block| {
-            block.overwrite_last_line
-                && word_wrap(&drawn_text, &font, scale, block, subst).len()
-                    > block.max_lines.max(1) as usize
+            block.overwrite_last_line && lines.len() > block.max_lines.max(1) as usize
         });
 
     if orientation == FieldOrientation::Normal && !buffer_overflow {
@@ -666,6 +1000,7 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
                 y as f32,
                 block,
                 &drawn_text,
+                &lines,
                 subst,
                 line_height_factor,
                 0,
@@ -723,12 +1058,11 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
             // exclusive pixel edge, the ceil absorbs sub-pixel pitch and
             // the blit's independent rounding.
             let needed = pen_top + ascent + ink_max_y + 1.0;
-            (needed.ceil() as i64 - (headroom + content_h) as i64).max(0) as u32
+            (needed.ceil() as i64 - i64::from(headroom) - i64::from(content_h)).max(0) as u32
         };
         let (buf_w, buf_h, left_pad, delta_r, bottom_pad, top_pad) = if let Some(ref block) =
             text.block
         {
-            let lines = word_wrap(&drawn_text, &font, scale, block, subst);
             // Same pitch draw_text_block uses (cap-scaled em × factor).
             // ^FB line spacing may be negative: line tops are
             // (k−1)·pitch, so later lines then sit ABOVE the pen top and
@@ -737,10 +1071,12 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
             let pitch = scale.y * line_height_factor + block.line_spacing as f32;
             let max_lines = block.max_lines.max(1) as usize;
             let num_lines = lines.len().min(max_lines);
-            let spread = (num_lines - 1) as f32 * pitch;
+            let spread = num_lines.saturating_sub(1) as f32 * pitch;
             let (min_top, max_top) = (spread.min(0.0), spread.max(0.0));
             let top_pad = (-min_top).ceil().max(0.0) as u32;
-            let h = (max_top - min_top + scale.y).ceil() as u32 + 2;
+            // Space above the first line is already in top_pad. Counting it
+            // again in the depth moves the first line when extra rows wrap.
+            let h = ((max_top + scale.y).ceil() as u32).saturating_add(2);
             // Per-line ink extents at the block origin cover unbreakable
             // words wider than max_width and per-character overhangs
             // past the advance edge. Centered and right-aligned lines
@@ -756,20 +1092,12 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
             } else {
                 num_lines
             };
-            for line in lines.iter().take(drawn_lines) {
+            for (i, line) in lines.iter().take(drawn_lines).enumerate() {
                 let (a, b, y) =
                     measure_text_ink_bounds_with_superscript(&line.text, &font, scale, subst);
                 if a <= b {
                     let lw = block_alignment_width(line, &drawn_text, &font, scale, subst, block);
-                    let lx_offset = match block.alignment {
-                        crate::elements::text_alignment::TextAlignment::Center => {
-                            (block.max_width as f32 - lw) / 2.0
-                        }
-                        crate::elements::text_alignment::TextAlignment::Right => {
-                            block.max_width as f32 - lw
-                        }
-                        _ => 0.0,
-                    };
+                    let lx_offset = block.line_offset(i, lw);
                     ink_min = ink_min.min(lx_offset + a);
                     ink_max = ink_max.max(lx_offset + b);
                     ink_max_y = ink_max_y.max(y);
@@ -781,7 +1109,7 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
             } else {
                 (-(pen_x_offset + over_l)).round().max(0.0) as u32
             };
-            let old_w = block.max_width as u32 + 2;
+            let old_w = block.max_width.max(0) as u32 + 2;
             let content_w = old_w.max(
                 (ink_max.max(block.max_width as f32 + pen_x_offset + over_r) + 2.0)
                     .ceil()
@@ -792,9 +1120,9 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
             // (draw_text_block accumulates `pitch` per line, snapping
             // later line tops — sub-pixel vs this unrounded value,
             // absorbed by the pad's ceil and +1).
-            let deepest_top = headroom as f32 + top_pad as f32 + max_top;
+            let deepest_top = headroom as f32 + max_top;
             (
-                content_w + left_pad,
+                content_w.saturating_add(left_pad),
                 h,
                 left_pad,
                 content_w - old_w,
@@ -802,7 +1130,7 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
                 top_pad,
             )
         } else {
-            let old_w = (text_width as f32).ceil() as u32 + 2;
+            let old_w = ((text_width as f32).ceil() as u32).saturating_add(2);
             let (ink_min, ink_max, ink_max_y) =
                 measure_text_ink_bounds_with_superscript(&drawn_text, &font, scale, subst);
             let (left_pad, content_w) = if ink_min <= ink_max {
@@ -819,9 +1147,9 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
             // Rotated font 0 keeps the cell-height buffer the rotated anchors were
             // calibrated with — the cap-scaled em would shift the ink 0.37 em after
             // the flip (see the pen bias below).
-            let h = if f0 { font_size } else { scale.y }.ceil() as u32 + 2;
+            let h = (if f0 { font_size } else { scale.y }.ceil() as u32).saturating_add(2);
             (
-                content_w + left_pad,
+                content_w.saturating_add(left_pad),
                 h,
                 left_pad,
                 content_w - old_w,
@@ -831,14 +1159,23 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
         };
 
         if buf_w == 0 || buf_h == 0 {
-            return Ok(TextLayout {
-                fonts: PaintFonts::new(LayoutFont::Resident(face)),
-                glyphs,
-                buffer: None,
-            });
+            return Ok((
+                TextLayout {
+                    fonts: PaintFonts::new(LayoutFont::Resident(face)),
+                    glyphs,
+                    buffer: None,
+                },
+                lines,
+            ));
         }
 
-        let buffer_height = buf_h + headroom + bottom_pad + top_pad;
+        let buffer_height = buf_h
+            .saturating_add(headroom)
+            .saturating_add(bottom_pad)
+            .saturating_add(top_pad);
+        if oversized_buffer(buf_w.into(), buffer_height.into()) {
+            return Err("Text field is too large".into());
+        }
 
         if let Some(ref block) = text.block {
             draw_text_block(
@@ -855,6 +1192,7 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
                 headroom as f32 + top_pad as f32,
                 block,
                 &drawn_text,
+                &lines,
                 subst,
                 line_height_factor,
                 left_pad as i32,
@@ -883,22 +1221,15 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
             );
         }
 
-        // The inverted and bottom-up buffers include the same trailing
-        // padding for all alignments, including centred blocks.
-        let (ox, oy) = if f0 {
-            match orientation {
-                FieldOrientation::Rotated180 => (x - crate::tuning::ROTATED_ADVANCE_OFFSET, y),
-                FieldOrientation::Rotated270 => (x, y - crate::tuning::ROTATED_ADVANCE_OFFSET),
-                _ => (x, y),
-            }
-        } else {
-            (x, y)
-        };
-        // Only 270° turns the headroom rows into leading columns.
-        let ox = if orientation == FieldOrientation::Rotated270 {
-            ox - headroom as f64
-        } else {
-            ox
+        // The trailing two columns are buffer padding, not pen advance.
+        // Keep the first line fixed even with top padding for negative pitch.
+        let trailing = crate::tuning::ROTATED_ADVANCE_OFFSET;
+        let depth = f64::from(buf_h);
+        let (ox, oy) = match orientation {
+            FieldOrientation::Normal => (x, y),
+            FieldOrientation::Rotated90 => (x - depth, y),
+            FieldOrientation::Rotated180 => (x - trailing, y - depth),
+            FieldOrientation::Rotated270 => (x - f64::from(headroom), y - trailing),
         };
         // #64's unclipping exposed (and probe-measured against Labelary at
         // 12–90 pt confirmed) a glyph-top anchor debt on rotated font-0
@@ -907,8 +1238,15 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
         // along −x. Shift each orientation back along its top axis.
         let (ox, oy) = if f0 && text.block.is_none() {
             match orientation {
-                FieldOrientation::Rotated90 => (ox - 3.0, oy),
-                FieldOrientation::Rotated180 => (ox, oy - 3.0),
+                FieldOrientation::Rotated90 => (ox - 1.0, oy),
+                FieldOrientation::Rotated180 => (
+                    ox,
+                    oy - if text.position.calculate_from_bottom {
+                        2.
+                    } else {
+                        1.
+                    },
+                ),
                 FieldOrientation::Rotated270 => (ox + 2.0, oy),
                 _ => (ox, oy),
             }
@@ -931,7 +1269,7 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
         //       the other axis; rows map to columns directly, so both the
         //       left margin and the bottom pad extend away from the anchor
         //       (the top headroom is already rebased above).
-        let (mut ox, oy) = match orientation {
+        let (ox, oy) = match orientation {
             FieldOrientation::Normal => {
                 // Snap before subtracting padding so crossing zero cannot
                 // shift a near-edge field by a pixel.
@@ -944,47 +1282,30 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
             FieldOrientation::Rotated180 => (ox - delta_r as f64, oy - bottom_pad as f64),
             FieldOrientation::Rotated270 => (ox - top_pad as f64, oy - delta_r as f64),
         };
-        // Labelary reserves the full ^FB box (max_lines × pitch, signed —
-        // negative line spacing flips the stacking direction) for rotated
-        // blocks: line k renders at field_x + (max_lines − k + 1)·pitch
-        // along the box's stacking axis. Probed with FB,1/FB,2/FB,3/FB,4 ×
-        // 1- and 2-line content at positive and negative pitch — the
-        // offset tracks max_lines regardless of how many lines wrap. Our
-        // buffer stacks lines from the pen, so re-anchor line 1 onto
-        // field_x + max_lines·pitch; the buffer's own (k−1)·pitch stacking
-        // (flipped by the rotation) then places every line k.
-        if f0
-            && orientation == FieldOrientation::Rotated90
-            && let Some(ref block) = text.block
-        {
-            let pitch = scale.y * line_height_factor + block.line_spacing as f32;
-            let reserved = block.max_lines.max(1) as f32 * pitch;
-            ox += reserved as f64 - buf_h as f64 - f0_rot_pen_bias as f64;
-        }
-
-        let oy = if inverted_block {
-            oy - f64::from(buf_h)
-        } else {
-            oy
-        };
-        return Ok(TextLayout {
-            fonts: PaintFonts::new(LayoutFont::Resident(face)),
-            glyphs,
-            buffer: Some(TextBuffer {
-                width: buf_w,
-                height: buffer_height,
-                orientation,
-                x: ox as i32,
-                y: oy as i32,
-            }),
-        });
+        return Ok((
+            TextLayout {
+                fonts: PaintFonts::new(LayoutFont::Resident(face)),
+                glyphs,
+                buffer: Some(TextBuffer {
+                    width: buf_w,
+                    height: buffer_height,
+                    orientation,
+                    x: ox as i32,
+                    y: oy as i32,
+                }),
+            },
+            lines,
+        ));
     }
 
-    Ok(TextLayout {
-        fonts: PaintFonts::new(LayoutFont::Resident(face)),
-        glyphs,
-        buffer: None,
-    })
+    Ok((
+        TextLayout {
+            fonts: PaintFonts::new(LayoutFont::Resident(face)),
+            glyphs,
+            buffer: None,
+        },
+        lines,
+    ))
 }
 
 /// Place upright characters along an explicitly directed pen. Starting from
@@ -1002,9 +1323,9 @@ fn layout_directed_block(
     let mut horizontal = text.clone();
     horizontal.flow.direction = TextDirection::Horizontal;
     if text.flow.direction == TextDirection::Reverse {
-        horizontal.text = resident_text(text).chars().rev().collect();
+        horizontal.text = reverse_paragraphs(&resident_text(text));
     }
-    let lines = word_wrap(&horizontal.text, font, scale, block, subst);
+    let (mut result, lines) = layout(&horizontal, state)?;
     let logical_text = (cfg!(feature = "vector") && text.flow.direction == TextDirection::Reverse)
         .then(|| {
             let limit = block.line_limit();
@@ -1013,21 +1334,33 @@ fn layout_directed_block(
             } else {
                 horizontal.text.len()
             };
-            horizontal.text[..end].chars().rev().collect()
+            reverse_paragraphs(&horizontal.text[..end])
         });
-    let mut result = layout(&horizontal, state)?;
     let reverse_offsets: Vec<f32> = if text.flow.direction == TextDirection::Reverse {
         lines
             .iter()
-            .map(|line| {
-                measure_text_width_with_superscript(&line.text, font, scale, subst)
-                    + if line.trailing_word_space {
-                        measure_text_width(" ", font, scale, subst)
-                            + text.flow.character_spacing as f32
-                    } else {
-                        0.0
-                    }
-                    + text.flow.character_spacing as f32
+            .enumerate()
+            .map(|(i, line)| {
+                // The horizontal pass already added the alignment offset.
+                // Reflect it about the starting pen for a reverse block.
+                let advance =
+                    block_alignment_width(line, &horizontal.text, font, scale, subst, block);
+                let spacing = subst.character_spacing;
+                let gap = measure_text_width(" ", font, scale, subst) + spacing;
+                let justified = block.alignment
+                    == crate::elements::text_alignment::TextAlignment::Justified
+                    && i + 1 < lines.len().min(block.max_lines.max(1) as usize)
+                    && line.text.contains(' ');
+                let width = if justified {
+                    block.wrap_width(i)
+                } else {
+                    measure_text_width_with_superscript(&line.text, font, scale, subst)
+                };
+                let tail = &horizontal.text[line.source_end..];
+                2.0 * block.line_offset(i, advance)
+                    + width
+                    + spacing
+                    + wrapped_spaces(tail) as f32 * gap
             })
             .collect()
     } else {
@@ -1055,7 +1388,7 @@ fn layout_directed_block(
                 } else {
                     scale
                 };
-                let id = effective_glyph_id(font, placed.character, subst.f0);
+                let id = subst.glyph_id(font, placed.character);
                 let (_, dx, _, _) =
                     outline_placement(font, id, placed.character, subst, draw_scale, width_ratio);
                 placed.x = line_pen_x;
@@ -1073,6 +1406,7 @@ fn layout_directed_block(
     }
     expand_buffer_to_ink(&mut result, font)?;
     Ok(FieldLayout {
+        backing: None,
         #[cfg(feature = "vector")]
         prefer_native_runs: false,
         runs: vec![result],
@@ -1089,7 +1423,8 @@ fn layout_directed(
     subst: SubstMetrics,
 ) -> Result<TextLayout, String> {
     let mut anchor = text.clone();
-    anchor.flow = TextFlow::default();
+    anchor.flow.direction = TextDirection::Horizontal;
+    anchor.flow.character_spacing = 0;
     anchor.block = None;
     anchor.alignment = FieldAlignment::Left;
     let orientation = text.font.orientation;
@@ -1100,7 +1435,7 @@ fn layout_directed(
     anchor.text = drawn_text
         .chars()
         .find(|&character| {
-            let id = effective_glyph_id(font, character, subst.f0);
+            let id = subst.glyph_id(font, character);
             id != ab_glyph::GlyphId(0)
                 && font
                     .outline_glyph(id.with_scale_and_position(scale, ab_glyph::point(0.0, 0.0)))
@@ -1109,10 +1444,10 @@ fn layout_directed(
         .unwrap_or('H')
         .to_string();
     let mut anchor_state = state.clone();
-    let mut result = layout(&anchor, &mut anchor_state)?;
+    let (mut result, _) = layout(&anchor, &mut anchor_state)?;
     if result.glyphs.is_empty() {
         anchor.text = "H".to_owned();
-        result = layout(&anchor, &mut state.clone())?;
+        result = layout(&anchor, &mut state.clone())?.0;
     }
     let (pen_x, pen_y) = result.glyphs.first().map(|g| (g.x, g.y)).unwrap_or((0, 0));
     result.glyphs.clear();
@@ -1129,7 +1464,7 @@ fn layout_directed(
                     + text.flow.character_spacing as f32;
                 (cursor, 0.0)
             }
-            TextDirection::Vertical => (0.0, index as f32 * text.font.height as f32),
+            TextDirection::Vertical => (0.0, index as f32 * text.vertical_pitch() as f32),
             TextDirection::Horizontal => unreachable!(),
         };
         draw_text_with_superscript(
@@ -1167,13 +1502,15 @@ pub(super) fn directed_buffer(
     let cell_width = text.flow.origin_width;
     let cell_height = text.font.height;
     let height = if text.flow.direction == TextDirection::Vertical {
-        cells as f64 * cell_height
+        cells as f64 * text.vertical_pitch()
     } else {
         cell_height
     };
     // Baseline anchors rotate around the baseline point; top anchors
     // reserve the nominal cells rather than the outline's ink rectangle.
-    let (tx, ty) = if text.position.calculate_from_bottom {
+    let (tx, ty) = if text.flow.origin == TextOrigin::TopLeft {
+        (x, y)
+    } else if text.position.calculate_from_bottom {
         match orientation {
             FieldOrientation::Rotated90 => (x + ascent, y),
             FieldOrientation::Rotated180 => (x, y + ascent),
@@ -1272,7 +1609,7 @@ pub(super) fn update_directed_position(
             TextDirection::Vertical if text.alignment == FieldAlignment::Right => {
                 (-text.font.height, 0.0)
             }
-            TextDirection::Vertical => (0.0, cells as f64 * text.font.height),
+            TextDirection::Vertical => (0.0, cells as f64 * text.vertical_pitch()),
             TextDirection::Horizontal => unreachable!(),
         };
         let (dx, dy) = match text.font.orientation {
@@ -1320,15 +1657,12 @@ fn expand_buffer_for_face(
     let bottom = max_y - buffer.height as i64;
     let width = max_x - min_x;
     let height = max_y - min_y;
-    if alternate && (width > 32000 || height > 32000 || width * height > 16 * 1024 * 1024) {
+    if oversized_buffer(width, height) {
         return Err("Text field is too large".into());
     }
-    if width > i32::MAX as i64 || height > i32::MAX as i64 {
-        return Err("directed text exceeds layout coordinate limits".to_owned());
-    }
     for placed in &mut layout.glyphs {
-        placed.x += left as i32;
-        placed.y += top as i32;
+        placed.x = placed.x.saturating_add(left as i32);
+        placed.y = placed.y.saturating_add(top as i32);
     }
     buffer.width = width as u32;
     buffer.height = height as u32;
@@ -1338,8 +1672,8 @@ fn expand_buffer_for_face(
         FieldOrientation::Rotated180 => (-right, -bottom),
         FieldOrientation::Rotated270 => (-top, -right),
     };
-    buffer.x += dx as i32;
-    buffer.y += dy as i32;
+    buffer.x = buffer.x.saturating_add(dx as i32);
+    buffer.y = buffer.y.saturating_add(dy as i32);
     Ok(())
 }
 
@@ -1380,7 +1714,7 @@ pub(super) fn draw_text_snapped(
         if index > 0 {
             w += m.character_spacing;
         }
-        let glyph_id = effective_glyph_id(font, c, m.f0);
+        let glyph_id = m.glyph_id(font, c);
         if glyph_id == ab_glyph::GlyphId(0) {
             // Blank like Labelary: no glyph is drawn and no kerning applies on
             // either side (imageproc only kerns outlined glyphs), but the pen
@@ -1395,7 +1729,7 @@ pub(super) fn draw_text_snapped(
             draw_scale,
             ab_glyph::point(w + draw_dx, scaled.ascent() + yoff + draw_dy),
         );
-        w += scaled.h_advance(glyph_id) * m.adv_mult;
+        w += m.advance(c, scaled.h_advance(glyph_id));
         if m.f0 {
             w += crate::tuning::font0_advance_delta(c) as f32 * scale.y * width_ratio;
         }
@@ -1484,12 +1818,11 @@ fn draw_text_block(
     y: f32,
     block: &crate::elements::field_block::FieldBlock,
     text: &str,
+    lines: &[WrappedLine],
     m: SubstMetrics,
     line_height_factor: f32,
     pen_x_pad: i32,
 ) {
-    let max_width = block.max_width as f32;
-    let lines = word_wrap(text, font, scale, block, m);
     let font_size = scale.y;
     let raw_line_height = font_size * line_height_factor + block.line_spacing as f32;
     // Bitmap fonts divide the cap-scaled em back down to the cell height, which
@@ -1521,13 +1854,10 @@ fn draw_text_block(
         let first_glyph = canvas.len();
         let first = slot == 0;
         let lx = match block.alignment {
-            crate::elements::text_alignment::TextAlignment::Center => {
+            crate::elements::text_alignment::TextAlignment::Center
+            | crate::elements::text_alignment::TextAlignment::Right => {
                 let lw = block_alignment_width(line, text, font, scale, m, block);
-                x + (block.max_width as f32 - lw) / 2.0
-            }
-            crate::elements::text_alignment::TextAlignment::Right => {
-                let lw = block_alignment_width(line, text, font, scale, m, block);
-                x + block.max_width as f32 - lw
+                x + block.line_offset(i, lw)
             }
             // Justified (J): every line except the block's last is stretched to
             // the full block width by distributing the slack across the word
@@ -1540,11 +1870,11 @@ fn draw_text_block(
                     font,
                     scale,
                     color,
-                    x,
+                    x + block.line_offset(i, 0.0),
                     snap_y(cy, first),
                     &line.text,
                     m,
-                    max_width,
+                    block.wrap_width(i),
                     pen_x_pad,
                 );
                 for glyph in &mut canvas[first_glyph..] {
@@ -1558,7 +1888,7 @@ fn draw_text_block(
                 }
                 continue;
             }
-            _ => x,
+            _ => x + block.line_offset(i, 0.0),
         };
         // The rotated-buffer caller passes its left margin as `pen_x_pad`
         // rather than in `x`: the per-line pen must be SNAPPED first and the
@@ -1607,7 +1937,7 @@ fn draw_justified_line(
     max_width: f32,
     pen_x_pad: i32,
 ) {
-    let words: Vec<&str> = line.split_whitespace().collect();
+    let words: Vec<&str> = line.split(' ').collect();
     if words.len() < 2 {
         draw_text_with_superscript(
             canvas,

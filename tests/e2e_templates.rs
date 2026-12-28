@@ -225,7 +225,27 @@ mod cli {
                     fs::read(&native).unwrap(),
                     fs::read(printer(name, language)).unwrap()
                 );
-                for dpmm in [8, 12] {
+                // Keep both original jobs at both densities. Only the longer
+                // EPL product reaches the QR at 300 dpi. Also scan a copy
+                // with room for the full line and the symbol's quiet zone.
+                let long_epl = language == Language::Epl && name == "second";
+                let mut original_qr = None;
+                for (dpmm, move_qr) in [(8, false), (12, false)]
+                    .into_iter()
+                    .chain(long_epl.then_some((12, true)))
+                {
+                    let (input, native) = if move_qr {
+                        let relocate = |path: &Path| {
+                            let dest = tmp.path().join(path.file_name().unwrap());
+                            let job = fs::read_to_string(path).unwrap();
+                            assert_eq!(job.matches("b584,112,Q,").count(), 1);
+                            fs::write(&dest, job.replace("b584,112,Q,", "b680,112,Q,")).unwrap();
+                            dest
+                        };
+                        (relocate(&input), relocate(&printer(name, language)))
+                    } else {
+                        (input.clone(), native.clone())
+                    };
                     let density = dpmm.to_string();
                     let size = ["--width", "100", "--height", "50", "--dpmm", &density];
                     for (extension, mode) in [("png", "raster"), ("pdf", "vector")] {
@@ -256,7 +276,34 @@ mod cli {
                         } else {
                             let page = image::load_from_memory(&bytes).unwrap().to_luma8();
                             assert_eq!(page.dimensions(), (100 * dpmm, 50 * dpmm), "{context}");
+                            let overlap = long_epl && dpmm == 12 && !move_qr;
+                            if long_epl && dpmm == 12 {
+                                // Version 1, four dots per module. Font 1 now ends at
+                                // 32 + 17 * 3 * 12 = 644. Verify that every changed
+                                // pixel at the original QR position comes from text.
+                                let crop =
+                                    |x| image::imageops::crop_imm(&page, x, 112, 84, 84).to_image();
+                                if move_qr {
+                                    let original: image::GrayImage = original_qr.take().unwrap();
+                                    let clean = crop(680);
+                                    let product = crop(584);
+                                    assert_ne!(original, clean);
+                                    for (x, y, pixel) in original.enumerate_pixels() {
+                                        if pixel != clean.get_pixel(x, y) {
+                                            assert!(
+                                                x < 644 - 584 && product.get_pixel(x, y)[0] < 255
+                                            );
+                                        }
+                                    }
+                                } else {
+                                    original_qr = Some(crop(584));
+                                }
+                            }
                             for format in [BarcodeFormat::CODE_128, BarcodeFormat::QR_CODE] {
+                                if overlap && format == BarcodeFormat::QR_CODE {
+                                    // Decode this symbol on the unobstructed copy.
+                                    continue;
+                                }
                                 let barcode = detect_in_luma_slice(
                                     page.as_raw(),
                                     page.width(),
@@ -274,7 +321,10 @@ mod cli {
                             // all product fields and symbols start below this band.
                             let title = image::imageops::crop_imm(&page, 0, 0, page.width(), 100)
                                 .to_image();
-                            if let Some(first) = previous_titles.insert(dpmm, title.clone()) {
+                            if move_qr {
+                                assert_eq!(previous_titles.get(&dpmm), Some(&title));
+                            } else if let Some(first) = previous_titles.insert(dpmm, title.clone())
+                            {
                                 assert!(first != title, "order title did not change: {context}");
                             }
                         }

@@ -62,6 +62,15 @@ impl FontResolver {
                 .cloned()
                 .map(FontSource::Supplied),
         );
+        // P–V use a proportional Latin face. Keep the previous bold mono
+        // coverage for extended characters outside that subset, after any
+        // explicit links. Both faces share the same resident baseline.
+        if family.is_none()
+            && resources.primary.is_none()
+            && text.font.face == FontFace::ResidentBitmap
+        {
+            sources.push(FontSource::Resident(FontFace::BitmapBoldWide));
+        }
         if family.is_none() && !options.is_unicode() {
             if !resources.fallbacks.is_empty() {
                 sources.push(FontSource::Resident(FontFace::CondensedBold));

@@ -467,6 +467,76 @@ fn to_gs_text(text: &str) -> String {
     res
 }
 
+/// Field-block controls apply to the resolved characters of a text field.
+/// In particular, a doubled backslash takes precedence over a hard break.
+fn field_block_data(data: &str) -> String {
+    let mut out = String::with_capacity(data.len());
+    let mut chars = data.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => out.push(match chars.next() {
+                Some('&') => '\n',
+                Some(c) => c,
+                None => '\\',
+            }),
+            '\r' | '\n' => (),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// Bounded blocks use angle-bracket escapes and physical line endings.
+/// Keep an unmatched '<' literal so malformed data cannot hide a suffix.
+fn text_block_data(data: &str) -> String {
+    let clean = data
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\u{ad}', "")
+        .replace('\t', "      ");
+    let mut out = String::with_capacity(clean.len());
+    let mut rest = clean.as_str();
+    while let Some((plain, suffix)) = rest.split_once('<') {
+        out.push_str(plain);
+        let Some((code, tail)) = suffix.split_once('>') else {
+            out.push('<');
+            rest = suffix;
+            break;
+        };
+        if code.trim_end() == "<" {
+            out.push('<');
+        }
+        rest = tail;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Automatic origin justification is distinct from bidirectional shaping.
+/// The reference anchors an entirely RTL field to the right. Internal
+/// separators and combining marks stay with it. Mixed text, numeric prices,
+/// and neutral padding at an outer edge use the left origin.
+fn automatic_alignment(value: &str) -> FieldAlignment {
+    use unicode_bidi::{bidi_class, BidiClass::*};
+    let mut leading = true;
+    let mut rtl = false;
+    for c in value.chars() {
+        match bidi_class(c) {
+            R | AL => rtl = true,
+            L | EN | AN => return FieldAlignment::Left,
+            _ if leading => return FieldAlignment::Left,
+            NSM => (),
+            _ => rtl = false,
+        }
+        leading = false;
+    }
+    if rtl {
+        FieldAlignment::Right
+    } else {
+        FieldAlignment::Left
+    }
+}
+
 fn to_text_field(
     text: &str,
     source: &RecalledField,
@@ -484,46 +554,72 @@ fn to_text_field(
     } else {
         (text, field.current_charset)
     };
-    let text = text.replace("\\&", "\n");
+    let input = charsets::field_input(text, source.data_bytes.as_deref(), charset);
+    let text = input.as_ref();
+    // Decode block controls before national character substitutions
+    // turn e.g. the escape prefix into a currency sign.
+    let block_data = fb
+        .filter(|b| b.max_height.is_none())
+        .map(|_| field_block_data(text));
+    let text = block_data.as_deref().unwrap_or(text);
+    let mapped: String;
     let text = if let Some(map) = &field.character_map {
-        text.chars()
+        mapped = text
+            .chars()
             .map(|c| u8::try_from(c).map_or(c, |b| char::from(map[b as usize])))
-            .collect()
+            .collect();
+        &mapped
     } else {
         text
     };
-    let unicode_text = charsets::to_unicode_text(&text, charset)
+    let unicode_text = charsets::to_unicode_text(text, charset)
         .map_err(|e| format!("failed to convert to unicode text: {}", e))?;
     let font = super::zebra_fonts::with_adjusted_sizes(&field.font);
     let mut block = fb.cloned();
+    let mut flow = resolve_text_flow(field.text_flow, &field.font, &font);
+    super::zebra_fonts::apply_cell_metrics(
+        &font,
+        block.as_ref().is_some_and(|b| b.overwrite_last_line),
+        &mut flow,
+    );
     let mut unicode_text = unicode_text;
     if let Some(block) = block.as_mut().filter(|b| b.max_height.is_some()) {
         let height = block.max_height.unwrap_or(1);
-        let cell = if field.font.height > 0.0 {
-            field.font.height
-        } else {
-            font.height
-        }
-        .max(1.0);
-        // Bounded text blocks have a quarter-cell gap. The last line may
-        // be partly visible; the physical rectangle clips its ink.
-        block.line_spacing = (cell * 0.25).round() as i32;
-        block.max_lines = (f64::from(height) / (cell + f64::from(block.line_spacing)))
-            .ceil()
-            .max(1.0) as i32;
-        block.alignment = match field.alignment {
-            FieldAlignment::Right => crate::elements::text_alignment::TextAlignment::Right,
-            FieldAlignment::Center => crate::elements::text_alignment::TextAlignment::Center,
-            _ => crate::elements::text_alignment::TextAlignment::Left,
-        };
-        unicode_text = unicode_text.replace('\u{00ad}', "").replace("<< >", "<");
+        // Line advance follows the resolved matrix and its magnification.
+        // Keep fractional leading until layout, including for partial rows.
+        let pitch = super::zebra_fonts::bounded_line_advance(&font);
+        // The text box controls reading direction. A preceding field
+        // parameter still supplies letter spacing, but applying its reverse
+        // or vertical pen would send ink outside the local clipping box.
+        flow.direction = TextDirection::Horizontal;
+        flow.origin_width = 0.;
+        flow.line_height = Some(pitch);
+        block.max_lines = (f64::from(height) / pitch).ceil().max(1.0) as i32;
+        unicode_text = text_block_data(&unicode_text);
+    } else if block.is_some() {
+        unicode_text = unicode_text.replace('\u{ad}', "-");
     }
-    let flow = resolve_text_flow(field.text_flow, &field.font, &font);
-
+    let alignment = match field.alignment {
+        FieldAlignment::Auto if block.as_ref().is_some_and(|b| b.max_height.is_none()) => {
+            FieldAlignment::Left
+        }
+        FieldAlignment::Auto => automatic_alignment(&unicode_text),
+        other => other,
+    };
+    if let Some(b) = block.as_mut().filter(|b| b.max_height.is_some()) {
+        use crate::elements::text_alignment::TextAlignment;
+        b.alignment = match alignment {
+            FieldAlignment::Right => TextAlignment::Right,
+            FieldAlignment::Center => TextAlignment::Center,
+            _ => TextAlignment::Left,
+        };
+    }
+    let mut position = field.position.clone();
+    position.right_anchored = alignment == FieldAlignment::Right;
     Ok(Some(LabelElement::Text(TextField {
         font,
-        position: field.position.clone(),
-        alignment: field.alignment,
+        position,
+        alignment,
         text: unicode_text,
         flow,
         block,

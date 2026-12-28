@@ -86,10 +86,7 @@ impl Faces<'_> {
             |index, c| {
                 let font = &self.fonts[index];
                 self.resident[index]
-                    .map_or_else(
-                        || font.glyph_id(c),
-                        |m| effective_glyph_id(font, m.letter(c), m.subst.f0),
-                    )
+                    .map_or_else(|| font.glyph_id(c), |m| m.subst.glyph_id(font, m.letter(c)))
                     .0
                     != 0
             },
@@ -275,22 +272,36 @@ impl Faces<'_> {
         line
     }
 
-    fn wrap<'a>(&self, text: &'a str, limit: f32, break_words: bool) -> Vec<&'a str> {
+    fn wrap<'a>(
+        &self,
+        text: &'a str,
+        block: &crate::elements::field_block::FieldBlock,
+    ) -> Vec<&'a str> {
         let mut lines = Vec::new();
+        if block.alignment_only() {
+            return vec![text];
+        }
+        let limit = |i| block.wrap_width(i).max(1.);
         for para in text.split('\n') {
+            let para = if block.overwrite_last_line {
+                para.trim_start_matches(' ')
+            } else {
+                para
+            };
             let mut start = 0;
             let mut width = 0.0;
             for (at, word) in para.split_word_bound_indices() {
                 let measured = self.line(word).width;
-                if width + measured > limit && at > start && !word.trim().is_empty() {
+                if width + measured > limit(lines.len()) && at > start && !word.trim().is_empty() {
                     lines.push(para[start..at].trim_end());
                     start = at;
                     width = 0.0;
                 }
-                if measured > limit && break_words && !word.trim().is_empty() {
+                if measured > limit(lines.len()) && block.wrap_long_words && !word.trim().is_empty()
+                {
                     for (offset, g) in word.grapheme_indices(true) {
                         let w = self.line(g).width;
-                        if width + w > limit && at + offset > start {
+                        if width + w > limit(lines.len()) && at + offset > start {
                             lines.push(&para[start..at + offset]);
                             start = at + offset;
                             width = 0.0;
@@ -384,29 +395,22 @@ pub(super) fn layout(
     let block = text.block.as_ref();
     let direction = text.flow.direction;
     let directed_field = block.is_none() && direction != TextDirection::Horizontal;
-    // A reverse block wraps from the end of the field. Shape the original
-    // graphemes within each selected line so marks stay with their base.
+    // Shape the original graphemes within each selected line so marks
+    // stay with their base, even at a reverse soft wrap.
     let reversed = (block.is_some() && direction == TextDirection::Reverse)
-        .then(|| text.text.graphemes(true).rev().collect::<String>());
+        .then(|| reverse_paragraphs(&text.text));
     let source = reversed.as_deref().unwrap_or(&text.text);
     let lines = if let Some(b) = block {
-        faces.wrap(source, b.max_width.max(1) as f32, b.wrap_long_words)
+        faces.wrap(source, b)
     } else {
         source.split('\n').collect()
     };
     let limit = block.map_or(usize::MAX, |b| b.line_limit());
-    let logical_text = reversed
-        .as_deref()
-        .filter(|_| cfg!(feature = "vector"))
-        .map(|visual| {
-            if lines.len() <= limit {
-                return text.text.clone();
-            }
-            let end = source_range(visual, lines[limit - 1]).end;
-            visual[..end].graphemes(true).rev().collect()
-        });
-    let mut lines: Vec<_> = lines
-        .into_iter()
+    let retained = lines.len().min(limit);
+    let bounded = block.is_some_and(|b| b.wrap_long_words && !b.overwrite_last_line);
+    let shaped: Vec<_> = lines
+        .iter()
+        .copied()
         .take(limit)
         .map(|line| {
             if reversed.is_some() {
@@ -416,6 +420,30 @@ pub(super) fn layout(
             }
         })
         .collect();
+    // Native cell spacing at a fallback face boundary can make PDF readers
+    // insert a word break inside a mixed-script word.
+    let resident_switch = (text.font.face == FontFace::ResidentBitmap
+        || text.font.advance_mult != 1.)
+        && shaped.iter().flat_map(|l| &l.runs).any(|r| r.face != 0);
+    let logical_text = (cfg!(feature = "vector")
+        && (reversed.is_some() || (bounded && retained > 1) || resident_switch))
+        .then(|| {
+            if lines.len() <= limit {
+                return text.text.clone();
+            }
+            let end = source_range(source, lines[limit - 1]).end;
+            if reversed.is_some() {
+                reverse_paragraphs(&source[..end])
+            } else {
+                source[..end].to_owned()
+            }
+        });
+    let tails: Vec<_> = lines
+        .iter()
+        .take(limit)
+        .map(|s| &source[source_range(source, s).end..])
+        .collect();
+    let mut lines = shaped;
     // Wrapping measures discarded text too. Only retained lines can fail
     // strict rendering or change how the PDF writer emits mixed font runs.
     if let Some(cluster) = lines.iter().find_map(|line| line.missing.as_deref()) {
@@ -428,7 +456,8 @@ pub(super) fn layout(
         || lines.iter().map(|l| l.width).fold(0.0, f32::max),
         |b| b.max_width.max(1) as f32,
     );
-    let pitch = faces.resident[0].map_or(h, |m| m.scale.y * m.line_height_factor)
+    let natural_height = faces.resident[0].map_or(h, |m| m.scale.y * m.line_height_factor);
+    let pitch = text.flow.line_height.map_or(natural_height, |h| h as f32)
         + block.map_or(0, |b| b.line_spacing) as f32;
     let slots = block
         .map_or(lines.len(), |b| {
@@ -465,10 +494,10 @@ pub(super) fn layout(
         directed_buffer(text, state, cells, ascent)
     } else {
         let height = height.ceil().max(1.0) as u32;
-        let y = if block.is_some() && text.font.orientation == FieldOrientation::Rotated180 {
-            y - f64::from(height)
-        } else {
-            y
+        let (x, y) = match text.font.orientation {
+            FieldOrientation::Rotated90 => (x - f64::from(height), y),
+            FieldOrientation::Rotated180 => (x, y - f64::from(height)),
+            _ => (x, y),
         };
         rotated.then(|| TextBuffer {
             width: width.ceil().max(1.0) as u32,
@@ -484,21 +513,41 @@ pub(super) fn layout(
         state.update_automatic_text_position(text, f64::from(width));
     }
     let mut out = Vec::new();
+    let mut space = None;
     for (n, line) in lines.iter_mut().enumerate() {
-        if n + 1 < slots
-            && block.is_some_and(|b| {
-                b.alignment == crate::elements::text_alignment::TextAlignment::Justified
-            })
-        {
-            line.justify(width, faces.spacing);
-        }
-        let left = match block.map(|b| b.alignment) {
-            Some(crate::elements::text_alignment::TextAlignment::Right) => width - line.width,
-            Some(crate::elements::text_alignment::TextAlignment::Center) => {
-                (width - line.width) / 2.0
+        let left = block.map_or(0., |b| {
+            if n + 1 < slots
+                && b.alignment == crate::elements::text_alignment::TextAlignment::Justified
+            {
+                line.justify(b.wrap_width(n), faces.spacing);
             }
-            _ => 0.0,
-        };
+            // A full-width Unicode fallback wraps at character boundaries.
+            // Do not invent a final space in the unrelated primary font.
+            // Explicit separators still participate in the normal alignment.
+            let square_end = family.is_none()
+                && options.is_unicode()
+                && tails[n].is_empty()
+                && line.runs.last().is_some_and(|r| {
+                    faces.resident[r.face].is_some_and(|m| m.face == FontFace::BitmapSquare)
+                });
+            let advance = if b.overwrite_last_line && b.wrap_long_words && !square_end {
+                aligned_advance(
+                    b,
+                    line.width,
+                    *space.get_or_insert_with(|| faces.line(" ").width),
+                    tails[n],
+                )
+            } else {
+                line.width
+            };
+            let offset = b.line_offset(n, advance);
+            if direction == TextDirection::Reverse {
+                let gap = *space.get_or_insert_with(|| faces.line(" ").width);
+                -offset - wrapped_spaces(tails[n]) as f32 * gap
+            } else {
+                offset
+            }
+        });
         for run in &mut line.runs {
             let mut glyphs = Vec::new();
             for (_, cluster, mut g) in run.glyphs.drain(..) {
@@ -520,7 +569,7 @@ pub(super) fn layout(
                     TextDirection::Vertical => {
                         g.glyph.position.x -= start;
                         if directed_field {
-                            g.glyph.position.y += cluster as f32 * h;
+                            g.glyph.position.y += cluster as f32 * text.vertical_pitch() as f32;
                         }
                     }
                 }
@@ -544,18 +593,12 @@ pub(super) fn layout(
                 if directed_field {
                     align_directed(text, &mut layout, width.into());
                 }
-                if layout.buffer.as_ref().is_some_and(|b| {
-                    b.width > 32000
-                        || b.height > 32000
-                        || u64::from(b.width) * u64::from(b.height) > 16 * 1024 * 1024
-                }) {
-                    return Err(LabelizeError::Render("Text field is too large".into()));
-                }
                 out.push(layout);
             }
         }
     }
     Ok(FieldLayout {
+        backing: None,
         #[cfg(feature = "vector")]
         prefer_native_runs,
         runs: out,
