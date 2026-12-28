@@ -313,12 +313,24 @@ the retained images together after encoding succeeds. Pending images and
 history share the 128 MiB limit. Captures live only in memory. The server
 never submits a job for delivery.
 
-If a ZPL PDF417 field cannot fit its requested rows and columns, the printer
-rejects the entire job with `job.invalid`. Check `error_page` and `error_bytes` for
-the first affected copy and the original field. For example, if the second
-of three labels requests two copies, it occupies pages 2 and 3 of 4. Neither
-of the other labels appears as a successful capture. Try automatic sizing
-or adjust the payload, dimensions or error correction before resending.
+Inspect the optional `integrity` object alongside `analysis`. It includes
+version 3 job totals and the current `page`, even when history has evicted
+other pages. `missing_barcodes` counts fully off-sheet symbols and PDF417
+instances that could not fit their requested capacity. `capacity_fields`
+counts distinct source fields, while `capacity_barcodes` counts all affected
+instances including copies. If visible content remains on each affected
+page, the printer shows an approximate preview and adds a warning. A preview
+is not evidence that all requested barcodes were printed.
+
+When capacity loss leaves a page blank, the printer rejects the whole job.
+The entry keeps `error_code: "job.invalid"` for existing readers and adds
+`integrity.code: "job.page_loss"`. Check `error_page` and `error_bytes`
+for the first affected copy and field. For example, if the second of three
+labels requests two copies and both are lost, `expected_pages` is 4 and
+`missing_pages` is `[2, 3]`. Try automatic sizing or adjust rows, columns,
+data or error correction before resending. For a truncated job, check
+`integrity.expected_terminator` and `integrity.format_start` when present.
+An empty source range at the input length means the stream ended there.
 Direct `POST /convert` requests retain their existing rendering behavior.
 
 #### EPL paper size

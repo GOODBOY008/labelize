@@ -18,6 +18,12 @@ use std::ops::Range;
 
 mod source;
 pub(crate) use source::ScanError;
+mod verification;
+pub(crate) use report::MAX_DETAILS;
+pub use verification::{
+    prepare_with_integrity, BarcodeOmission, FailureContext, IntegrityError, IntegrityPage,
+    IntegrityReport, VerifiedJob,
+};
 mod integrity;
 pub(crate) use integrity::PrintPlan;
 mod report;
@@ -206,6 +212,7 @@ pub struct PreparedPage {
     pub copy: usize,
     pub copies: usize,
     source_bytes: Option<Range<usize>>,
+    omissions: Vec<BarcodeOmission>,
     geometry: PageGeometry,
     label: LabelInfo,
     diagnostics: Vec<Diagnostic>,
@@ -281,7 +288,7 @@ pub(crate) struct PageTrace {
     pub source_bytes: Option<Range<usize>>,
     /// One-based printable format for parsers with an explicit print plan.
     pub format: usize,
-    pub omitted_pdf417: Option<Range<usize>>,
+    pub omitted_pdf417: Vec<BarcodeOmission>,
     pub width_inherited: bool,
     pub height_inherited: bool,
     pub copy: usize,
@@ -293,6 +300,8 @@ pub(crate) struct PageTrace {
 pub(crate) struct Trace {
     pub enabled: bool,
     pub detailed_preview: bool,
+    pub verify_integrity: bool,
+    pub parsed_pages: Option<usize>,
     pub clock: Option<chrono::DateTime<chrono::Utc>>,
     pub pages: Vec<PageTrace>,
     pub cursor: source::Cursor,
@@ -498,6 +507,9 @@ fn prepare_traced(
             bytes: trace.cursor.bytes.clone(),
             source,
         })?;
+    // ZPL reconciles its expanded print plan in the parser. The other
+    // frontends emit one page per printable format in the job API.
+    trace.parsed_pages.get_or_insert(trace.cursor.completed);
     if labels.is_empty() {
         return Err(JobError::new("job.empty", "No labels found"));
     }
@@ -534,6 +546,7 @@ fn prepare_traced(
             copy: meta.copy.max(1),
             copies: meta.copies.max(1),
             source_bytes: meta.source_bytes,
+            omissions: meta.omitted_pdf417,
             diagnostics: meta.diagnostics,
             geometry,
             label,

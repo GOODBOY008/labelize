@@ -191,8 +191,34 @@ struct Analysis {
     page: job::PageReport,
 }
 
+/// Store just this page's evidence alongside job totals. Never duplicate a
+/// whole multi-page report in every history entry.
+#[derive(Clone, serde::Serialize)]
+struct PageIntegrity {
+    version: u32,
+    input_complete: bool,
+    expected_pages: usize,
+    actual_pages: usize,
+    missing_barcodes: usize,
+    capacity_fields: usize,
+    capacity_barcodes: usize,
+    outside_barcodes: usize,
+    details_complete: bool,
+    page: job::IntegrityPage,
+}
+
+#[derive(Clone, serde::Serialize)]
+struct Rejection {
+    version: u32,
+    code: &'static str,
+    #[serde(flatten)]
+    context: Box<job::FailureContext>,
+}
+
 #[derive(Clone, serde::Serialize)]
 struct Failure {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    integrity: Option<Rejection>,
     error_code: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     error_page: Option<usize>,
@@ -203,6 +229,7 @@ struct Failure {
 impl Failure {
     fn new(code: &'static str, page: Option<usize>) -> Self {
         Self {
+            integrity: None,
             error_code: code,
             error_page: page,
             error_bytes: None,
@@ -237,6 +264,8 @@ struct Summary {
     copies: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     analysis: Option<Analysis>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    integrity: Option<PageIntegrity>,
     #[serde(flatten)]
     failure: Option<Failure>,
     error: Option<String>,
@@ -364,21 +393,31 @@ impl Printer {
             },
             ..Default::default()
         };
-        let (prepared, report) =
-            match job::prepare_with_report(&job, &options, &job::AnalysisTarget::default()) {
+        let (prepared, report, integrity) =
+            match job::prepare_with_integrity(&job, &options, &job::AnalysisTarget::default()) {
                 Ok(analyzed) => analyzed.into_parts(),
-                Err(e) => {
+                Err(rejected) => {
+                    let e = rejected.error;
                     return self.store_failed_job(
                         sender,
                         language,
                         diagnostic(e.source),
                         job,
                         Failure {
-                            error_code: e.code,
+                            integrity: Some(Rejection {
+                                version: 3,
+                                code: e.code,
+                                context: rejected.context,
+                            }),
+                            error_code: if e.code == "job.page_loss" {
+                                "job.invalid"
+                            } else {
+                                e.code
+                            },
                             error_page: e.page,
                             error_bytes: e.bytes,
                         },
-                    )
+                    );
                 }
             };
         let labels = prepared.pages();
@@ -392,9 +431,10 @@ impl Printer {
         let source = Bytes::from(job.into_boxed_slice());
         let received_at = unix_millis();
         // Older labels of a long job would leave the history straight away.
-        for (label, page) in labels
+        for ((label, page), facts) in labels
             .iter()
             .zip(report.pages)
+            .zip(integrity.pages)
             .skip(labels.len().saturating_sub(self.keep))
         {
             let geometry = *label.geometry();
@@ -414,6 +454,11 @@ impl Printer {
             // Keep old media diagnostics intact. The readable list also
             // includes layout warnings, once per distinct message.
             let mut warnings: Vec<_> = label.diagnostics().iter().map(|d| d.message).collect();
+            if !facts.omissions.is_empty() {
+                warnings.push("Missing PDF417 barcode. The data did not fit the requested symbol.");
+            } else if integrity.capacity_barcodes > 0 {
+                warnings.push("Other pages in this job have missing PDF417 barcodes.");
+            }
             for finding in &page.findings {
                 if finding.severity == job::Severity::Warning
                     && !warnings.contains(&finding.message)
@@ -441,6 +486,18 @@ impl Printer {
                     diagnostics: label.diagnostics().to_vec(),
                     copy: Some(label.copy),
                     copies: Some(label.copies),
+                    integrity: Some(PageIntegrity {
+                        version: integrity.version,
+                        input_complete: integrity.input_complete,
+                        expected_pages: integrity.expected_pages,
+                        actual_pages: integrity.actual_pages,
+                        missing_barcodes: integrity.missing_barcodes,
+                        capacity_fields: integrity.capacity_fields,
+                        capacity_barcodes: integrity.capacity_barcodes,
+                        outside_barcodes: integrity.outside_barcodes,
+                        details_complete: integrity.details_complete,
+                        page: facts,
+                    }),
                     analysis: Some(Analysis {
                         version: report.version,
                         page,
@@ -498,6 +555,7 @@ impl Printer {
                 diagnostics: vec![],
                 copy: None,
                 copies: None,
+                integrity: None,
                 analysis: None,
                 failure: Some(failure),
                 error: Some(error),

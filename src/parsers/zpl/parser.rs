@@ -298,8 +298,8 @@ impl ZplParser {
                         let saved = RasterLabel::new(label.clone(), self.printer.dpmm)?;
                         for (name, _) in self.printer.image_saves.drain(..) {
                             self.printer.stored_graphics.remove(&name);
-                            if let Some(span) = &loss {
-                                fields.images.insert(name.clone(), span.clone());
+                            if !loss.is_empty() {
+                                fields.images.insert(name.clone(), loss.clone());
                             } else {
                                 fields.images.remove(&name);
                             }
@@ -500,10 +500,7 @@ impl ZplParser {
                 if matches!(&el, LabelElement::RasterLabel(_)) && !fields.images.is_empty() {
                     let key = image_key(self.parameters(command, &command[..3])[0]);
                     if let Some(loss) = fields.images.get(&key) {
-                        fields
-                            .current
-                            .image_loss
-                            .get_or_insert_with(|| loss.clone());
+                        fields.current.load_image(loss);
                     }
                 }
                 let deferred = match &el {
@@ -1437,7 +1434,7 @@ impl ZplParser {
             {
                 Some(LabelElement::RecalledField(rf))
             } else {
-                stored_formats::resolve_field(&rf, self.decoding, || {})?
+                stored_formats::resolve_field(&rf, self.decoding, |_| {})?
             }
         } else if self.printer.next_download_format_name.is_empty() {
             Some(LabelElement::RecalledFieldData(RecalledFieldData {
