@@ -171,10 +171,22 @@ default interpretation line when building elements directly.
 | `Barcode128WithData` | `codewords: None`, `caption_style: Default::default()` |
 | `Barcode39WithData` | `caption_style: Default::default()` |
 | `Barcode2of5WithData` | `caption_style: Default::default()`, `check_handling: Default::default()` |
-| `BarcodeSymbol` | `caption_alignment: FieldAlignment::Center` |
+| `BarcodeUca` | `check_digit: true` to include the check in the UPC-A caption |
+| `BarcodeSymbol` | `caption_alignment: FieldAlignment::Center`. For postal symbols `ratio` is the pitch in modules, normally `2.5`. |
 | `BarcodeQr` | `BarcodeQr::new(magnification, orientation)` or `encoding: Default::default()` |
 | `BarcodePdf417` | `binary_compaction: false` |
 | `BarcodePdf417WithData` | `data_bytes: None` for text or `BarcodePdf417WithData::from_bytes` for printer bytes |
+
+When destructuring `BarcodeUca`, bind `check_digit` or use `..` to ignore
+unused fields. The setting affects only the printed text. The shared UPC-E
+encoder accepts number systems 0 and 1 and validates the check on complete
+eight-digit numbers. A ZPL `^B9` field discards a supplied check before
+calling that encoder.
+
+An explicit CPCL `BARCODE-TEXT` font and offset produce a separate
+`TextField` after the barcode group. The member barcodes have their own
+captions switched off. Consumers walking the elements should keep this
+field when moving the group.
 
 Use `BarcodePdf417WithData::payload()` to read the encoded input in both cases.
 When the `skill` feature is enabled, exhaustive matches on `ElementType` must

@@ -338,13 +338,19 @@ The following commands are currently implemented in this project:
   A narrow module of 3 dots with a ratio of 2.5 produces 7-dot wide bars.
   A later `^BY4` keeps the 2.5 ratio and produces 10-dot wide bars.
 - `^BC` - Code 128 with manual, automatic, UCC case and UCC/EAN modes
-- `^BE` - EAN-13
-- `^B8` - EAN-8 (7/8-digit input; check digit recomputed)
+- `^BE` (EAN-13), `^B8` (EAN-8) and `^BU` (UPC-A) take 12, 7 and 11 data
+  digits respectively. Nonempty short numeric fields get leading zeros
+  after substitution. One extra digit is treated as a check and recomputed.
+  Longer fields keep the rightmost 12, 7 or 11 digits. Validate lengths
+  before printing to avoid dropping part of an identifier.
 - `^B9` prints UPC-E. The documented ten-digit input combines a five-digit
   manufacturer and five-digit product under number system 0. Labelize also
   accepts six compressed digits or eleven UPC-A data digits, with an optional
   leading number system on the short form or a trailing check on the long
-  form. The check is computed from the expanded UPC-A digits even when hidden.
+  form. A complete eight-digit UPC-E has a number system (0 or 1), six
+  compressed digits and a check. Shorter bodies of one to five digits are
+  padded to six on the left. Nine digits are ambiguous and rejected. Labelize
+  computes the check from the expanded UPC-A digits even when hidden.
   For example, `2300000451`, `02300000451` and `234510` all scan as `02345109`.
   Check that the product fits the manufacturer’s zero-suppression rule before
   printing. Manufacturers ending in 000, 100 or 200 can encode products 00000
@@ -353,7 +359,13 @@ The following commands are currently implemented in this project:
   Labelary, Labelize keeps the low product digits that fit and raises the
   last digit to 5 if it would otherwise select a different manufacturer rule.
   Use `^BU` for a UPC-A number that cannot be compressed losslessly.
-- `^BU` - UPC-A (11/12-digit input; Labelary-style 6/5 digit split, all-L left half)
+- `^BEo,h,f,g`, `^B8o,h,f,g`, `^BUo,h,f,g,e` and `^B9o,h,f,g,e` inherit
+  orientation from `^FW` and height from `^BY`. By default the interpretation
+  line is on (`f=Y`) and below the bars (`g=N`). For UPC, `e=N` hides only
+  the printed check. For example, `^BUN,80,Y,N,N^FD01234567890^FS` still
+  scans as `012345678905`. Labelize honors `e=N` above the bars too, even
+  when Labelary shows the check there.
+  [Zebra programming guide, UPC-A and UPC-E](https://cpws.zebra.com/cpws/docs/zpl/zpl-zbi2-pm-en.pdf)
 - `^B2` - Interleaved 2 of 5. The final `Y` requests Mod 10. Alternate
   weights 3 and 1 from the left, append the check, then pad on the left
   for an even length. For example, `^B2N,100,Y,N,Y^FD12345678^FS` encodes
@@ -374,18 +386,31 @@ The following commands are currently implemented in this project:
 - `^BA` Code 93 places a box at each end of the interpretation line. The
   fifth parameter controls whether the C and K checks appear in that line.
 - `^BK` Codabar prints the selected start and stop letters, both A by default.
-- `^BP` Plessey uses the `^BY` ratio. Its termination bar spans one narrow
-  and one wide element.
+  An optional pair of A–D guards around the field data is stripped first.
+- `^BP` Plessey accepts lowercase hexadecimal input and uses the `^BY` ratio.
+  Its termination bar spans one narrow and one wide element.
 - `^BI` Industrial 2 of 5, `^BJ` Standard 2 of 5, `^BL` LOGMARS and `^BM` MSI
+  use six-module caption cells. LOGMARS converts letters to uppercase before
+  Mod 43. With MSI check mode `D`, a Mod 11 result of 10 contributes both
+  digits to the Mod 10 calculation. Input `6` encodes `6106`.
 - `^B4` Code 49, `^BB` Codablock, `^BF` MicroPDF417, and `^BT` TCIF Linked Code 39
-- `^BR` GS1 DataBar and Composite
+- [`^BR` GS1 DataBar and Composite](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-br.html)
+  selects UPC-A, UPC-E, EAN-13 or EAN-8 with types 7–10. The linear part
+  occupies 74 modules in height for 7–9 and 60 for 10. Add `|` and secondary
+  data for a linked symbol. For example, `^BRN,8,2^FD2300000451|101234567^FS`
+  compresses the primary field only. Complete retail numbers must have valid
+  checks here. The linear height parameter applies to types 11 and 12 in
+  dots, even when the module width exceeds one dot.
 - `^B5` PLANET and `^BZ` USPS postal symbols use a pitch of 2.5 modules rounded
   down to whole dots. For three-dot modules the first gap is one dot shorter
   in Labelary. Type 3 (Intelligent Mail) groups barcode ID, service type,
   mailer ID, serial number and any routing digits in the interpretation line.
-- `^BS` prints a two- or five-digit EAN/UPC supplement. Its default caption
-  sits above the bars and uses the same digit sizes as the lower captions
-  on EAN and UPC symbols.
+- `^BS` prints a two- or five-digit EAN/UPC supplement. Short numeric
+  fields are zero-padded to the next supported length. Like Labelary,
+  Labelize keeps the first five digits of longer add-ons. The default
+  caption sits above the bars. It switches to OCR-B at module widths of
+  2, 3, 5 and 9 dots for 6, 8, 12 and 24 dpmm, respectively, as do the
+  lower EAN/UPC lines. A lower `^BS` caption uses six-module cells.
 
 #### Choosing a Code 128 mode
 

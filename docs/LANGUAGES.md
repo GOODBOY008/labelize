@@ -130,6 +130,9 @@ digit. Only `2D` shows it in the caption. For EAN-13, EAN-8, UPC-A and UPC-E,
 replace the final zero of `E30`, `E80`, `UA0` or `UE0` with `2` or `5` to
 attach a supplement. Supply 12, 7, 11 or 6 data digits respectively,
 then the supplement. The renderer calculates the main check digit separately.
+For a standalone `UE0`, a complete eight-digit UPC-E such as `01234565` is
+also accepted. The number system (0 or 1) and supplied check are validated.
+Supplement bars end level with the main guard bars in every orientation.
 
 ## TSPL / TSC
 
@@ -151,6 +154,17 @@ uses 24-dot cells. The setting applies to subsequent text fields across
 `CLS` and `PRINT` in the same job. A malformed sequence in the selected
 encoding produces a parse error. Send the original file bytes when a job
 also contains binary graphics. [TSC programming manual](https://fs.tscprinters.com/system/files/31-0000001-00_tspl_tspl2_programming_3_0.pdf)
+
+In `BARCODE x,y,"type",height,readable,rotation,narrow,wide,[alignment,]"data"`
+the two alignment controls have different jobs. Set `readable` to 0 to
+hide the text or 1, 2 or 3 to align a regular caption left, center or
+right within the bars. EAN and UPC digits keep their fixed cells. The
+optional `alignment` controls the whole symbol, including any supplement.
+Use 0 or 1 for the start, 2 for the center and 3 for the end of its
+displayed width. At 90° and 270° the anchor is on the y axis.
+For example, `BARCODE 300,40,"128",80,1,0,2,4,2,"11223344"` centers the
+bars at x = 300 and keeps the caption on the left.
+[TSC BARCODE reference](https://fs.tscprinters.com/system/files/31-0000001-00_tspl_tspl2_programming_3_0.pdf#page=74)
 
 `BARCODE` accepts these common forms.
 
@@ -233,12 +247,28 @@ and bytes 135–137 stand for NUL, LF and CR. Additional linear types include
 count toward the sum. For example, `B CODABAR16 2 1 80 40 20 A123B` produces
 the same bars as `B CODABAR 2 1 80 40 20 A1239B`.
 
+For linear `BARCODE` (`B`) and `VBARCODE` (`VB`) commands the narrow width
+is inclusive. At 200 dpi and 8 dpmm, widths 0, 1 and 2 produce one-, two-
+and three-dot modules. With POSTNET the ratio code gives the gap minus
+one dot. A zero height or an unsupported ratio code suppresses the field.
+`VB` reads upward from y. `CENTER` and `RIGHT` use the specified range
+when the full symbol fits. Retail alignment includes the outer quiet zones.
+[Zebra CPCL for Link-OS](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/cpcl-link-os-pg-en.pdf#page=41)
+[GS1 General Specifications](https://ref.gs1.org/standards/genspecs/)
+
+`BARCODE-TEXT 7 0 5` or `BT 7 0 5` adds one centered line in resident
+font 7, size 0, five units beyond the bars. For scalable font commands
+Labelize uses a local substitute at the requested x and y scales. The
+setting carries across labels in a job until changed or disabled with
+`BT OFF`. A bare `BT` keeps the built-in caption.
+
 For retail symbols, use `EAN13`, `EAN8`, `UPCA` or `UPCE`. Append `2` or
 `5` to the type and separate the supplement from the primary digits with
 a space. For example, `B EAN132 2 1 120 40 40 4006381333931 03` prints
 an EAN-13 with its supplied check digit and a two-digit supplement.
 Keep leading zeros in the supplement. CPCL also accepts six digits for
 EAN-8 and pads them on the left with a zero before computing the check.
+Use six or seven digits for CPCL UPC-E.
 
 Text, resident fonts, scalable text, multiline fields, several 1D/2D barcodes
 and counted `EG`/`CG` graphics are supported. `VBARCODE QR` rotates the
@@ -298,6 +328,12 @@ Kanji data, keeping counts and other segments in ASCII. For example,
 `Mm,N123,B00032CFF00` encodes the digits `123` followed by the three bytes
 `2C FF 00`. Structured append and the Rust parser's
 `with_explicit_qr_masks()` option work as in CPCL.
+
+For linear barcodes the row is measured from the bottom of the page
+using the field's rotated height, including any guard extension. Check
+offsets on records that previously compensated for clipped bars at 90°
+or 270°. A complete eight-digit UPC-E in a `c` record must have a valid
+number system and check, as in EPL `UE0` and TSPL `UPCE`.
 
 Bitmap/smooth fonts, common linear barcodes, QR, DataMatrix, PDF417, Aztec,
 MaxiCode and line/box records are supported. To print in-job artwork, download
