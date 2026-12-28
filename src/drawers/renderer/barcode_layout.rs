@@ -1,7 +1,7 @@
 //! Shared symbol placement and human-readable barcode text layout.
 use super::text_layout::{LayoutFont, PlacedGlyph, TextBuffer, TextLayout};
 use super::*;
-use crate::elements::barcode_symbol::{BarcodeKind, CaptionStyle};
+use crate::elements::barcode_symbol::{BarcodeKind, BarcodeSymbol, CaptionStyle, PostalCode};
 
 #[derive(Clone, Debug)]
 pub(crate) enum BarcodePart {
@@ -124,28 +124,8 @@ pub(crate) fn layout(
                     canvas.height(),
                 );
                 overlay_with_rotation(&mut canvas, &img, &pos, b.symbol.orientation);
-                if b.symbol.caption
-                    && b.symbol.caption_above
-                    && matches!(b.symbol.kind, BarcodeKind::EanSupplement)
-                {
-                    RetailCaption::supplement(&caption, b.symbol.module, &img).draw(
-                        &mut canvas,
-                        &pos,
-                        img.width(),
-                        b.symbol.orientation,
-                    )?;
-                } else if b.symbol.caption {
-                    draw_barcode_interpretation_line(
-                        &mut canvas,
-                        &caption,
-                        &pos,
-                        &img,
-                        b.symbol.orientation,
-                        b.symbol.caption_above,
-                        b.symbol.module as i32,
-                        CaptionStyle::Monospace,
-                        b.symbol.caption_alignment,
-                    )?;
+                if b.symbol.caption {
+                    draw_symbol_caption(&mut canvas, &b.symbol, &caption, &pos, &img)?;
                 }
             }
         }
@@ -207,6 +187,22 @@ impl TextImage {
                 buffer: None,
             },
         )
+    }
+
+    /// Paint positioned caption glyphs on the printer dot grid while
+    /// retaining the same positions for native PDF text.
+    fn from_glyphs(
+        width: u32,
+        height: u32,
+        face: LayoutFont,
+        glyphs: Vec<PlacedGlyph>,
+    ) -> Result<Self, String> {
+        let mut text = Self::new(barcodes::checked_image(width, height)?, face, glyphs);
+        text.layout.draw_glyphs(&mut text.raster)?;
+        for pixel in text.raster.pixels_mut() {
+            pixel[3] = if pixel[3] > 127 { 255 } else { 0 };
+        }
+        Ok(text)
     }
 
     fn with_layout(raster: RgbaImage, mut layout: TextLayout) -> Self {
@@ -660,15 +656,7 @@ impl RetailCaption {
                 }
             })
             .collect();
-        let mut text = TextImage::new(
-            RgbaImage::new(width as u32, height as u32),
-            self.face,
-            glyphs,
-        );
-        text.layout.draw_glyphs(&mut text.raster)?;
-        for pixel in text.raster.pixels_mut() {
-            pixel[3] = if pixel[3] > 127 { 255 } else { 0 };
-        }
+        let text = TextImage::from_glyphs(width as u32, height as u32, self.face, glyphs)?;
 
         let right = data_width as i32 - left - width;
         let bottom = self.data_height - top - height;
@@ -915,6 +903,74 @@ fn draw_maxicode(
     overlay_at(canvas, &img, pos.x, pos.y);
     Ok(())
 }
+fn draw_symbol_caption(
+    canvas: &mut BarcodeLayout,
+    spec: &BarcodeSymbol,
+    caption: &str,
+    pos: &LabelPosition,
+    img: &RgbaImage,
+) -> Result<(), String> {
+    use BarcodeKind::*;
+    let style = match spec.kind {
+        EanSupplement if spec.caption_above => {
+            return RetailCaption::supplement(caption, spec.module, img).draw(
+                canvas,
+                pos,
+                img.width(),
+                spec.orientation,
+            );
+        }
+        Postal(PostalCode::IntelligentMail) => {
+            let text = mail_caption(caption, spec.module)?;
+            // Left aligned on the first bar with a constant eight-dot cap.
+            let y = if spec.caption_above {
+                -21
+            } else {
+                img.height() as i32 + 3
+            };
+            place_caption(canvas, text, pos, img, spec.orientation, 0, y);
+            return Ok(());
+        }
+        Code11 { .. } | Code93 | Codabar { .. } | Plessey | Postal(_) => CaptionStyle::SixModule,
+        _ => CaptionStyle::Monospace,
+    };
+    draw_barcode_interpretation_line(
+        canvas,
+        caption,
+        pos,
+        img,
+        spec.orientation,
+        spec.caption_above,
+        spec.module as i32,
+        style,
+        spec.caption_alignment,
+    )
+}
+
+/// Intelligent Mail uses short bold figures even for large modules.
+/// Match the horizontal scale and the narrower spaces between digit groups
+/// in both the bitmap and the searchable glyph run.
+fn mail_caption(display: &str, module: u32) -> Result<TextImage, String> {
+    let face = LayoutFont::Resident(FontFace::BitmapBold);
+    let font = FontRef::try_from_slice(face.ttf_data()).map_err(|e| e.to_string())?;
+    let size = (module * 25 / 3).max(10) as f32;
+    let scale = PxScale {
+        x: size * 0.92,
+        y: 12.5,
+    };
+    let mut glyphs = plain_glyphs(&font, scale, display, 0, 0);
+    let mut pen = 0.0;
+    for placed in &mut glyphs {
+        placed.glyph.position.x = pen;
+        pen += if placed.character == ' ' {
+            0.315
+        } else {
+            0.475
+        } * size;
+    }
+    TextImage::from_glyphs(pen.ceil() as u32 + 1, 13, face, glyphs)
+}
+
 /// Draw the human-readable interpretation line in the same coordinates as the bars.
 #[allow(clippy::too_many_arguments)]
 fn draw_barcode_interpretation_line(
@@ -966,6 +1022,21 @@ fn draw_barcode_interpretation_line(
     } else {
         bh + 2
     };
+    place_caption(canvas, buf, pos, barcode_img, orientation, x, y);
+    Ok(())
+}
+
+fn place_caption(
+    canvas: &mut BarcodeLayout,
+    buf: TextImage,
+    pos: &LabelPosition,
+    barcode_img: &RgbaImage,
+    orientation: FieldOrientation,
+    x: i32,
+    y: i32,
+) {
+    let bw = barcode_img.width() as i32;
+    let bh = barcode_img.height() as i32;
     // Rotate both the buffer and its origin about the bars. Alignment
     // follows the reading direction, including at 180 and 270 degrees.
     let w = buf.raster.width() as i32;
@@ -982,7 +1053,6 @@ fn draw_barcode_interpretation_line(
         rotated(&buf, orientation)
     };
     overlay_at(canvas, &buf, pos.x + dx, pos.y + dy);
-    Ok(())
 }
 
 /// Return the raster and glyph layout, pen advance, and distance above a symbol.

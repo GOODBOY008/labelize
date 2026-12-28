@@ -18,6 +18,24 @@ pub(crate) fn code93_pair(shift: u8, letter: u8) -> Option<u8> {
         _ => None,
     }
 }
+
+/// Append C and, when requested, K. K includes C at weight one.
+/// The dash represents value ten in both the data and the check positions.
+pub(super) fn append_code11(caption: &mut String, checks: u8) {
+    for weights in [10, 9].into_iter().take(usize::from(checks)) {
+        let sum: usize = caption
+            .bytes()
+            .rev()
+            .enumerate()
+            .map(|(i, digit)| {
+                let value = if digit == b'-' { 10 } else { digit - b'0' };
+                usize::from(value) * (1 + i % weights)
+            })
+            .sum();
+        caption.push(char::from(b"0123456789-"[sum % 11]));
+    }
+}
+
 pub(super) fn code93(data: &[u8]) -> String {
     let mut values = Vec::new();
     for &b in data {

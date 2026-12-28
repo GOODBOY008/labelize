@@ -2,9 +2,9 @@
 
 [All reports](../README.md) · [Comparison rules](../../../docs/DIFF_THRESHOLDS.md)
 
-**147 fixtures · 143 passed · 0 failed · 4 report only**
+**150 fixtures · 146 passed · 0 failed · 4 report only**
 
-[ZPL (114)](#zpl) · [EPL (2)](#epl) · [TSPL (14)](#tspl) · [CPCL (10)](#cpcl) · [DPL (7)](#dpl)
+[ZPL (117)](#zpl) · [EPL (2)](#epl) · [TSPL (14)](#tspl) · [CPCL (10)](#cpcl) · [DPL (7)](#dpl)
 
 Select a fixture for its source or a reference size for the expected PNG. **Pair** shows the reference on the left and Labelize on the right. **Mask** marks differences in red.
 
@@ -70,6 +70,7 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [gs.zpl](../../unit/gs.zpl) | PASS | 0.443591% | 2.00% | 813x1626 | [813x1626](../../unit/gs.png) | [Pair](zpl/gs.png) · [Mask](zpl/gs_diff.png) |
 | [gs1_modes.zpl](../../unit/gs1_modes.zpl) | PASS | 0.882114% | 1.00% | 813x1626 | [813x1626](../../unit/gs1_modes.png) | [Pair](zpl/gs1_modes.png) · [Mask](zpl/gs1_modes_diff.png) |
 | [inpost_qr.zpl](../../unit/inpost_qr.zpl) | REPORT ONLY | 0.000000% | — | 813x1626 | [813x1626](../../unit/inpost_qr.png) | [Pair](zpl/inpost_qr.png) · [Mask](zpl/inpost_qr_diff.png) |
+| [linear_captions.zpl](../../unit/linear_captions.zpl) | PASS | 0.353799% | 0.38% | 813x1626 | [813x1626](../../unit/linear_captions.png) | [Pair](zpl/linear_captions.png) · [Mask](zpl/linear_captions_diff.png) |
 | [linear_checks.zpl](../../unit/linear_checks.zpl) | PASS | 0.317337% | 0.36% | 813x1626 | [813x1626](../../unit/linear_checks.png) | [Pair](zpl/linear_checks.png) · [Mask](zpl/linear_checks_diff.png) |
 | [lowercase_orientation.zpl](../../unit/lowercase_orientation.zpl) | PASS | 0.265822% | 8.00% | 813x1626 | [813x1626](../../unit/lowercase_orientation.png) | [Pair](zpl/lowercase_orientation.png) · [Mask](zpl/lowercase_orientation_diff.png) |
 | [lt_ls.zpl](../../unit/lt_ls.zpl) | PASS | 0.108175% | 0.15% | 813x1626 | [813x1626](../../unit/lt_ls.png) | [Pair](zpl/lt_ls.png) · [Mask](zpl/lt_ls_diff.png) |
@@ -83,6 +84,8 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [pdf417_basic.zpl](../../unit/pdf417_basic.zpl) | PASS | 0.000000% | 1.00% | 813x1626 | [813x1626](../../unit/pdf417_basic.png) | [Pair](zpl/pdf417_basic.png) · [Mask](zpl/pdf417_basic_diff.png) |
 | [pdf417_modes.zpl](../../unit/pdf417_modes.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/pdf417_modes.png) | [Pair](zpl/pdf417_modes.png) · [Mask](zpl/pdf417_modes_diff.png) |
 | [pdf417_shapes.zpl](../../unit/pdf417_shapes.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/pdf417_shapes.png) | [Pair](zpl/pdf417_shapes.png) · [Mask](zpl/pdf417_shapes_diff.png) |
+| [postal_captions.zpl](../../unit/postal_captions.zpl) | PASS | 0.555321% | 0.59% | 813x1626 | [813x1626](../../unit/postal_captions.png) | [Pair](zpl/postal_captions.png) · [Mask](zpl/postal_captions_diff.png) |
+| [postal_plessey_widths.zpl](../../unit/postal_plessey_widths.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/postal_plessey_widths.png) | [Pair](zpl/postal_plessey_widths.png) · [Mask](zpl/postal_plessey_widths_diff.png) |
 | [postnl_qr.zpl](../../unit/postnl_qr.zpl) | PASS | 0.000000% | 5.00% | 813x1626 | [813x1626](../../unit/postnl_qr.png) | [Pair](zpl/postnl_qr.png) · [Mask](zpl/postnl_qr_diff.png) |
 | [print_mirror.zpl](../../unit/print_mirror.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/print_mirror.png) | [Pair](zpl/print_mirror.png) · [Mask](zpl/print_mirror_diff.png) |
 | [print_mirror_inverted.zpl](../../unit/print_mirror_inverted.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/print_mirror_inverted.png) | [Pair](zpl/print_mirror_inverted.png) · [Mask](zpl/print_mirror_inverted_diff.png) |

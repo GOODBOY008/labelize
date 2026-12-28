@@ -37,14 +37,33 @@ fn raster(
     encoding: Encoding,
     module: u32,
     height: u32,
-    ratio: Option<f64>,
-    postal: Option<PostalCode>,
+    spec: &BarcodeSymbol,
     row_height: bool,
 ) -> Result<RgbaImage, String> {
+    use BarcodeKind::*;
     let ink = Rgba([0, 0, 0, 255]);
     match encoding {
         Encoding::Linear(row) => {
-            let runs = scaled_runs(row.modules, module, ratio);
+            let ratio = match spec.kind {
+                Code11 { .. }
+                | Industrial2of5
+                | Standard2of5
+                | Codabar { .. }
+                | Plessey
+                | Logmars
+                | Msi { .. }
+                | Tlc39 { .. } => Some(spec.ratio),
+                _ => None,
+            };
+            let mut runs = scaled_runs(row.modules, module, ratio);
+            if matches!(spec.kind, Plessey) {
+                // The nine-run stop begins with a full bit cell (wide plus
+                // narrow). The encoder marks that transition as a wide bar.
+                let Some([(true, transition), ..]) = runs.last_chunk_mut::<9>() else {
+                    return Err("Invalid Plessey stop pattern".into());
+                };
+                *transition = transition.saturating_add(module);
+            }
             let width = run_width(&runs)?;
             let mut img = checked_image(width, height)?;
             let mut x = 0;
@@ -61,15 +80,16 @@ fn raster(
             Ok(img)
         }
         Encoding::Matrix(m) => {
-            let bar_pitch = if postal.is_some() {
-                (module as f64 * 2.5).round() as u32
-            } else {
-                0
-            };
-            let w = if postal.is_some() {
+            let postal = matches!(spec.kind, Postal(_));
+            let bar_pitch = module.saturating_mul(5) / 2;
+            // Three-dot postal symbols have a three-dot first gap, then
+            // four-dot gaps. All other pitches use uniform spacing.
+            let lead = u32::from(module == 3);
+            let w = if postal {
                 (m.width() as u32 / 2)
                     .saturating_mul(bar_pitch)
                     .saturating_add(module)
+                    .saturating_sub(lead)
             } else {
                 (m.width() as u32).saturating_mul(module)
             };
@@ -80,7 +100,7 @@ fn raster(
             };
             let mut img = checked_image(w, h)?;
             for y in 0..h {
-                let my = if matches!(postal, Some(PostalCode::Planet | PostalCode::Postnet)) {
+                let my = if matches!(spec.kind, Postal(PostalCode::Planet | PostalCode::Postnet)) {
                     if y * 5 < h * 3 {
                         0
                     } else {
@@ -90,7 +110,8 @@ fn raster(
                     ((u64::from(y) * m.height() as u64) / u64::from(h)) as usize
                 };
                 for x in 0..w {
-                    let mx = if postal.is_some() {
+                    let mx = if postal {
+                        let x = if x < module { x } else { x + lead };
                         if x % bar_pitch >= module {
                             continue;
                         }
@@ -212,16 +233,14 @@ fn linked39(
         Encoding::Linear(linear),
         spec.module,
         spec.height,
-        Some(spec.ratio),
-        None,
+        spec,
         false,
     )?;
     let secondary = raster(
         Encoding::Matrix(secondary),
         micro_width,
         micro_height,
-        None,
-        None,
+        spec,
         true,
     )?;
     let extension = (f64::from(spec.height) * (0.214 - (spec.ratio - 2.0) * 0.0165)) as u32;
@@ -321,21 +340,6 @@ pub(super) fn render(spec: &BarcodeSymbol, data: &[u8]) -> Result<(RgbaImage, St
             },
         ) => stacked_databar(&grid, *variant, spec.module, *separator)?,
         (EncodedBars::Single(bars), kind) => {
-            let ratio = match kind {
-                Code11 { .. }
-                | Industrial2of5
-                | Standard2of5
-                | Codabar { .. }
-                | Logmars
-                | Msi { .. }
-                | Tlc39 { .. } => Some(spec.ratio),
-                _ => None,
-            };
-            let postal = if let Postal(code) = kind {
-                Some(*code)
-            } else {
-                None
-            };
             let (height, per_row) = match kind {
                 Aztec { .. } => (spec.module, true),
                 MicroPdf417 { .. } => (spec.height, true),
@@ -353,7 +357,7 @@ pub(super) fn render(spec: &BarcodeSymbol, data: &[u8]) -> Result<(RgbaImage, St
                 ),
                 _ => (spec.height, false),
             };
-            raster(bars, spec.module, height, ratio, postal, per_row)?
+            raster(bars, spec.module, height, spec, per_row)?
         }
         _ => return Err("Barcode component does not match its layout".into()),
     };

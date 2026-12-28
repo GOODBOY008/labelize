@@ -264,11 +264,43 @@ pub(crate) fn encode(
     };
     caption.retain(|c| !c.is_control());
     match *kind {
-        Code93 if caption_checks => caption.push_str(&super::check_text::code93(data)),
+        Code11 { checks } => {
+            super::check_text::append_code11(&mut caption, checks);
+            caption.insert(0, '▵');
+            caption.push(if checks == 2 { '△' } else { '▵' });
+        }
+        Code93 => {
+            if caption_checks {
+                caption.push_str(&super::check_text::code93(data));
+            }
+            caption.insert(0, '▯');
+            caption.push('▯');
+        }
+        Codabar { start, stop } => {
+            caption.insert(0, char::from(start));
+            caption.push(char::from(stop));
+        }
+        Postal(PostalCode::IntelligentMail) => group_tracking_number(&mut caption),
         Msi { check } if caption_checks => caption.push_str(&super::check_text::msi(data, check)?),
         Plessey if caption_checks => caption.push_str(&super::check_text::plessey(data)),
         Logmars => caption.push(super::check_text::mod43(data)),
         _ => {}
     }
     Ok((EncodedBars::Single(encoding), caption))
+}
+
+/// The encoder has already validated the 20 tracking digits and the optional
+/// 5, 9 or 11 routing digits. A mailer ID beginning with 9 uses nine digits,
+/// leaving six for the serial number. Insert separators right to left.
+fn group_tracking_number(caption: &mut String) {
+    let end_mailer = if caption.as_bytes()[5] == b'9' {
+        14
+    } else {
+        11
+    };
+    for offset in [29, 25, 20, end_mailer, 5, 2] {
+        if offset < caption.len() {
+            caption.insert(offset, ' ');
+        }
+    }
 }
