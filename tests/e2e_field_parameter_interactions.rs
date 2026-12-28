@@ -205,9 +205,12 @@ fn block_alignment(mode: OutputMode) {
             let y = 80 + index * 160;
             let a = bounds(&crop(&actual, x - 5, y - 5, 600, 90));
             let r = bounds(&crop(&reference, x - 5, y - 5, 600, 90));
-            // Existing center-alignment/font calibration is a baseline debt.
-            // Only the parameter-induced shift is normalized; a six- or
-            // twelve-dot spacing-anchor error cannot fit this one-dot budget.
+            // Check the absolute separator offset as well as the change
+            // caused by extra spacing, with one dot of rounding tolerance.
+            if alignment == "C" {
+                positioned(a0, r0, "centred block without extra spacing");
+                positioned(a, r, &format!("centred block, gap {gap}"));
+            }
             close(
                 a.x - a0.x,
                 r.x - r0.x,

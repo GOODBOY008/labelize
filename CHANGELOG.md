@@ -46,6 +46,26 @@ same symbols in the shared barcode renderer.
   transition bar before the reverse stop. With data `12345`, `^BY2,2` and
   `^BY2,3` now produce widths of 222 and 296 dots. Both previously used 294.
 
+### ZPL fields and fonts
+
+Rendering calls, paper dimensions and options stay the same. Labels that
+compensate for clipping or adjust centred text by hand may need a fresh preview.
+
+- `^XZ` completes a pending field even when the last `^FS` is missing.
+  Jobs consisting only of that field now produce a label. The same rule
+  applies before saving a format and before expanding serial numbers.
+- Centred `^FB` lines count a trailing word space when it fits. An explicit
+  `\&` ends the line without adding a space. The 60-dot `Centred` sample
+  starts at x = 201 instead of 210. Its explicit-break version stays at 210.
+- When a right or bottom anchor puts the start of a graphic or barcode
+  outside the media, the field moves to the edge. The previously clipped
+  `^BCN` and `^BXN` examples both scan as `1234`. Reverse advances can
+  still extend off the label.
+- `^ABN,33,21` gives font B a 27-dot advance. Font D uses the same regular
+  outlines as C. Built-in bitmap magnification stops at 10× on each axis.
+  In `^CF`, only the first character selects the face. `^CFB0,30` uses a
+  height of 30, while `^CFB,0,30` specifies a width of 30.
+
 ## [1.16.3] - 2026-12-28
 
 **Existing label rendering calls need no changes.** Keep using

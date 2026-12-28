@@ -110,6 +110,13 @@ fn field_source_uses_original_bytes_with_non_utf8_and_alternate_syntax() {
 }
 
 #[test]
+fn implicit_separator_keeps_the_final_pdf417_source_in_job_diagnostics() {
+    let bad = format!("{BAD}^FD{VALUE}");
+    let job = format!("^XA{TEXT}{bad}\r\n^XZ");
+    assert_rejected(job.as_bytes(), &JobOptions::default(), 1, bad.as_bytes());
+}
+
+#[test]
 fn stored_format_is_checked_on_use_after_substitution() {
     let config = "^B7N,5,1,3,3,N^FN7^FS";
     let download = format!("^XA^DFR:ITEM.ZPL^FS^FO20,20{config}^XZ");

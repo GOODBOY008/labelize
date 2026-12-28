@@ -106,10 +106,9 @@ pub fn resolve_designator(name: &str) -> (FontFace, f64, bool) {
         "0" => FontFace::CondensedBold,
         "1" => FontFace::ScalableMono,
         "B" => FontFace::BitmapBold,
-        "D" => FontFace::BitmapBoldWide,
         "GS" => FontFace::Symbol,
         "P" | "Q" | "R" | "S" | "T" | "U" | "V" => FontFace::ResidentBitmap,
-        "A" | "C" | "E" | "F" | "G" | "H" => FontFace::BitmapMono,
+        "A" | "C" | "D" | "E" | "F" | "G" | "H" => FontFace::BitmapMono,
         "W" | "X" | "Y" | "Z" => FontFace::Mono,
         // The parser has resolved qualified names against its downloaded fonts.
         _ if name.contains(':') => FontFace::Mono,
@@ -155,6 +154,11 @@ fn warn_unmapped_font(name: &str) {
     }
 }
 
+/// Bitmap matrix dimensions select whole magnifications from 1× to 10×.
+fn bitmap_magnification(requested: f64, base: f64) -> f64 {
+    (requested / base).round().clamp(1.0, 10.0)
+}
+
 /// Apply Zebra's font-size derivation rules to `font` (magnification
 /// step-off for bitmap fonts, P-V matrix independence, scalable fill-ins).
 pub fn with_adjusted_sizes(font: &FontInfo) -> FontInfo {
@@ -195,42 +199,18 @@ pub fn with_adjusted_sizes(font: &FontInfo) -> FontInfo {
     let sizes = bitmap_font_sizes();
 
     if let Some(org_size) = sizes.get(font.name.as_str()) {
-        // Bitmap font.
-        // Font B empirics (measured against Labelary at magnifications 1-9): the width
-        // parameter selects magnification on the 11-dot cell height -- NOT the 7-dot glyph
-        // width -- and the character advance is 9 dots per magnification (7-dot glyph plus
-        // 2-dot intercharacter gap). With the generic rules a ^CFB,80 route code rendered
-        // ~26% smaller than Labelary/Zebra output.
+        // Select each magnification on the body matrix. The natural gap
+        // contributes to the advance only after the width is quantized.
+        let [height, width] = *org_size;
         let advance = match font.name.as_str() {
             "A" => 6.0,
-            "B" => 9.0,
-            // The 24-dot symbol matrix has a two-dot intercharacter gap.
-            "GS" => 26.0,
-            _ => org_size[1],
+            "B" | "GS" => width + 2.0,
+            _ => width,
         };
-        let width_mag_base = if font.name == "B" {
-            org_size[0]
-        } else {
-            org_size[1]
-        };
-        if font.width == 0.0 && font.height == 0.0 {
-            font.width = advance;
-            font.height = org_size[0];
-            return font;
-        }
-
-        if font.width == 0.0 {
-            font.width = advance * (font.height / org_size[0]).round().max(1.0);
-        } else {
-            font.width = advance * (font.width / width_mag_base).round().max(1.0);
-        }
-
-        if font.height == 0.0 {
-            font.height = org_size[0] * (font.width / advance).round().max(1.0);
-        } else {
-            font.height = org_size[0] * (font.height / org_size[0]).round().max(1.0);
-        }
-
+        let mag_h = bitmap_magnification(font.height, height);
+        let mag_w = bitmap_magnification(font.width, width);
+        font.width = advance * if font.width == 0.0 { mag_h } else { mag_w };
+        font.height = height * if font.height == 0.0 { mag_w } else { mag_h };
         font
     } else if let Some(org_size) = pqrs_font_matrices().get(font.name.as_str()) {
         // Zebra resident bitmap fonts P-V. Base cell matrices at 8 dpmm from the
@@ -242,18 +222,8 @@ pub fn with_adjusted_sizes(font: &FontInfo) -> FontInfo {
         // ^AQN,56, is 1x wide / 2x tall, ^AQN,,30 stays 1x/1x).
         let base_h = org_size[0];
         let base_w = org_size[1];
-        let mag_h = if font.height == 0.0 {
-            1.0
-        } else {
-            (font.height / base_h).round().max(1.0)
-        };
-        let mag_w = if font.width == 0.0 {
-            1.0
-        } else {
-            (font.width / base_w).round().max(1.0)
-        };
-        font.height = base_h * mag_h;
-        font.width = base_w * mag_w;
+        font.height = base_h * bitmap_magnification(font.height, base_h);
+        font.width = base_w * bitmap_magnification(font.width, base_w);
         font
     } else {
         // Scalable font (font 0)
@@ -281,9 +251,9 @@ pub(crate) fn spacing_limit_height(source: &FontInfo, resolved: &FontInfo) -> f6
         let base_height = matrix[0];
         let body_width = matrix[1];
         let magnitude = if source.width > 0.0 {
-            (source.width / body_width).round().max(1.0)
+            bitmap_magnification(source.width, body_width)
         } else if source.height > 0.0 {
-            (source.height / base_height).round().max(1.0)
+            bitmap_magnification(source.height, base_height)
         } else {
             1.0
         };
@@ -301,7 +271,7 @@ pub(crate) fn spacing_limit_height(source: &FontInfo, resolved: &FontInfo) -> f6
 /// their own calibrated advance models and return 1.0 here.
 pub(crate) fn bitmap_advance_mult(name: &str) -> f64 {
     match name {
-        "C" | "G" => 1.2,
+        "C" | "D" | "G" => 1.2,
         "E" => 4.0 / 3.0,
         "F" => 16.0 / 13.0,
         "H" => 19.0 / 13.0,
@@ -352,7 +322,7 @@ mod tests {
         assert_eq!(face_of("0"), FontFace::CondensedBold);
         assert_eq!(face_of("1"), FontFace::ScalableMono);
         assert_eq!(face_of("B"), FontFace::BitmapBold);
-        assert_eq!(face_of("D"), FontFace::BitmapBoldWide);
+        assert_eq!(resolve_designator("D"), resolve_designator("C"));
         assert_eq!(face_of("GS"), FontFace::Symbol);
         assert_eq!(face_of("P"), FontFace::ResidentBitmap);
         assert_eq!(face_of("V"), FontFace::ResidentBitmap);

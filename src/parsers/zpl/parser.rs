@@ -205,12 +205,158 @@ impl ZplParser {
                 continue;
             }
 
-            if upper.starts_with("^XZ") {
-                if options.require_complete_formats && !format_open {
-                    trace.cursor.code = Some("job.incomplete");
-                    trace.cursor.expected = Some(format!("{}XA", self.syntax.format as char));
-                    return Err("Unmatched ^XZ without ^XA".into());
+            let end_format = upper.starts_with("^XZ");
+            if end_format && options.require_complete_formats && !format_open {
+                trace.cursor.code = Some("job.incomplete");
+                trace.cursor.expected = Some(format!("{}XA", self.syntax.format as char));
+                return Err("Unmatched ^XZ without ^XA".into());
+            }
+
+            if upper.starts_with("^FD") || upper.starts_with("^FV") {
+                self.printer.next_element_field_bytes = Some(hex::decode_escaped_bytes(
+                    &bytes[3..],
+                    self.printer.next_hex_escape_char,
+                ));
+            } else if upper.starts_with("^SN") {
+                let start = bytes[3..]
+                    .split(|&b| b == self.syntax.delimiter)
+                    .next()
+                    .unwrap_or_default();
+                self.printer.next_element_field_bytes =
+                    Some(if start.is_empty() { b"1" } else { start }.to_vec());
+            }
+
+            // ^XZ also terminates pending field data (^FD, ^FV, ^SN) or
+            // a numbered field. Resolve it through the normal ^FS path
+            // before closing a format, including recall and source tracking.
+            let end_field = upper.starts_with("^FS")
+                || (end_format
+                    && (self.printer.next_element_field_bytes.is_some()
+                        || self.printer.next_element_field_number >= 0));
+
+            // Zebra applies ^LL to the current format only before its first
+            // ^FS; later values become the default for the next format.
+            if end_field && height_at_first_field.is_none() {
+                height_at_first_field = Some(self.printer.label_length);
+            }
+
+            if upper.starts_with("^XF") {
+                if let Some((key, rf)) = self.parse_recall_format(command)? {
+                    if let Some(previous) = current_recalled_format.take() {
+                        result_elements.extend(previous.elements);
+                    }
+                    if let Some(saved) = fields.formats.get(&key) {
+                        fields.current.append(saved, result_elements.len());
+                    }
+                    if let Some(fields) = self.format_decoding.get(&key) {
+                        implicit.extend(fields.iter().map(|slot| result_elements.len() + slot));
+                    }
+                    self.printer.label_inverted = rf.inverted;
+                    if let Some(mirrored) = rf.mirrored {
+                        self.printer.set_print_mirror(mirrored);
+                    }
+                    current_recalled_format = Some(rf);
                 }
+                continue;
+            }
+            if trace.enabled {
+                // Media Tracking (^MN) persists across formats. Keep the selected
+                // canvas and disclose any sensor-dependent or variable length mode.
+                if upper.starts_with("^MN") {
+                    tracking_warning = match command_text(&upper, "^MN").trim().as_bytes().first() {
+                        Some(b'V') => Some("ZPL ^MNV automatic page extension is not simulated."),
+                        Some(b'M') => Some("ZPL ^MNM mark sensing and offset are not simulated."),
+                        Some(b'A') => {
+                            Some("ZPL ^MNA automatic media calibration is not simulated.")
+                        }
+                        Some(b'N' | b'Y' | b'W') => None,
+                        _ => tracking_warning,
+                    };
+                }
+                if upper.starts_with("^B7") {
+                    fields.start = Some(start);
+                }
+                if upper.starts_with("^PW") {
+                    new_width = true;
+                }
+                if upper.starts_with("^LL") {
+                    if format_open && height_at_first_field.is_some() {
+                        deferred_length = true;
+                    } else {
+                        new_length = true;
+                    }
+                }
+            }
+            let mut pdf_source = None;
+            let parsed = if upper.starts_with("^GF") {
+                self.parse_graphic_field(&bytes)?
+            } else if end_field {
+                if let Some(begin) = fields.start.take() {
+                    // The format terminator is outside the field's byte range.
+                    let field_end = if end_format {
+                        begin + zpl_data[begin..start].trim_ascii_end().len()
+                    } else {
+                        end
+                    };
+                    pdf_source = Some(begin..field_end);
+                }
+                self.parse_field_separator(trace.enabled)?
+            } else if end_format {
+                None
+            } else {
+                self.parse_command(command)?
+            };
+            if !self.printer.keep_bitmap {
+                fields.retained.clear();
+            }
+            if let Some(el) = parsed {
+                if matches!(&el, LabelElement::RasterLabel(_)) && !fields.images.is_empty() {
+                    let key = image_key(self.parameters(command, &command[..3])[0]);
+                    if let Some(loss) = fields.images.get(&key) {
+                        fields.current.load_image(loss);
+                    }
+                }
+                let deferred = match &el {
+                    LabelElement::StoredField(f) => Some(f),
+                    LabelElement::RecalledField(f) => Some(&f.stored),
+                    _ => None,
+                };
+                if let Some(f) = deferred {
+                    let slot = result_elements.len()
+                        + current_recalled_format
+                            .as_ref()
+                            .map_or(0, |rf| rf.elements.len());
+                    match f.field.element.as_deref() {
+                        Some(LabelElement::BarcodePdf417Config(_)) if trace.enabled => {
+                            fields
+                                .current
+                                .pdf417
+                                .insert(slot, pdf_source.ok_or("Missing PDF417 field start")?);
+                        }
+                        None | Some(LabelElement::FieldBlockConfig(_))
+                            if self.decoding == TextDecoding::PreferUtf8 =>
+                        {
+                            implicit.insert(slot);
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(ref mut rf) = current_recalled_format {
+                    stored_formats::bind_encoding(
+                        rf,
+                        &el,
+                        result_elements.len(),
+                        &mut implicit,
+                        &self.printer,
+                        self.decoding,
+                    );
+                    rf.add_element(el);
+                } else {
+                    result_elements.push(el);
+                }
+            }
+
+            if end_format {
                 format_open = false;
                 let first = results.len();
                 // Resolve any active recalled format
@@ -270,7 +416,7 @@ impl ZplParser {
                         .current
                         .loss(resolved.omitted_pdf417, trace.enabled)?;
                     let mut shifted = resolved.elements;
-                    apply_label_offsets(
+                    finalize_field_positions(
                         &mut shifted,
                         self.printer.label_shift,
                         self.printer.label_top,
@@ -328,7 +474,7 @@ impl ZplParser {
                                 .current
                                 .loss(resolved.omitted_pdf417, trace.enabled)?;
                             label.elements = resolved.elements;
-                            apply_label_offsets(
+                            finalize_field_positions(
                                 &mut label.elements,
                                 self.printer.label_shift,
                                 self.printer.label_top,
@@ -385,7 +531,7 @@ impl ZplParser {
                         fields.retained =
                             static_sources.loss(resolved.omitted_pdf417, trace.enabled)?;
                         label.elements = resolved.elements;
-                        apply_label_offsets(
+                        finalize_field_positions(
                             &mut label.elements,
                             self.printer.label_shift,
                             self.printer.label_top,
@@ -429,136 +575,6 @@ impl ZplParser {
                 result_elements.clear();
                 fields.current = Default::default();
                 implicit.clear();
-                continue;
-            }
-
-            if upper.starts_with("^FD") || upper.starts_with("^FV") {
-                self.printer.next_element_field_bytes = Some(hex::decode_escaped_bytes(
-                    &bytes[3..],
-                    self.printer.next_hex_escape_char,
-                ));
-            } else if upper.starts_with("^SN") {
-                let start = bytes[3..]
-                    .split(|&b| b == self.syntax.delimiter)
-                    .next()
-                    .unwrap_or_default();
-                self.printer.next_element_field_bytes =
-                    Some(if start.is_empty() { b"1" } else { start }.to_vec());
-            }
-
-            // Zebra applies ^LL to the current format only before its first
-            // ^FS; later values become the default for the next format.
-            if upper.starts_with("^FS") && height_at_first_field.is_none() {
-                height_at_first_field = Some(self.printer.label_length);
-            }
-
-            if upper.starts_with("^XF") {
-                if let Some((key, rf)) = self.parse_recall_format(command)? {
-                    if let Some(previous) = current_recalled_format.take() {
-                        result_elements.extend(previous.elements);
-                    }
-                    if let Some(saved) = fields.formats.get(&key) {
-                        fields.current.append(saved, result_elements.len());
-                    }
-                    if let Some(fields) = self.format_decoding.get(&key) {
-                        implicit.extend(fields.iter().map(|slot| result_elements.len() + slot));
-                    }
-                    self.printer.label_inverted = rf.inverted;
-                    if let Some(mirrored) = rf.mirrored {
-                        self.printer.set_print_mirror(mirrored);
-                    }
-                    current_recalled_format = Some(rf);
-                }
-                continue;
-            }
-            if trace.enabled {
-                // Media Tracking (^MN) persists across formats. Keep the selected
-                // canvas and disclose any sensor-dependent or variable length mode.
-                if upper.starts_with("^MN") {
-                    tracking_warning = match command_text(&upper, "^MN").trim().as_bytes().first() {
-                        Some(b'V') => Some("ZPL ^MNV automatic page extension is not simulated."),
-                        Some(b'M') => Some("ZPL ^MNM mark sensing and offset are not simulated."),
-                        Some(b'A') => {
-                            Some("ZPL ^MNA automatic media calibration is not simulated.")
-                        }
-                        Some(b'N' | b'Y' | b'W') => None,
-                        _ => tracking_warning,
-                    };
-                }
-                if upper.starts_with("^B7") {
-                    fields.start = Some(start);
-                }
-                if upper.starts_with("^PW") {
-                    new_width = true;
-                }
-                if upper.starts_with("^LL") {
-                    if format_open && height_at_first_field.is_some() {
-                        deferred_length = true;
-                    } else {
-                        new_length = true;
-                    }
-                }
-            }
-            let mut pdf_source = None;
-            let parsed = if upper.starts_with("^GF") {
-                self.parse_graphic_field(&bytes)?
-            } else if upper.starts_with("^FS") {
-                if let Some(begin) = fields.start.take() {
-                    pdf_source = Some(begin..start + raw_command.raw.trim_ascii_end().len());
-                }
-                self.parse_field_separator(trace.enabled)?
-            } else {
-                self.parse_command(command)?
-            };
-            if !self.printer.keep_bitmap {
-                fields.retained.clear();
-            }
-            if let Some(el) = parsed {
-                if matches!(&el, LabelElement::RasterLabel(_)) && !fields.images.is_empty() {
-                    let key = image_key(self.parameters(command, &command[..3])[0]);
-                    if let Some(loss) = fields.images.get(&key) {
-                        fields.current.load_image(loss);
-                    }
-                }
-                let deferred = match &el {
-                    LabelElement::StoredField(f) => Some(f),
-                    LabelElement::RecalledField(f) => Some(&f.stored),
-                    _ => None,
-                };
-                if let Some(f) = deferred {
-                    let slot = result_elements.len()
-                        + current_recalled_format
-                            .as_ref()
-                            .map_or(0, |rf| rf.elements.len());
-                    match f.field.element.as_deref() {
-                        Some(LabelElement::BarcodePdf417Config(_)) if trace.enabled => {
-                            fields
-                                .current
-                                .pdf417
-                                .insert(slot, pdf_source.ok_or("Missing PDF417 field start")?);
-                        }
-                        None | Some(LabelElement::FieldBlockConfig(_))
-                            if self.decoding == TextDecoding::PreferUtf8 =>
-                        {
-                            implicit.insert(slot);
-                        }
-                        _ => {}
-                    }
-                }
-                if let Some(ref mut rf) = current_recalled_format {
-                    stored_formats::bind_encoding(
-                        rf,
-                        &el,
-                        result_elements.len(),
-                        &mut implicit,
-                        &self.printer,
-                        self.decoding,
-                    );
-                    rf.add_element(el);
-                    continue;
-                }
-
-                result_elements.push(el);
             }
         }
 
@@ -1046,46 +1062,24 @@ impl ZplParser {
 
     fn parse_change_default_font(&mut self, command: &str) {
         let parts = self.parameters(command, "^CF");
-        // The font designator is a single character; real printers and Labelary tolerate height
-        // digits glued onto it (^CFB0,30 = font B, height 0, width 30) -- the same leniency
-        // parse_change_font() already applies to ^A. Taking the whole first part as the name
-        // ("B0") matches no font and silently falls back to the default TTF, shredding layouts
-        // authored for the intended font (observed on production courier labels).
-        let (extra_height, height_idx, width_idx) = match parts.first() {
-            Some(s) if !s.is_empty() => {
-                let first = s.as_bytes();
-                let name = (first[0] as char).to_uppercase().to_string();
-                let mut probe = self.printer.default_font.clone();
-                probe.name = name.clone();
-                if let Some(mapped) = self.printer.font_map.get(&name) {
-                    self.printer.default_font.name = self.resolve_font_name(mapped);
-                } else if zebra_fonts::is_standard_font(&probe) {
-                    self.printer.default_font.name = name;
-                } else if (first[0] as char).is_ascii_digit() {
-                    // Numeric font names (1-9) are user-installed fonts on Zebra printers.
-                    // Fall back to font "0" (proportional), as parse_change_font does.
-                    self.printer.default_font.name = "0".to_string();
-                }
-                if first.len() > 1 {
-                    let glued = std::str::from_utf8(&first[1..]).unwrap_or("").to_string();
-                    (Some(glued), usize::MAX, 1usize)
-                } else {
-                    (None, 1, 2)
-                }
+        // Only the first character selects the face. Extra characters in
+        // that slot do not move the following size parameters. Labelary
+        // treats ^CFB0,30 as ^CFB,30 and ^CFB,0,30 as width-only.
+        if let Some(&first) = parts.first().and_then(|s| s.as_bytes().first()) {
+            let name = (first as char).to_uppercase().to_string();
+            let mut probe = self.printer.default_font.clone();
+            probe.name = name.clone();
+            if let Some(mapped) = self.printer.font_map.get(&name) {
+                self.printer.default_font.name = self.resolve_font_name(mapped);
+            } else if zebra_fonts::is_standard_font(&probe) {
+                self.printer.default_font.name = name;
+            } else if first.is_ascii_digit() {
+                self.printer.default_font.name = "0".to_string();
             }
-            _ => (None, 1, 2),
-        };
-
+        }
         let scale = self.printer.unit_scale();
-        let height = match &extra_height {
-            Some(hs) => parse_int_scaled(hs, scale),
-            None => parts
-                .get(height_idx)
-                .and_then(|s| parse_int_scaled(s, scale)),
-        };
-        let width = parts
-            .get(width_idx)
-            .and_then(|s| parse_int_scaled(s, scale));
+        let height = parts.get(1).and_then(|s| parse_int_scaled(s, scale));
+        let width = parts.get(2).and_then(|s| parse_int_scaled(s, scale));
         if let Some(v) = height {
             self.printer.default_font.height = v as f64;
         }
@@ -2348,10 +2342,7 @@ fn image_key(name: &str) -> String {
 /// by `top_y` (clamped at 0) — exactly Labelary's rendering. Stored formats keep
 /// raw positions; only emitted labels are shifted, so a recalled format shifts with
 /// the recall format's own `^LT`/`^LS`.
-fn apply_label_offsets(elements: &mut [LabelElement], shift_x: i32, top_y: i32) {
-    if shift_x == 0 && top_y == 0 {
-        return;
-    }
+pub(super) fn finalize_field_positions(elements: &mut [LabelElement], shift_x: i32, top_y: i32) {
     for el in elements {
         let pos = match el {
             LabelElement::Text(t) => &mut t.position,
@@ -2377,7 +2368,16 @@ fn apply_label_offsets(elements: &mut [LabelElement], shift_x: i32, top_y: i32) 
             LabelElement::StoredField(sf) => &mut sf.field.position,
             _ => continue,
         };
-        pos.x = (pos.x - shift_x).max(0);
-        pos.y = (pos.y + top_y).max(0);
+        if shift_x != 0 {
+            pos.x = pos.x.saturating_sub(shift_x).max(0);
+        }
+        if top_y != 0 {
+            pos.y = pos.y.saturating_add(top_y).max(0);
+        }
+        // Offset the original anchor before QR byte padding can put the
+        // first module outside the label, including on recalled formats.
+        if let LabelElement::BarcodeQr(qr) = el {
+            super::qr_payload::resolve_qr_layout(qr);
+        }
     }
 }

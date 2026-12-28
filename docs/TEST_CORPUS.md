@@ -108,6 +108,23 @@ Three more jobs use direct Labelary captures at the same size and density.
   omits captions to compare every POSTNET, PLANET and Plessey bar and space
   at odd and even widths, including a fractional ratio and rotations.
 
+The four field-layout jobs use unmodified Labelary responses to their
+adjacent ZPL sources at 8 dots/mm and 4.005 × 8.01 inches.
+
+- [block_centering.zpl](../testdata/unit/block_centering.zpl) extends
+  [#229](https://github.com/GOODBOY008/labelize/issues/229) with wrapped
+  lines, hard breaks, explicit spaces, a narrow block and extra spacing.
+- [field_edges.zpl](../testdata/unit/field_edges.zpl) reproduces
+  [#230](https://github.com/GOODBOY008/labelize/issues/230) and adds
+  rotated and typeset barcodes and edge-anchored bitmaps. Every pixel
+  must match the reference in both output modes.
+- [bitmap_font_cells.zpl](../testdata/unit/bitmap_font_cells.zpl) expands
+  [#231](https://github.com/GOODBOY008/labelize/issues/231) with independent
+  axis scaling, a width-only default, paired C and D rows and 10× controls.
+- [implicit_field_end.zpl](../testdata/unit/implicit_field_end.zpl) keeps
+  the line ending between the final `^FD` and `^XZ` in
+  [#233](https://github.com/GOODBOY008/labelize/issues/233).
+
 Seven more synthetic jobs in `testdata/unit/` use the same Labelary settings.
 The PNGs were captured on 2026-12-26 by posting each adjacent ZPL file
 unchanged. The jobs contain synthetic data only.

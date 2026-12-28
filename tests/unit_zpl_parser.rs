@@ -663,12 +663,23 @@ fn font_b_height_driven_uses_nine_dot_advance() {
 }
 
 #[test]
-fn font_b_width_parameter_selects_magnification_on_the_cell_height() {
-    // ^CFB,0,30 (width only): Labelary selects magnification round(30/11)=3, not round(30/7)=4.
-    let font = text_font(&parse("^XA^CFB,0,30^FO50,50^FDCJ^FS^XZ"));
-    assert_eq!(font.name, "B");
-    assert_eq!(font.height, 33.0);
-    assert_eq!(font.width, 27.0);
+fn bitmap_magnification_uses_the_body_width_and_caps_each_axis_at_ten() {
+    for (command, height, advance) in [
+        ("^ABN,33,21", 33.0, 27.0),
+        ("^ABN,33,17", 33.0, 18.0),
+        ("^CFB,0,30", 44.0, 36.0),
+        ("^CFB,33,30", 33.0, 36.0),
+        ("^ABN,33,110", 33.0, 90.0),
+        ("^ACN,300,20", 180.0, 20.0),
+        ("^ADN,300,0", 180.0, 100.0),
+        ("^AAN,300,300", 90.0, 60.0),
+        ("^APN,300,0", 200.0, 18.0),
+        ("^GSN,300,300", 240.0, 260.0),
+        ("^A0N,300,300", 300.0, 300.0),
+    ] {
+        let font = text_font(&parse(&format!("^XA{command}^FDA^FS^XZ")));
+        assert_eq!((font.height, font.width), (height, advance), "{command}");
+    }
 }
 
 #[test]
@@ -695,10 +706,12 @@ fn first_text(labels: &[labelize::LabelInfo]) -> &labelize::elements::text_field
 
 #[test]
 fn cf_font_designator_is_a_single_character_with_glued_height_digits() {
-    // Real printers and Labelary parse ^CFB0,30 as font B, height 0, width 30 -- observed
-    // verbatim in courier-generated ZPL. The designator must not swallow the height digits.
-    let labels = parse("^XA^CFB0,30^FO50,50^FDHello^FS^XZ");
-    assert_eq!(first_text(&labels).font.name, "B");
+    for command in ["^CFB0,30", "^CFB58,30", "^CFB,30"] {
+        let labels = parse(&format!("^XA{command}^FO50,50^FDHello^FS^XZ"));
+        let font = &first_text(&labels).font;
+        assert_eq!(font.name, "B");
+        assert_eq!((font.height, font.width), (33.0, 27.0), "{command}");
+    }
 }
 
 #[test]

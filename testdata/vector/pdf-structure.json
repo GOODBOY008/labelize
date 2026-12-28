@@ -21,8 +21,13 @@
         },
         "fonts": [
           {
+            "name": "DejaVuSansMono",
+            "painted_runs": 167,
+            "nonpainting_runs": 0
+          },
+          {
             "name": "DejaVuSansMono-Bold",
-            "painted_runs": 223,
+            "painted_runs": 56,
             "nonpainting_runs": 0
           },
           {

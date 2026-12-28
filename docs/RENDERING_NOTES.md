@@ -67,6 +67,13 @@ upper-left corner of the bars at different points.
 | `^FO220,220,1` | (160, 220) | Move left by the displayed width of 60 dots. |
 | `^FT220,220,1` | (220, 62) | Follow the rotated baseline back by 158 dots. |
 
+A calculated starting edge can fall outside the page. In the
+[edge cases](../testdata/unit/field_edges.zpl), `^FO50,140,1` moves the
+158-dot `^BCN` to x = 0, preserving its entire width. A 60-dot box at
+`^FT300,30` starts at y = 0. The direction matters for barcodes.
+Right-anchored `^FO` fields in orientations `N` and `B` move to the
+left edge. In `R` and `I`, the part extending beyond the edge is clipped.
+
 For `^BE`, `^B8`, `^BU` and `^B9`, the short bars end on the `^FT`
 baseline. The guards extend 13 dots beyond it in the
 [8 dots/mm reference](../testdata/unit/ean_upc_guards.png).
@@ -130,6 +137,13 @@ Using the six-dot advance as the width divisor incorrectly selects threefold
 magnification and compresses the line. A Labelary width sweep at 5, 7, 8,
 10, 15 and 20 dots confirmed advances of 6, 6, 12, 12, 18 and 24 dots.
 
+Font B has an 11 × 7 body and a two-dot natural gap. At `^ABN,33,21`,
+the 3× body plus spacing advances 27 dots per character. Labelary
+measures `Font B 123` at 265 ink dots. Fonts C and D use the same
+regular-weight 18 × 10 matrix with a 12-dot advance. Bitmap magnification
+stops at 10× independently on each axis, so `^ACN,300,20` resolves to
+a 180-dot cell height with a 24-dot advance.
+
 For **both tested fonts**, `^FPV,0`, `^FPV,5`, `^FPV,10` and `^FPV,30`
 produced pixel-identical PNGs. Labelize deliberately reproduces this
 Labelary behavior: the gap is ignored for vertical glyph placement. Vertical
@@ -165,9 +179,11 @@ an incorrect natural advance. Both raster and vector output run these checks.
 The [additional frozen captures](../testdata/field-parameters/provenance.json)
 pin rotated origins, explicit alignment and field-block interactions. For
 centered blocks, Labelary includes a trailing word separator in alignment
-measurement only when it fits the block width. Acceptance checks compare
-spacing-induced shifts against the zero-gap control, preserving the existing
-substitute-font baseline while rejecting new alignment errors.
+measurement when it fits the block width. A hard line break `\&` ends
+the line without adding a separator. In [the centred-line example](../testdata/unit/block_centering.zpl),
+the two lines start at x = 201 and x = 210. The extra advance changes
+alignment only. It adds no spaces to the printed data or extracted PDF text.
+Tests check the absolute positions and the change from the zero-gap control.
 
 Sources: [Zebra Programming Guide](https://cpws.zebra.com/cpws/docs/zpl/zpl-zbi2-pm-en.pdf),
 [Zebra font matrices](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-font-barcodes-fonts-andbar-codes/r-zpl-font-barcodes-font-matrices.html),

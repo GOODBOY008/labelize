@@ -295,7 +295,7 @@ Source: https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands
 The following commands are currently implemented in this project:
 
 ### Label Control
-- `^XA`, `^XZ` - Label format delimiters
+- `^XA` starts a format. `^XZ` completes pending field data or a numbered field before closing the format, including when the final `^FS` is absent.
 - `^LH` - Label home position
 - `^LR` - Label reverse print
 - `^LT` - Label top (shift content down/up; |value| > 120 dots ignored, per Zebra)
@@ -316,13 +316,13 @@ The following commands are currently implemented in this project:
   `N`, `J` and `L` in `^A` and `^CF`. Use `^CI28` for UTF-8 fields.
 - `^A@` selects a resident or downloaded font by name. `^FL` links fallback fonts and `^PA` controls bidirectional layout, shaping, OpenType features and the missing-glyph policy.
 - `^CW` - Font identifier mapping
-- `^FO` - Field origin
-- `^FT` - Field typeset
+- `^FO` locates a field by its origin. `^FT` uses a typeset baseline.
+  See [field anchors](RENDERING_NOTES.md#field-anchors) for right justification, rotation and clipping at the media edge.
 - `^FW` - Field orientation
 - `^FP` - Upright text direction and additional character spacing ([measured behavior](RENDERING_NOTES.md#field-parameters))
 - `^FD` - Field data
 - `^FS` - Field separator
-- `^FB` - Field block
+- `^FB` wraps a field into lines. Centred lines include a final word space when it fits. Use `\&` to end a line explicitly.
 - `^TB` wraps text in a rectangle and clips overflowing ink at the specified height.
 - `^FE` expands numbered field references and forward or backward substrings.
 - `^FC` expands printer-clock indicators. The virtual clock uses UTC until `^ST` sets its date and time. `^SO` offsets the second and third clocks, and `^SL` selects the clock mode and language.
@@ -330,7 +330,7 @@ The following commands are currently implemented in this project:
 - `^FN` - Field number
 - `^FR` - Field reverse print
 - `^FH` - Field hex indicator
-- `^CF` - Change default font
+- `^CF` sets the default font, height and width. Font B has an 11 × 7 body and a nine-dot advance. C and D share regular outlines. Built-in bitmap fonts support up to 10× magnification per axis.
 - `^CI` selects the encoding and accepts character remapping pairs for character sets 0–13.
 
 ### Barcodes

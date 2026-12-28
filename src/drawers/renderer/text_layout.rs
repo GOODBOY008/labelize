@@ -377,6 +377,7 @@ impl ResidentMetrics {
         // it remains correct for any font size or magnification.
         let subst = SubstMetrics {
             f0,
+            left_align_ink: face == FontFace::BitmapBold,
             adv_mult: if face == text.font.face {
                 text.font.advance_mult as f32
             } else {
@@ -386,9 +387,6 @@ impl ResidentMetrics {
             character_spacing: text.flow.character_spacing as f32,
             wrap_spacing: text.flow.wrap_spacing as f32,
         };
-        // Font B cap height measured on Labelary: ~11.5 dots per magnification for an 11-dot
-        // cell (caps overshoot the nominal cell), where DejaVu Mono Bold caps land at ~0.657 of
-        // the ab_glyph scale -- hence 11.5/11/0.657 = 1.59 vs the generic 7/6 font-A correction.
         // Fonts P-V (resident bitmaps): Labelary caps measure ~0.60-0.625x the base
         // cell (P: 12/20, Q: 17/28, S: 25/40), where DejaVu Mono Bold caps land at
         // ~0.72em -- hence ~0.85 (sweep 0.80-0.90 converged on 0.85).
@@ -413,7 +411,11 @@ impl ResidentMetrics {
         } else {
             line_height_factor
         };
-        let bitmap_y_shift: f64 = if face.uses_cell_shift() {
+        let bitmap_y_shift: f64 = if subst.left_align_ink {
+            // The outline placement aligns the cap to the top of the cell.
+            scale.y = font_size * cap_scale;
+            0.0
+        } else if face.uses_cell_shift() {
             scale.y = font_size * cap_scale;
 
             let orig_scale = PxScale {
@@ -755,9 +757,10 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
                 num_lines
             };
             for line in lines.iter().take(drawn_lines) {
-                let (a, b, y) = measure_text_ink_bounds_with_superscript(line, &font, scale, subst);
+                let (a, b, y) =
+                    measure_text_ink_bounds_with_superscript(&line.text, &font, scale, subst);
                 if a <= b {
-                    let lw = block_alignment_width(line, &font, scale, subst, block);
+                    let lw = block_alignment_width(line, &drawn_text, &font, scale, subst, block);
                     let lx_offset = match block.alignment {
                         crate::elements::text_alignment::TextAlignment::Center => {
                             (block.max_width as f32 - lw) / 2.0
@@ -880,26 +883,9 @@ fn layout(text: &TextField, state: &mut DrawerState) -> Result<TextLayout, Strin
             );
         }
 
-        // Font 0 only: the calibrated advance-axis correction for I/B rotations
-        // (see `tuning::ROTATED_ADVANCE_OFFSET`). Blocks whose text is centred
-        // inside the block box are excluded — the box padding cancels out for
-        // centred lines, and their rotated golden cases (amazonshipping ^FWB ^FB
-        // centered fields) already align with the raw overlay position. Left-
-        // justified rotated blocks (dhlparceluk) anchor at the pen like plain
-        // text and need the same correction. Bitmap fonts stay uncorrected too.
-        let anchored_at_pen = text
-            .block
-            .as_ref()
-            .map(|b| {
-                matches!(
-                    b.alignment,
-                    crate::elements::text_alignment::TextAlignment::Left
-                        | crate::elements::text_alignment::TextAlignment::Justified
-                        | crate::elements::text_alignment::TextAlignment::Right
-                )
-            })
-            .unwrap_or(true);
-        let (ox, oy) = if f0 && anchored_at_pen {
+        // The inverted and bottom-up buffers include the same trailing
+        // padding for all alignments, including centred blocks.
+        let (ox, oy) = if f0 {
             match orientation {
                 FieldOrientation::Rotated180 => (x - crate::tuning::ROTATED_ADVANCE_OFFSET, y),
                 FieldOrientation::Rotated270 => (x, y - crate::tuning::ROTATED_ADVANCE_OFFSET),
@@ -1018,7 +1004,7 @@ fn layout_directed_block(
     if text.flow.direction == TextDirection::Reverse {
         horizontal.text = resident_text(text).chars().rev().collect();
     }
-    let lines = word_wrap_details(&horizontal.text, font, scale, block, subst);
+    let lines = word_wrap(&horizontal.text, font, scale, block, subst);
     let logical_text = (cfg!(feature = "vector") && text.flow.direction == TextDirection::Reverse)
         .then(|| {
             let limit = block.line_limit();
@@ -1536,11 +1522,11 @@ fn draw_text_block(
         let first = slot == 0;
         let lx = match block.alignment {
             crate::elements::text_alignment::TextAlignment::Center => {
-                let lw = block_alignment_width(line, font, scale, m, block);
+                let lw = block_alignment_width(line, text, font, scale, m, block);
                 x + (block.max_width as f32 - lw) / 2.0
             }
             crate::elements::text_alignment::TextAlignment::Right => {
-                let lw = block_alignment_width(line, font, scale, m, block);
+                let lw = block_alignment_width(line, text, font, scale, m, block);
                 x + block.max_width as f32 - lw
             }
             // Justified (J): every line except the block's last is stretched to
@@ -1556,7 +1542,7 @@ fn draw_text_block(
                     color,
                     x,
                     snap_y(cy, first),
-                    line,
+                    &line.text,
                     m,
                     max_width,
                     pen_x_pad,
@@ -1591,7 +1577,7 @@ fn draw_text_block(
             color,
             pen_x,
             snap_y(cy, first),
-            line,
+            &line.text,
             m,
         );
         for glyph in &mut canvas[first_glyph..] {

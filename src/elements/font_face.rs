@@ -23,14 +23,14 @@ pub enum FontFace {
     CondensedBold,
     /// Scalable monospace substitute with its own vertical model (ZPL font 1).
     ScalableMono,
-    /// Fixed-cell monospace substitute, regular weight (ZPL A, C, E–H).
+    /// Fixed-cell monospace substitute, regular weight (ZPL A, C–H).
     /// Matches the historical FontInfo default (name "A").
     #[default]
     BitmapMono,
     /// Fixed-cell monospace substitute, bold, no lowercase glyphs — input is
-    /// uppercased (ZPL font B: 9-dot advance, 1.59 cap).
+    /// uppercased (ZPL font B: 9-dot advance, full-height caps).
     BitmapBold,
-    /// Fixed-cell monospace substitute, bold, ~1.2× advance (ZPL font D).
+    /// Wide bold monospace face retained for callers that select it directly.
     BitmapBoldWide,
     /// Resident bitmap matrices with proportional metrics (ZPL P–V).
     ResidentBitmap,
@@ -62,7 +62,8 @@ impl FontFace {
     /// the printer's face puts them (font A: 7 of 9 dot rows, etc.).
     pub fn cap_scale(self) -> f64 {
         match self {
-            FontFace::BitmapBold => 1.59,
+            // DejaVu Sans Mono Bold's caps span 1493 of 2384 vertical units.
+            FontFace::BitmapBold => 2384.0 / 1493.0,
             FontFace::ResidentBitmap => 0.85,
             FontFace::ScalableMono => tuning::FONT1_CAP_SCALE,
             FontFace::BitmapSquare => 1.0,
@@ -75,6 +76,8 @@ impl FontFace {
         match self {
             FontFace::CondensedBold => tuning::FONT0_RATIO,
             FontFace::ScalableMono => tuning::FONT1_RATIO,
+            // A full cell advances 1233 units in the embedded bold face.
+            FontFace::BitmapBold => 2384.0 / 1233.0,
             FontFace::BitmapBoldWide => 2.317,
             FontFace::ResidentBitmap => 0.80,
             FontFace::Symbol | FontFace::BitmapSquare => 1.0,
@@ -230,7 +233,7 @@ mod tests {
 
     #[test]
     fn calibration_matches_the_zebra_substitute_model() {
-        assert_eq!(FontFace::BitmapBold.cap_scale(), 1.59);
+        assert_eq!(FontFace::BitmapBold.cap_scale(), 2384.0 / 1493.0);
         assert_eq!(FontFace::ResidentBitmap.cap_scale(), 0.85);
         assert_eq!(FontFace::ScalableMono.cap_scale(), tuning::FONT1_CAP_SCALE);
         assert_eq!(FontFace::BitmapMono.cap_scale(), 7.0 / 6.0);

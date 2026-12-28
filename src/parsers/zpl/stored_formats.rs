@@ -78,7 +78,10 @@ pub(super) fn bind_encoding(
 }
 
 pub fn resolve_elements(rf: &RecalledFormat) -> Result<Vec<LabelElement>, String> {
-    Ok(resolve_copy(&rf.elements, 0, &Default::default(), &Default::default())?.elements)
+    let mut elements =
+        resolve_copy(&rf.elements, 0, &Default::default(), &Default::default())?.elements;
+    super::parser::finalize_field_positions(&mut elements, 0, 0);
+    Ok(elements)
 }
 
 pub(super) struct ResolvedCopy {
@@ -362,16 +365,14 @@ pub(super) fn resolve_field(
                 f.data_bytes.as_deref(),
                 field.current_charset,
             )?;
-            let mut qr = BarcodeQrWithData {
+            Ok(Some(LabelElement::BarcodeQr(BarcodeQrWithData {
                 reverse_print: field.reverse_print.clone(),
                 barcode,
                 height: field.height,
                 position: field.position.clone(),
                 data,
                 error_correction,
-            };
-            super::qr_payload::resolve_qr_layout(&mut qr);
-            Ok(Some(LabelElement::BarcodeQr(qr)))
+            })))
         }
         Some(LabelElement::BarcodeUcpeConfig(bc)) => {
             Ok(Some(LabelElement::BarcodeUcpe(BarcodeUcpeWithData {

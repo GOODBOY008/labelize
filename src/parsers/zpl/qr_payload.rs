@@ -10,8 +10,8 @@ use crate::elements::barcode_qr::{
 };
 use qrcode::{optimize::Parser, types::Mode};
 
-/// Resolve printer-specific choices after the field data (including any
-/// stored-format substitution) has been decoded.
+/// Resolve the symbol once the payload, substitutions and label offsets
+/// are known. Byte padding can leave a negative origin for the renderer.
 pub(super) fn resolve_qr_layout(qr: &mut BarcodeQrWithData) {
     use QrErrorCorrectionLevel::{H, M, Q};
 
@@ -55,7 +55,11 @@ pub(super) fn resolve_qr_layout(qr: &mut BarcodeQrWithData) {
         qr.height = padding;
     }
     if qr.position.right_anchored {
-        qr.position.x -= padding;
+        // The symbol origin reaches the left edge before the extra
+        // byte padding is applied, just as on the typeset height axis.
+        let width = side * qr.barcode.magnification;
+        qr.position.x = qr.position.x.saturating_sub(width).max(0) - padding;
+        qr.position.right_anchored = false;
     }
 }
 
