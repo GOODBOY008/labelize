@@ -215,13 +215,14 @@ impl CpclParser {
     /// session (`END` executes the label without printing it — the
     /// rendered image is the same); `ABORT` discards it.
     pub fn parse(&self, cpcl_data: &[u8]) -> Result<Vec<LabelInfo>, String> {
-        self.parse_with_policy(cpcl_data, Default::default())
+        self.parse_with_policy(cpcl_data, Default::default(), &mut Default::default())
     }
 
     pub(crate) fn parse_with_policy(
         &self,
         cpcl_data: &[u8],
         policy: crate::parsers::ParsePolicy,
+        trace: &mut crate::job::Trace,
     ) -> Result<Vec<LabelInfo>, String> {
         let mut lines = CpclLines::new(cpcl_data);
         let mut labels = Vec::new();
@@ -230,15 +231,30 @@ impl CpclParser {
 
         let mut session: Option<CpclSession> = None;
         let mut line_no = 0usize;
-        let finish_open_session = |s: CpclSession, labels: &mut Vec<LabelInfo>| {
-            // Utility commands such as "! U1 setvar" need no PRINT.
-            if policy.require_complete && (s.height_raw.is_some() || !s.elements.is_empty()) {
-                return Err("Incomplete CPCL session: missing PRINT or END".to_string());
-            }
-            flush(s, labels, policy)
-        };
+        let finish_open_session =
+            |s: CpclSession,
+             labels: &mut Vec<LabelInfo>,
+             trace: &mut crate::job::Trace,
+             boundary: std::ops::Range<usize>| {
+                // Utility commands such as "! U1 setvar" need no PRINT.
+                if policy.require_complete && (s.height_raw.is_some() || !s.elements.is_empty()) {
+                    trace
+                        .cursor
+                        .unfinished("PRINT or END", labels.len() + 1, boundary);
+                    return Err("Incomplete CPCL session: missing PRINT or END".to_string());
+                }
+                flush(s, labels, policy, trace, boundary.start)
+            };
 
-        while let Some(command) = lines.next_command()? {
+        loop {
+            let start = lines.pos;
+            let Some(command) = lines.next_command().map_err(|e| {
+                trace.cursor.page = session.as_ref().map(|_| labels.len() + 1);
+                trace.cursor.scan_error(e, cpcl_data, start)
+            })?
+            else {
+                break;
+            };
             line_no += 1;
             let raw = match command {
                 CpclCommand::Graphic {
@@ -263,12 +279,19 @@ impl CpclParser {
                 continue;
             }
 
+            let end = start + raw.len();
+            let start = start + (text.len() - line.len());
+            trace
+                .cursor
+                .at(session.as_ref().map(|_| labels.len() + 1), start..end);
+
             // `!` starts a new session; an unterminated previous one is
             // flushed (lenient, same convention as the TSPL tail flush).
             if line.starts_with('!') {
                 if let Some(s) = session.take() {
-                    finish_open_session(s, &mut labels)?;
+                    finish_open_session(s, &mut labels, trace, start..end)?;
                 }
+                trace.cursor.opened = Some(start);
                 session = Some(start_session(
                     line,
                     mag,
@@ -289,17 +312,27 @@ impl CpclParser {
                 Ok(Flow::Continue) => {}
                 Ok(Flow::Flush) => {
                     let s = session.take().unwrap();
-                    flush(s, &mut labels, policy)?;
+                    flush(s, &mut labels, policy, trace, end)?;
                 }
                 Ok(Flow::Discard) => {
+                    trace.cursor.opened = None;
                     session.take();
                 }
-                Err(e) => return Err(format!("CPCL line {line_no}: {e}")),
+                Err(e) => {
+                    if let Some(tag) = lines.missing {
+                        trace.cursor.unfinished(
+                            tag,
+                            labels.len() + 1,
+                            cpcl_data.len()..cpcl_data.len(),
+                        );
+                    }
+                    return Err(format!("CPCL line {line_no}: {e}"));
+                }
             }
         }
 
         if let Some(s) = session {
-            finish_open_session(s, &mut labels)?;
+            finish_open_session(s, &mut labels, trace, cpcl_data.len()..cpcl_data.len())?;
         }
         Ok(labels)
     }
@@ -356,11 +389,15 @@ fn flush(
     s: CpclSession,
     labels: &mut Vec<LabelInfo>,
     policy: crate::parsers::ParsePolicy,
+    trace: &mut crate::job::Trace,
+    end: usize,
 ) -> Result<(), String> {
     if s.elements.is_empty() {
+        trace.cursor.opened = None;
         return Ok(());
     }
-    policy.check_count(labels.len() + 1)?;
+    policy.check_count(labels.len() + 1, trace)?;
+    trace.finish(labels.len()..labels.len() + 1, end);
     labels.push(LabelInfo {
         mirrored: false,
         print_width: 0,
@@ -687,6 +724,7 @@ fn parse_multiline(s: &mut CpclSession, rest: &str, lines: &mut CpclLines) -> Re
         }
         row = row.saturating_add(1);
     }
+    lines.missing = Some("ENDML");
     Err("CPCL MULTILINE missing ENDML".to_string())
 }
 
@@ -872,6 +910,7 @@ fn parse_2d_maxicode(
     }
 
     if !terminated {
+        lines.missing = Some("ENDMAXICODE");
         return Err("CPCL MAXICODE missing ENDMAXICODE".to_string());
     }
 
@@ -1255,7 +1294,7 @@ fn push_graphic(s: &mut CpclSession, row_bytes: i32, data: Vec<u8>, x: f64, y: f
 
 /// Join the data records with LF. Only ASCII command whitespace delimits the
 /// end tag; UTF-8 spaces and legacy-encoded bytes belong to the payload.
-fn collect_until(lines: &mut CpclLines, end_tag: &str) -> Result<Vec<u8>, String> {
+fn collect_until(lines: &mut CpclLines, end_tag: &'static str) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     while let Some(raw) = lines.next_line_bytes() {
         if raw.trim_ascii().eq_ignore_ascii_case(end_tag.as_bytes()) {
@@ -1265,6 +1304,7 @@ fn collect_until(lines: &mut CpclLines, end_tag: &str) -> Result<Vec<u8>, String
         out.extend_from_slice(raw);
         out.push(b'\n');
     }
+    lines.missing = Some(end_tag);
     Err(format!("CPCL data block missing {end_tag}"))
 }
 
@@ -1309,6 +1349,7 @@ pub(super) enum CpclCommand<'a> {
 pub(super) struct CpclLines<'a> {
     data: &'a [u8],
     pos: usize,
+    missing: Option<&'static str>,
     units: Units,
     vdpi: f64,
 }
@@ -1318,6 +1359,7 @@ impl<'a> CpclLines<'a> {
         Self {
             data,
             pos: 0,
+            missing: None,
             units: Units::Dots,
             vdpi: 203.0,
         }
@@ -1326,7 +1368,9 @@ impl<'a> CpclLines<'a> {
     /// Command headers are text; counted graphic data is always raw bytes.
     /// This scanner is shared with the formatter so both honor the same
     /// payload boundaries, including dimensions expressed in physical units.
-    pub(super) fn next_command(&mut self) -> Result<Option<CpclCommand<'a>>, String> {
+    pub(super) fn next_command(
+        &mut self,
+    ) -> Result<Option<CpclCommand<'a>>, crate::job::ScanError> {
         let start = self.pos;
         let Some(line) = self.next_line_bytes() else {
             return Ok(None);
@@ -1358,7 +1402,7 @@ impl<'a> CpclLines<'a> {
                 *value = parse_num(token)?;
             }
             if !matches!(self.data.get(pos), Some(b' ' | b'\t')) {
-                return Err("CPCL graphics payload requires a separator space".to_string());
+                return Err("CPCL graphics payload requires a separator space".into());
             }
             pos += 1; // exactly one separator; additional spaces are binary data
             let header = &self.data[start..pos];
@@ -1374,7 +1418,7 @@ impl<'a> CpclLines<'a> {
                 || !(1.0..=999.0).contains(&row_bytes)
                 || !(1.0..=65535.0).contains(&height)
             {
-                return Err("CPCL graphic dimensions are out of range".to_string());
+                return Err("CPCL graphic dimensions are out of range".into());
             }
             let total = (row_bytes as usize)
                 .checked_mul(height as usize)
@@ -1383,16 +1427,17 @@ impl<'a> CpclLines<'a> {
                 .checked_mul(if hex { 2 } else { 1 })
                 .ok_or("CPCL graphic dimensions overflow")?;
             if need > self.data.len() - pos {
-                return Err("CPCL graphics data shorter than declared".to_string());
+                return Err(crate::job::ScanError::Truncated(
+                    "CPCL graphics data shorter than declared",
+                ));
             }
             let data = if hex {
                 let mut data = Vec::with_capacity(total);
                 let mut high = None;
                 while data.len() < total {
-                    let b = *self
-                        .data
-                        .get(pos)
-                        .ok_or("CPCL EG graphics data shorter than declared")?;
+                    let b = *self.data.get(pos).ok_or(crate::job::ScanError::Truncated(
+                        "CPCL EG graphics data shorter than declared",
+                    ))?;
                     pos += 1;
                     if b.is_ascii_whitespace() {
                         continue;

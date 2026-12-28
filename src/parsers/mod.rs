@@ -29,8 +29,10 @@ pub(crate) struct ParsePolicy {
 }
 
 impl ParsePolicy {
-    pub fn check_count(self, count: usize) -> Result<(), String> {
+    pub fn check_count(self, count: usize, trace: &mut crate::job::Trace) -> Result<(), String> {
         if let Some(limit) = self.max_labels.filter(|&limit| count > limit) {
+            trace.cursor.code = Some("limit.exceeded");
+            trace.cursor.page = Some(count);
             return Err(format!("Print job exceeds the {limit} label limit"));
         }
         Ok(())

@@ -60,7 +60,7 @@ impl Media {
         let diagnostics = &mut trace.page(index).diagnostics;
         // Never silently discard declarations the user needs to review.
         if diagnostics.len() >= 64 {
-            trace.failure = Some(("limit.exceeded", index + 1, span));
+            trace.cursor.fail("limit.exceeded", index + 1, span);
             return Err("Too many invalid EPL declarations on one label".into());
         }
         let slice = &data[span.clone()];
@@ -220,9 +220,18 @@ impl EplParser {
         while cursor < epl_data.len() {
             let line_end = epl_data[cursor..]
                 .iter()
-                .position(|&b| b == b'\n')
+                .position(|&b| b == b'\n' || (trace.enabled && b == b'\r'))
                 .map_or(epl_data.len(), |p| cursor + p);
+            // GW may use the line ending as its data separator. Point at
+            // the last byte of CRLF so its first data byte stays untouched.
+            let line_end = line_end + usize::from(epl_data[line_end..].starts_with(b"\r\n"));
             let raw_line = &epl_data[cursor..line_end];
+            let start = cursor + raw_line.len() - raw_line.trim_ascii_start().len();
+            let end = cursor + raw_line.trim_ascii_end().len();
+            if start < end {
+                trace.cursor.at(Some(results.len() + 1), start..end);
+                trace.cursor.opened.get_or_insert(start);
+            }
             let next_cursor = if line_end < epl_data.len() {
                 line_end + 1
             } else {
@@ -239,7 +248,7 @@ impl EplParser {
                     GwError::Truncated { .. } => ("data.truncated", epl_data.len()),
                     GwError::Invalid(_) => ("job.invalid", line_end),
                 };
-                trace.failure = Some((code, results.len() + 1, cursor..end));
+                trace.cursor.fail(code, results.len() + 1, cursor..end);
                 error.to_string()
             })? {
                 current_elements.push(element);
@@ -256,6 +265,7 @@ impl EplParser {
             }
 
             if line == "N" {
+                trace.cursor.opened = Some(start);
                 current_elements.clear();
                 resized_after_drawing = false;
                 ref_x = 0;
@@ -272,7 +282,7 @@ impl EplParser {
                     media.set_length(parameters)
                 };
                 let axis = usize::from(command == "Q");
-                let span = cursor..line_end;
+                let span = start..end;
                 media.changed[axis] = true;
                 media.spans[axis] = Some(span.clone());
                 media.invalid[axis] = result.is_err();
@@ -285,7 +295,7 @@ impl EplParser {
                             .iter()
                             .any(|v| !v.is_ascii_graphic() && !matches!(*v, b' ' | b'\t'))
                     {
-                        trace.failure = Some(("media.invalid", results.len() + 1, span));
+                        trace.cursor.fail("media.invalid", results.len() + 1, span);
                         return Err(format!(
                             "EPL {command} command on label {}: {reason}",
                             results.len() + 1
@@ -369,9 +379,10 @@ impl EplParser {
             if !current_elements.is_empty()
                 && is_epl_print_command(line, policy.require_complete || trace.detailed_preview)
             {
-                policy.check_count(results.len() + 1)?;
+                policy.check_count(results.len() + 1, trace)?;
                 media.record(trace, results.len(), epl_data, resized_after_drawing)?;
                 resized_after_drawing = false;
+                trace.finish(results.len()..results.len() + 1, end);
                 results.push(LabelInfo {
                     print_width: 0,
                     inverted: false,
@@ -389,7 +400,7 @@ impl EplParser {
         if !current_elements.is_empty() {
             let end = epl_data.len();
             if policy.require_complete {
-                trace.failure = Some(("job.incomplete", results.len() + 1, end..end));
+                trace.cursor.unfinished("P", results.len() + 1, end..end);
                 return Err("Incomplete EPL label: missing P".into());
             }
             if trace.detailed_preview {
@@ -400,8 +411,9 @@ impl EplParser {
                     "Unfinished label. Add the final EPL print command before export.",
                 );
             }
-            policy.check_count(results.len() + 1)?;
+            policy.check_count(results.len() + 1, trace)?;
             media.record(trace, results.len(), epl_data, resized_after_drawing)?;
+            trace.finish(results.len()..results.len() + 1, end);
             results.push(LabelInfo {
                 print_width: 0,
                 inverted: false,

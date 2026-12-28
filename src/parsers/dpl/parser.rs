@@ -91,13 +91,14 @@ impl DplParser {
     /// produced printable content. `E` terminates and prints, `X`
     /// terminates without printing (the rendered image is the same).
     pub fn parse(&self, dpl_data: &[u8]) -> Result<Vec<LabelInfo>, String> {
-        self.parse_with_policy(dpl_data, Default::default())
+        self.parse_with_policy(dpl_data, Default::default(), &mut Default::default())
     }
 
     pub(crate) fn parse_with_policy(
         &self,
         dpl_data: &[u8],
         policy: crate::parsers::ParsePolicy,
+        trace: &mut crate::job::Trace,
     ) -> Result<Vec<LabelInfo>, String> {
         let mut cursor = DplCursor::new(dpl_data);
         let mut labels = Vec::new();
@@ -108,9 +109,20 @@ impl DplParser {
         let mut record_no = 0usize;
         const INCOMPLETE: &str = "Incomplete DPL format: missing E or X";
 
-        while let Some(record) = cursor.next_record()? {
+        while let Some(record) = cursor.next_record().map_err(|e| {
+            trace.cursor.page = in_format.then_some(labels.len() + 1);
+            trace.cursor.scan_error(e, dpl_data, cursor.start)
+        })? {
+            let start = cursor.start;
+            let end = start + record.data.len();
+            trace
+                .cursor
+                .at(in_format.then_some(labels.len() + 1), start..end);
             if let Some((name, image)) = record.image {
-                state.images.store(name, image)?;
+                state
+                    .images
+                    .store(name, image)
+                    .inspect_err(|_| trace.cursor.code = Some("limit.exceeded"))?;
                 continue;
             }
             let line = record.data;
@@ -122,20 +134,27 @@ impl DplParser {
             // letter). Only <STX>L opens a format.
             if line.first() == Some(&0x02) {
                 if policy.require_complete && in_format {
+                    trace
+                        .cursor
+                        .unfinished("E or X", labels.len() + 1, start..end);
                     return Err(INCOMPLETE.into());
                 }
                 if line.len() >= 2 && (line[1] == b'L' || line[1] == b'l') {
                     // A stray open without E flushes (lenient tail flush).
+                    let first = labels.len();
                     if in_format && !elements.is_empty() {
-                        policy.check_count(labels.len() + 1)?;
+                        policy.check_count(labels.len() + 1, trace)?;
                         labels.push(state.to_label(std::mem::take(&mut elements)));
                     }
+                    trace.finish(first..labels.len(), start);
+                    trace.cursor.opened = Some(start);
                     in_format = true;
                     record_no = 0;
                 } else if in_format {
                     // System commands may not appear inside a format; treat
                     // as leaving it (matches "must be issued outside").
                     in_format = false;
+                    trace.cursor.opened = None;
                     elements.clear();
                 } else if line == b"\x02qD" || line == b"\x02Q" {
                     state.images.clear();
@@ -158,10 +177,12 @@ impl DplParser {
                 }
                 // X terminates without printing. The image is the same.
                 b'E' | b'e' | b'X' | b'x' => {
+                    let first = labels.len();
                     if !elements.is_empty() {
-                        policy.check_count(labels.len() + 1)?;
+                        policy.check_count(labels.len() + 1, trace)?;
                         labels.push(state.to_label(std::mem::take(&mut elements)));
                     }
+                    trace.finish(first..labels.len(), end);
                     in_format = false;
                 }
                 _ => {
@@ -171,10 +192,14 @@ impl DplParser {
         }
 
         if in_format && policy.require_complete {
+            trace
+                .cursor
+                .unfinished("E or X", labels.len() + 1, dpl_data.len()..dpl_data.len());
             return Err(INCOMPLETE.into());
         }
         if in_format && !elements.is_empty() {
-            policy.check_count(labels.len() + 1)?;
+            policy.check_count(labels.len() + 1, trace)?;
+            trace.finish(labels.len()..labels.len() + 1, dpl_data.len());
             labels.push(state.to_label(elements));
         }
         Ok(labels)
@@ -1127,6 +1152,7 @@ pub(super) struct DplRecord<'a> {
 pub(super) struct DplCursor<'a> {
     data: &'a [u8],
     pos: usize,
+    start: usize,
     in_format: bool,
     field_terminator: u8,
 }
@@ -1136,6 +1162,7 @@ impl<'a> DplCursor<'a> {
         Self {
             data,
             pos: 0,
+            start: 0,
             in_format: false,
             field_terminator: b'\r',
         }
@@ -1144,7 +1171,7 @@ impl<'a> DplCursor<'a> {
     /// Configuration commands remain CR/LF-delimited. Tnn changes only the
     /// next format record; uppercase counted barcodes take precedence over
     /// every terminator, including embedded CR, LF, NUL and STX bytes.
-    pub(super) fn next_record(&mut self) -> Result<Option<DplRecord<'a>>, String> {
+    pub(super) fn next_record(&mut self) -> Result<Option<DplRecord<'a>>, crate::job::ScanError> {
         while self
             .data
             .get(self.pos)
@@ -1156,6 +1183,7 @@ impl<'a> DplCursor<'a> {
             return Ok(None);
         }
         let start = self.pos;
+        self.start = start;
         let remaining = &self.data[start..];
         if remaining.starts_with(b"\x02I") {
             if self.in_format {
@@ -1180,13 +1208,19 @@ impl<'a> DplCursor<'a> {
         let end = if let Some(length) = fixed {
             start + length
         } else if let Some(header) = counted_header_len(remaining).filter(|_| field) {
-            let count = remaining
-                .get(header..header + 4)
-                .and_then(decimal_field)
+            let count =
+                remaining
+                    .get(header..header + 4)
+                    .ok_or(crate::job::ScanError::Truncated(
+                        "DPL counted record requires a four-digit byte count",
+                    ))?;
+            let count = decimal_field(count)
                 .ok_or("DPL counted record requires a four-digit byte count")?;
             let length = header + 4 + count;
             if length > remaining.len() {
-                return Err("DPL counted record data shorter than declared".to_string());
+                return Err(crate::job::ScanError::Truncated(
+                    "DPL counted record data shorter than declared",
+                ));
             }
             start + length
         } else {
@@ -1194,7 +1228,9 @@ impl<'a> DplCursor<'a> {
                 .iter()
                 .position(|&b| b == terminator || (terminator == b'\r' && b == b'\n'));
             if field && terminator != b'\r' && length.is_none() {
-                return Err("DPL record missing its alternate terminator".to_string());
+                return Err(crate::job::ScanError::Truncated(
+                    "DPL record missing its alternate terminator",
+                ));
             }
             start + length.unwrap_or(remaining.len())
         };
@@ -1218,7 +1254,7 @@ impl<'a> DplCursor<'a> {
             self.field_terminator = b'\r';
         } else if self.in_format && line.first() == Some(&b'T') {
             if line.len() != 3 || !line[1..].iter().all(u8::is_ascii_hexdigit) {
-                return Err("DPL T requires two hexadecimal digits".to_string());
+                return Err("DPL T requires two hexadecimal digits".into());
             }
             self.field_terminator =
                 u8::from_str_radix(std::str::from_utf8(&line[1..]).unwrap(), 16).unwrap();

@@ -25,7 +25,7 @@ impl Input<'_> {
     }
 }
 
-pub(super) fn split(data: &[u8], mut cursor: usize) -> Result<Input<'_>, String> {
+pub(super) fn split(data: &[u8], mut cursor: usize) -> Result<Input<'_>, crate::job::ScanError> {
     let mut args = Vec::<i32>::with_capacity(10);
     loop {
         // All ten numeric fields select counted data. Whitespace and quotes
@@ -36,7 +36,9 @@ pub(super) fn split(data: &[u8], mut cursor: usize) -> Result<Input<'_>, String>
             let end = cursor
                 .checked_add(len)
                 .filter(|&end| end <= data.len())
-                .ok_or("TSPL AZTEC truncated counted payload")?;
+                .ok_or(crate::job::ScanError::Truncated(
+                    "TSPL AZTEC truncated counted payload",
+                ))?;
             let (payload, next) = counted_payload(data, cursor, end);
             if data.get(next).is_some_and(|b| !matches!(b, b'\r' | b'\n')) {
                 return Err("TSPL AZTEC unexpected bytes after counted payload".into());

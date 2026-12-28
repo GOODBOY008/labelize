@@ -31,7 +31,9 @@ impl PrintPlan {
                         p.format == position + 1 && p.copy == copy && p.copies == format.copies
                     })
                 {
-                    trace.failure = Some(("job.invalid", index + 1, format.bytes.clone()));
+                    trace
+                        .cursor
+                        .fail("job.invalid", index + 1, format.bytes.clone());
                     return Err(
                         "The output does not match the requested label order and copies.".into(),
                     );
@@ -63,7 +65,7 @@ impl PrintPlan {
             } else {
                 format!("pages {first}-{last}")
             };
-            trace.failure = Some(("job.invalid", first, span.clone()));
+            trace.cursor.fail("job.invalid", first, span.clone());
             return Err(format!(
                 "Label {} cannot fit PDF417 on {location} of {output_pages}. Check data length, rows, columns and error correction.",
                 page.format
