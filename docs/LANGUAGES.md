@@ -248,9 +248,11 @@ count toward the sum. For example, `B CODABAR16 2 1 80 40 20 A123B` produces
 the same bars as `B CODABAR 2 1 80 40 20 A1239B`.
 
 For linear `BARCODE` (`B`) and `VBARCODE` (`VB`) commands the narrow width
-is inclusive. At 200 dpi and 8 dpmm, widths 0, 1 and 2 produce one-, two-
-and three-dot modules. With POSTNET the ratio code gives the gap minus
-one dot. A zero height or an unsupported ratio code suppresses the field.
+is inclusive. With a 200 or 203 dpi header and 8 dpmm output, widths 0,
+1 and 2 produce one-, two- and three-dot modules. At 24 dpmm the same
+job uses three, six and nine output dots. With POSTNET the ratio code
+gives the gap minus one printer dot, regardless of the current units.
+A zero height or an unsupported ratio code suppresses the field.
 `VB` reads upward from y. `CENTER` and `RIGHT` use the specified range
 when the full symbol fits. Retail alignment includes the outer quiet zones.
 [Zebra CPCL for Link-OS](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/cpcl-link-os-pg-en.pdf#page=41)

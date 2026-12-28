@@ -153,7 +153,7 @@ impl CpclSession {
         (self.y_mm(v) * self.dpmm + 0.5) as i32
     }
 
-    /// A line extends through the last device dot, including thickness zero.
+    /// Include the final printer dot before rounding to the output density.
     fn line_span(&self, distance_mm: f64, device_dpi: f64) -> i32 {
         let size_mm = distance_mm.max(0.0) + 1.0 / header_dpmm(device_dpi);
         ((size_mm * self.dpmm).round() as i32).max(1)
@@ -1038,13 +1038,17 @@ fn parse_linear_barcode(
 
     let orientation = orientation_for(vertical);
     let line = matches!(s.settings.hri_text, linear::Annotation::Default);
-    // The 1D width is inclusive. Convert units first, then add one
-    // printer dot. A zero-height command leaves the following field intact.
-    let height_dots = s.h(height);
+    // A vertical field advances along the page's y axis. The inclusive
+    // dot belongs to that printer axis, even at a different output density.
+    let (narrow_mm, pitch_dpi, height_dots) = if vertical {
+        (s.y_mm(narrow), s.vdpi, s.w(height))
+    } else {
+        (s.x_mm(narrow), s.hdpi, s.h(height))
+    };
     if height_dots <= 0 || narrow < 0.0 || !matches!(ratio_code, 0..=4 | 20..=30) {
         return Ok(());
     }
-    let width_dots = s.w(narrow).saturating_add(1);
+    let width_dots = s.line_span(narrow_mm, pitch_dpi);
     let width_ratio = cpcl_ratio(ratio_code);
     let mut position = s.position(x, y);
     let centered = FieldAlignment::Center;
@@ -1169,8 +1173,11 @@ fn parse_linear_barcode(
             data: data.to_string(),
         }
         .into(),
-        // For POSTNET the ratio parameter is the gap in dots minus one.
-        "POSTNET" => field(position).postnet(data, ratio_code as u32 + 1)?,
+        "POSTNET" => {
+            // The gap uses printer dots regardless of the selected units.
+            let gap_mm = f64::from(ratio_code) / header_dpmm(pitch_dpi);
+            field(position).postnet(data, s.line_span(gap_mm, pitch_dpi) as u32)?
+        }
         other => {
             use crate::elements::barcode_symbol::BarcodeKind::*;
             let kind = match other {

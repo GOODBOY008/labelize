@@ -9,15 +9,19 @@ fn render(body: &str) -> GrayImage {
 
 fn render_width(body: &str, width: u32) -> GrayImage {
     let job = format!("! 0 203 203 160 1\r\nPAGE-WIDTH {width}\r\n{body}\r\nPRINT\r\n");
+    let image = render_at(&job, 8);
+    assert_eq!(image.dimensions(), (width, 160));
+    image
+}
+
+fn render_at(job: &str, dpmm: i32) -> GrayImage {
     let options = RenderOptions {
         language: Some(Language::Cpcl),
-        dpmm: 8,
+        dpmm,
         ..Default::default()
     };
     let png = render_png(job.as_bytes(), options).unwrap();
-    let image = image::load_from_memory(&png.bytes).unwrap().into_luma8();
-    assert_eq!(image.dimensions(), (width, 160));
-    image
+    image::load_from_memory(&png.bytes).unwrap().into_luma8()
 }
 
 fn ink_bounds(image: &GrayImage) -> (u32, u32, u32, u32) {
@@ -186,6 +190,67 @@ fn changing_the_text_offset_moves_only_the_printed_line() {
     assert!(caption(&first, 60) != caption(&blank, 60));
     assert_eq!(ink_bounds(&blank), (60, 10, 218, 60));
     assert!(blank == render(&format!("B 128 1 1 0 0 0 00\r\n{cmd}")));
+}
+
+#[test]
+fn inclusive_modules_and_postnet_gaps_scale_with_the_printer_resolution() {
+    // Two printer dots per narrow bar. The POSTNET ratio sets a gap
+    // of three printer dots even when the selected unit is millimeters.
+    for (kind, ratio, data, left) in [
+        ("128", 1, "12345678", 250 - 79 * 2),
+        ("POSTNET", 2, "12345", 250 - (32 * 2 + 31 * 3)),
+    ] {
+        let dots = format!(
+            "! 0 203 203 160 1\r\nPAGE-WIDTH 320\r\nRIGHT 250\r\n\
+             B {kind} 1 {ratio} 40 10 20 {data}\r\nPRINT\r\n"
+        );
+        let mm = format!(
+            "! 0 203 203 20 1\r\nIN-MILLIMETERS\r\nPAGE-WIDTH 40\r\nRIGHT 31.25\r\n\
+             B {kind} 0.125 {ratio} 5 1.25 2.5 {data}\r\nPRINT\r\n"
+        );
+        let native = render_at(&dots, 8);
+        assert_eq!(ink_bounds(&native), (left, 20, 250, 60));
+        let scaled = render_at(&dots, 24);
+        assert_eq!(ink_bounds(&scaled), (3 * left, 60, 750, 180), "{kind}");
+        assert!(scaled == render_at(&mm, 24), "{kind} in millimeters");
+        assert!(
+            scaled
+                == image::imageops::resize(&native, 960, 480, image::imageops::FilterType::Nearest),
+            "{kind}"
+        );
+    }
+
+    // EAN-13 reserves seven quiet modules after the last bar.
+    let retail = "! 0 203 203 160 1\r\nPAGE-WIDTH 320\r\nRIGHT 280\r\n\
+                  B EAN13 1 1 40 10 20 400638133393\r\nPRINT\r\n";
+    for (density, module, end) in [(8, 2, 280), (12, 3, 420), (24, 6, 840)] {
+        let page = render_at(retail, density);
+        let (left, _, right, _) = ink_bounds(&page);
+        assert_eq!((left, right), (end - 102 * module, end - 7 * module));
+        assert_scan(page, BarcodeFormat::EAN_13, "4006381333931");
+    }
+
+    // Round only after including the extra printer dot. At 300 dpi,
+    // a two-dot module rounds to one dot at 8 dpmm.
+    let small = render_at(
+        "! 0 300 300 180 1\r\nPAGE-WIDTH 420\r\nRIGHT 360\r\n\
+         B 128 1 1 60 0 30 12345678\r\nPRINT\r\n",
+        8,
+    );
+    assert_eq!(ink_bounds(&small), (240 - 79, 20, 240, 60));
+
+    // In a vertical field, pitch follows the vertical header density
+    // and height follows the horizontal one.
+    let vertical = render_at(
+        "! 0 300 203 240 1\r\nPAGE-WIDTH 120\r\nVB 128 1 1 30 10 210 12345678\r\nPRINT\r\n",
+        24,
+    );
+    assert_eq!(ink_bounds(&vertical), (20, 630 - 79 * 6, 80, 630));
+    assert_scan(
+        image::imageops::rotate90(&vertical),
+        BarcodeFormat::CODE_128,
+        "12345678",
+    );
 }
 
 #[test]
