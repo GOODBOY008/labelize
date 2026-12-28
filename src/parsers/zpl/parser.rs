@@ -222,6 +222,7 @@ impl ZplParser {
                     && self.printer.next_download_format_name.is_empty()
                     && self.printer.image_saves.is_empty()
                     && self.printer.retained_image.is_none()
+                    && fields.retained.is_empty()
                 {
                     trace.finish(first..first, end);
                     continue;
@@ -264,6 +265,7 @@ impl ZplParser {
                         &self.printer.clock,
                         &implicit,
                     )?;
+                    fields.current.load_image(&fields.retained);
                     let mut loss = fields
                         .current
                         .loss(resolved.omitted_pdf417, trace.enabled)?;
@@ -354,6 +356,11 @@ impl ZplParser {
                     if self.printer.keep_bitmap && print_image {
                         let mut retained = ImplicitFields::default();
                         let mut static_fields = Vec::new();
+                        // Reindex source slots in parallel with the fields used
+                        // to build the retained bitmap. Exclude variable fields
+                        // and resolve sequences at the last printed copy.
+                        let mut static_sources = super::field_sources::FieldSources::default();
+                        static_sources.load_image(&fields.current.image_loss);
                         for (slot, element) in result_elements.iter().enumerate() {
                             if matches!(element, LabelElement::RecalledField(f) if f.stored.field.variable)
                             {
@@ -362,15 +369,22 @@ impl ZplParser {
                             if implicit.contains(&slot) {
                                 retained.insert(static_fields.len());
                             }
+                            if let Some(bytes) = fields.current.pdf417.get(&slot) {
+                                static_sources
+                                    .pdf417
+                                    .insert(static_fields.len(), bytes.clone());
+                            }
                             static_fields.push(element.clone());
                         }
-                        label.elements = stored_formats::resolve_copy(
+                        let resolved = stored_formats::resolve_copy(
                             &static_fields,
                             quantity.saturating_sub(1) / replicas,
                             &self.printer.clock,
                             &retained,
-                        )?
-                        .elements;
+                        )?;
+                        fields.retained =
+                            static_sources.loss(resolved.omitted_pdf417, trace.enabled)?;
+                        label.elements = resolved.elements;
                         apply_label_offsets(
                             &mut label.elements,
                             self.printer.label_shift,
@@ -496,6 +510,9 @@ impl ZplParser {
             } else {
                 self.parse_command(command)?
             };
+            if !self.printer.keep_bitmap {
+                fields.retained.clear();
+            }
             if let Some(el) = parsed {
                 if matches!(&el, LabelElement::RasterLabel(_)) && !fields.images.is_empty() {
                     let key = image_key(self.parameters(command, &command[..3])[0]);
