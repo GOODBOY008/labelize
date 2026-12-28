@@ -59,6 +59,8 @@ impl FieldSources {
 #[derive(Default)]
 pub(super) struct JobFields {
     pub current: FieldSources,
+    // Only the static portion of the previous image survives map retention.
+    pub retained: Vec<BarcodeOmission>,
     pub formats: HashMap<String, FieldSources>,
     // A save-only ^IS is not a print. Propagate a loss only to jobs that
     // actually load the affected bitmap. Replacing the image clears it.

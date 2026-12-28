@@ -150,7 +150,11 @@ fn remaining_ink(
     let png = crate::render_label_with_text_options(
         page.label(),
         page.geometry().drawer_options(target.antialias),
-        target.output,
+        crate::OutputOptions {
+            // Each proof is a single PNG, including for a multi-page PDF.
+            all_pages: false,
+            ..target.output
+        },
         false,
         options.text.clone(),
     )?;

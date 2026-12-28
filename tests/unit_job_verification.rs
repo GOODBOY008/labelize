@@ -278,3 +278,53 @@ fn explicit_blank_and_discarded_formats_do_not_claim_missing_pages() {
         );
     }
 }
+
+#[cfg(feature = "vector")]
+#[test]
+fn multi_page_vector_pdf_uses_a_per_page_ink_proof() {
+    check_reviewable(AnalysisTarget {
+        output: labelize::OutputOptions {
+            mode: labelize::OutputMode::Vector,
+            scale: 1.,
+            all_pages: true,
+        },
+        pdf: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn retained_static_evidence_tracks_the_bitmap_until_cleared() {
+    let loss = format!("{BAD}^FD{VALUE}^FS");
+    let rect = "^FO2,2^GB40,40,40^FS";
+    // An earlier variable field changes the slot of every retained field.
+    let start = format!("^XA^MCN^FO1,1^FVVARIABLE^FS{loss}{rect}^XZ");
+    let retained = format!("{start}^XA{TEXT}^PQ2^XZ^XA^MCY{TEXT}^XZ");
+    let job =
+        prepare_with_integrity(retained.as_bytes(), &fixed(), &AnalysisTarget::default()).unwrap();
+    let r = job.report();
+    assert_eq!((r.capacity_fields, r.capacity_barcodes), (1, 3));
+    assert_eq!(
+        r.pages
+            .iter()
+            .map(|p| p.missing_barcodes)
+            .collect::<Vec<_>>(),
+        [1, 1, 1, 0]
+    );
+    assert_eq!(&retained[r.pages[2].omissions[0].bytes.clone()], loss);
+    let erased = format!("{start}^XA^FO2,2^GB40,40,40,W^FS^XZ");
+    let err = prepare_with_integrity(erased.as_bytes(), &fixed(), &AnalysisTarget::default())
+        .unwrap_err();
+    assert_eq!(err.error.code, "job.page_loss");
+    assert_eq!(err.context.missing_pages, [2]);
+    assert_eq!(&erased[err.error.bytes.unwrap()], loss);
+    let saved = format!("{start}^XA^ISR:SAVED.GRF,N^FS^XZ^XA^MCY^ILR:SAVED.GRF^FS^XZ");
+    let job =
+        prepare_with_integrity(saved.as_bytes(), &fixed(), &AnalysisTarget::default()).unwrap();
+    assert_eq!(job.report().capacity_barcodes, 2);
+    let variable = format!("^XA^MCN{BAD}^FV{VALUE}^FS{rect}^XZ^XA{TEXT}^XZ");
+    let job =
+        prepare_with_integrity(variable.as_bytes(), &fixed(), &AnalysisTarget::default()).unwrap();
+    assert_eq!(job.report().capacity_barcodes, 1);
+    assert_eq!(job.report().pages[1].missing_barcodes, 0);
+}
