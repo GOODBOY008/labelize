@@ -241,8 +241,10 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `gs1_modes` | Shipping case, GTIN and SSCC checks with grouped and rotated captions |
 | `implicit_field_end` | Both lines must print when only the first has `^FS`. The remaining differences come from font 0 outlines. |
 | `inpost_qr` | Isolated InPost pickup code, version 3-Q |
+| `linear_caption_cells` | Six-module cells, dashes and Code 39 asterisks, with separate above, below and rotated lines. Glyph edge pixels can differ. |
 | `linear_captions` | Code 11 and Code 93 guards, checks, Codabar start/stop letters and Plessey ratios. Residual differences are in the digit and symbol outlines. |
 | `linear_checks` | Interleaved 2 of 5 Mod 10 and Code 39 Mod 43 with captions and rotations |
+| `linear_field_data` | Exact MSI check sequences, lowercase Plessey, explicit Codabar guards and Code 39 and 93 checks. |
 | `lowercase_orientation` | Lowercase single-letter params (^FWr, ^BCr, ^A0r, ^FB c, y/n) — issue #104 |
 | `lt_ls` | `^LT` and `^LS` also shift UPC-E. Residual differences are in text and caption edges. |
 | `matrix_modes` | Exact QR and Aztec defaults, Runes and compact/full layers |
@@ -268,6 +270,9 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `qr_ft_test` | Exact QR matrix and typeset position |
 | `qr_mask_selection` | [QR mask selection](RENDERING_NOTES.md#qr-mask-selection) for five isolated symbols |
 | `retail_captions` | One- and two-dot EAN and UPC-A digits and above-bar supplements. Digit edges differ from the smoothed reference. |
+| `retail_check_digits` | UPC-A and UPC-E printed check flags and below-bar extension digits. Small differences remain in glyph shapes and spacing. |
+| `retail_databar` | Exact module placement for `^BR` variants 7–10 with and without linked components. |
+| `retail_short_fields` | Exact EAN, UPC and supplement modules for short inputs and their full forms. |
 | `return_qrcode` | Text rendering. QR symbol matches exactly. |
 | `reverse` | Sub-pixel positioning |
 | `reverse_qr` | Text rendering. Reversed QR symbol matches exactly. |

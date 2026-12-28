@@ -22,6 +22,15 @@ the same job without its B and D fields produced identical old and new
 images at both scales. PDF text, Code 128 and PDF417 payloads, and the
 independent Labelary capture are unchanged.
 
+The retail barcode audit against `427023d` refreshed the 1× and 3× scene
+and PDFium images for three cases. In `labels-bpost-001` and
+`labels-canadapost-001` the changes stay inside the caption rows. In
+`unit-cpcl_manual_examples-001` the inclusive CPCL width and retail quiet
+zones move the bars. The PDF now paints 163 closed paths instead of 167.
+The existing payload contract still requires `HORIZ.`, `ACME-991` and
+`401234567848` at both scales. The scanner and search expectations and
+external captures are unchanged.
+
 `cases.json` selects twelve cases spanning all five languages: native glyph
 placement, source bitmap QR/barcodes, shipping labels, crossing EPL lines,
 TSPL physical dimensions and compositing, CPCL barcodes, DPL bottom-origin
