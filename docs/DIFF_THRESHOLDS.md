@@ -260,6 +260,7 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `qr_ft_by100` | Typeset position independent of ^BY height |
 | `qr_ft_test` | Exact QR matrix and typeset position |
 | `qr_mask_selection` | [QR mask selection](RENDERING_NOTES.md#qr-mask-selection) for five isolated symbols |
+| `retail_captions` | One- and two-dot EAN and UPC-A digits and above-bar supplements. Digit edges differ from the smoothed reference. |
 | `return_qrcode` | Text rendering. QR symbol matches exactly. |
 | `reverse` | Sub-pixel positioning |
 | `reverse_qr` | Text rendering. Reversed QR symbol matches exactly. |
@@ -278,6 +279,7 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `text_multiline` | Word-wrap boundaries |
 | `thick_rotated_fb_text` | Alpha blending on rotated `^FB` font 0 glyph edges |
 | `upce` | UPC-E `^B9` uses 13-dot guards, both number systems and binary mono or OCR-B digits. Labelary smooths digit edges. |
+| `upce_compression` | Each short and long UPC-E pair has identical modules. All pixels must match the reference. |
 | `ups_maxicode` | MaxiCode + font metrics |
 | `usps_priority_mail` | Font metrics (^FB centered) |
 | `usps_test_merchant` | Font metrics |

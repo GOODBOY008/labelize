@@ -1,7 +1,7 @@
 //! Shared symbol placement and human-readable barcode text layout.
 use super::text_layout::{LayoutFont, PlacedGlyph, TextBuffer, TextLayout};
 use super::*;
-use crate::elements::barcode_symbol::CaptionStyle;
+use crate::elements::barcode_symbol::{BarcodeKind, CaptionStyle};
 
 #[derive(Clone, Debug)]
 pub(crate) enum BarcodePart {
@@ -124,7 +124,17 @@ pub(crate) fn layout(
                     canvas.height(),
                 );
                 overlay_with_rotation(&mut canvas, &img, &pos, b.symbol.orientation);
-                if b.symbol.caption {
+                if b.symbol.caption
+                    && b.symbol.caption_above
+                    && matches!(b.symbol.kind, BarcodeKind::EanSupplement)
+                {
+                    RetailCaption::supplement(&caption, b.symbol.module, &img).draw(
+                        &mut canvas,
+                        &pos,
+                        img.width(),
+                        b.symbol.orientation,
+                    )?;
+                } else if b.symbol.caption {
                     draw_barcode_interpretation_line(
                         &mut canvas,
                         &caption,
@@ -348,7 +358,7 @@ fn draw_barcode_ean13(
         bc.barcode.orientation,
     );
 
-    if bc.barcode.line && bc.width <= 2 && !bc.barcode.line_above {
+    if bc.barcode.line && !bc.barcode.line_above && bc.guards.compact_caption(bc.width) {
         let mw = bc.width.max(1) as f32;
         let chars: Vec<char> = sym.digits.iter().map(|d| char::from(b'0' + d)).collect();
         // Number-system digit left of the bars; digits 2..7 and 8..13 (incl.
@@ -394,7 +404,7 @@ fn draw_barcode_ean8(
         bc.barcode.orientation,
     );
 
-    if bc.barcode.line && bc.width <= 2 && !bc.barcode.line_above {
+    if bc.barcode.line && !bc.barcode.line_above && bc.guards.compact_caption(bc.width) {
         let mw = bc.width.max(1) as f32;
         let chars: Vec<char> = sym.digits.iter().map(|d| char::from(b'0' + d)).collect();
         // Left digits under modules 3..30, right digits under 36..63.
@@ -439,7 +449,7 @@ fn draw_barcode_upca(
         bc.barcode.orientation,
     );
 
-    if bc.barcode.line && bc.width <= 2 && !bc.barcode.line_above {
+    if bc.barcode.line && !bc.barcode.line_above && bc.guards.compact_caption(bc.width) {
         let mw = bc.width.max(1) as f32;
         let chars: Vec<char> = sym
             .digits
@@ -567,6 +577,22 @@ impl RetailCaption {
             scale,
             baseline,
         }
+    }
+
+    /// An add-on above the bars uses the same digit cells as the groups
+    /// below a primary EAN/UPC symbol, centered without guard offsets.
+    fn supplement(digits: &str, module: u32, image: &RgbaImage) -> Self {
+        let mut caption = Self::new(module as i32, None, image.height());
+        caption.baseline = match module {
+            1 | 2 => -2 * module as i32,
+            3..=7 => -3,
+            _ => -6,
+        };
+        let left = (image.width() as f32 - digits.len() as f32 * caption.cell) / 2.0;
+        for (i, digit) in digits.bytes().enumerate() {
+            caption.push(digit - b'0', left + caption.inset + i as f32 * caption.cell);
+        }
+        caption
     }
 
     fn push(&mut self, digit: u8, below: f32) {
@@ -1087,8 +1113,7 @@ fn mono_caption(
     Ok((image, width as i32, scale.y as i32 + 8))
 }
 
-/// Preserve the compact mono captions below one- and two-dot EAN and UPC-A
-/// symbols, including their supersampled raster and vector glyph placement.
+/// Compact captions for small modules in the twelve-dot guard layout.
 #[allow(clippy::too_many_arguments)]
 fn draw_narrow_retail_caption(
     canvas: &mut BarcodeLayout,
@@ -1106,8 +1131,7 @@ fn draw_narrow_retail_caption(
         Ok(f) => f,
         Err(_) => return,
     };
-    // Labelary's interpretation font has a larger x-height and narrower advance
-    // than DejaVu Sans Mono; stretch non-uniformly to match (calibrated).
+    // Fit the narrower cells while preserving the original digit height.
     let scale = PxScale {
         x: font_size * 0.67,
         y: font_size * 1.17,

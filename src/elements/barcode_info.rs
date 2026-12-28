@@ -24,6 +24,14 @@ pub struct RetailGuards {
     pub extend_upca_digits: bool,
 }
 
+impl RetailGuards {
+    /// The default twelve-dot guard layout uses compact cells at small
+    /// pitches. Extended guards share the full-size UPC-E digit layout.
+    pub(crate) fn compact_caption(self, module: i32) -> bool {
+        module <= 2 && self == Self::default()
+    }
+}
+
 impl Default for RetailGuards {
     fn default() -> Self {
         Self {

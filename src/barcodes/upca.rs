@@ -49,7 +49,7 @@ pub struct UpcaSymbol {
 /// Check digit over an 11-digit UPC-A string ("NS M P"): weights alternate x3
 /// starting from the last digit, per the EAN/UPC standard (same rule as UPC-E).
 /// Verified against Labelary: "01234567890" -> 5, "11234567890" -> 2.
-fn upca_check_digit(digits: &[u8]) -> u8 {
+pub(super) fn upca_check_digit(digits: &[u8; 11]) -> u8 {
     let mut sum = 0u32;
     let n = digits.len();
     for (i, &d) in digits.iter().enumerate() {

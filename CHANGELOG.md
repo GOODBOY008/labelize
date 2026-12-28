@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Retail barcodes
+
+Existing rendering calls and paper settings stay the same. Check any labels
+that compensated for UPC-E compression or adjusted text around retail symbols.
+
+- ZPL `^B9` now accepts the ten-digit manufacturer and product pair. Both
+  `2300000451` and `02300000451` scan as `02345109`. Previously the first
+  failed to render and the second scanned as `02304519`. The short input
+  `234574` now prints check digit 9 and scans as `02345749`. Its previous
+  parity failed decoding. Existing six-, seven-, eleven- and twelve-digit
+  calls still work.
+- ZPL `^BE`, `^B8` and `^BU` now print full-width digits below one- and
+  two-dot modules. The compact twelve-dot guard layout in other languages
+  keeps its existing digit widths. Above-bar EAN/UPC supplements, including
+  `^BS`, place their digits closer to the bars and use OCR-B at larger
+  module widths. The bars and their payloads are unchanged for these commands.
+
 ## [1.16.3] - 2026-12-28
 
 **Existing label rendering calls need no changes.** Keep using

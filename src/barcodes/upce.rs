@@ -61,83 +61,27 @@ pub struct UpceSymbol {
     pub data_height: u32,
 }
 
-/// Check digit of an 11- or 12-digit UPC-A string ("NS M P" or "NS M P C").
-/// Weights alternate x3 starting from the LAST digit, per the EAN/UPC standard
-/// (verified against Labelary: e.g. UPC-E 100007 -> check 8).
-fn upca_check_digit(digits: &[u8]) -> u8 {
-    let mut sum = 0u32;
-    let n = digits.len();
-    for (i, &d) in digits.iter().enumerate() {
-        // (n - i) odd -> weight 3; counting from the end, the last digit is x3.
-        if (n - i).is_multiple_of(2) {
-            sum += d as u32;
-        } else {
-            sum += d as u32 * 3;
-        }
-    }
-    ((10 - (sum % 10)) % 10) as u8
-}
-
-/// Zero-compress a 12-digit UPC-A ("NS M M M M M P P P P P C") to its six-digit
-/// UPC-E form plus number system, using the standard suppression rules.
-fn compress(upca: &[u8; 12]) -> (u8, [u8; 6]) {
-    let ns = upca[0];
-    let m = &upca[1..6];
-    let p = &upca[6..11];
-    let e = if m[2..5] == [0, 0, 0] || m[2..5] == [1, 0, 0] || m[2..5] == [2, 0, 0] {
-        // Manufacturer ends 000/100/200: e = M1 M2 M3 P3 P4 P5
-        [m[0], m[1], m[2], p[2], p[3], p[4]]
-    } else if m[3..5] == [0, 0] {
-        // Manufacturer ends 00 (not 000/100/200): NS + M1M2M3 + P4P5 + 3
-        [m[0], m[1], m[2], p[3], p[4], 3]
-    } else if m[4] == 0 {
-        // Manufacturer ends 0 (not 00): NS + M1M2M3M4 + P5 + 4
-        [m[0], m[1], m[2], m[3], p[4], 4]
-    } else {
-        // No zeros: NS + M1..M5 + P5
-        [m[0], m[1], m[2], m[3], m[4], p[4]]
+/// Suppress zeros from the manufacturer and product codes. The last
+/// UPC-E digit tells the decoder where to put those zeros back.
+fn compress(upca: &[u8; 11]) -> (u8, [u8; 6]) {
+    let [ns, a, b, c, d, e, _, _, x, y, z] = *upca;
+    let digits = match (c, d, e) {
+        (0..=2, 0, 0) => [a, b, x, y, z, c],
+        (_, 0, 0) => [a, b, c, y, z, 3],
+        (_, _, 0) => [a, b, c, d, z, 4],
+        _ => [a, b, c, d, e, z],
     };
-    (ns, e)
+    (ns, digits)
 }
 
-/// Expand six UPC-E digits back to an 11-digit UPC-A ("NS M P") for check digit
-/// computation. (Inverse of the suppression rules; only used internally.)
-fn expand(ns: u8, e: &[u8; 6]) -> [u8; 11] {
-    let mut d = [0u8; 11];
-    d[0] = ns;
-    match e[5] {
-        0..=2 => {
-            d[1] = e[0];
-            d[2] = e[1];
-            d[3] = e[5];
-            d[6] = e[2];
-            d[7] = e[3];
-            d[8] = e[4];
-        }
-        3 => {
-            d[1] = e[0];
-            d[2] = e[1];
-            d[3] = e[2];
-            d[7] = e[3];
-            d[8] = e[4];
-        }
-        4 => {
-            d[1] = e[0];
-            d[2] = e[1];
-            d[3] = e[2];
-            d[4] = e[3];
-            d[9] = e[4];
-        }
-        _ => {
-            d[1] = e[0];
-            d[2] = e[1];
-            d[3] = e[2];
-            d[4] = e[3];
-            d[5] = e[4];
-            d[10] = e[5];
-        }
+/// Restore the full eleven UPC-A digits used to calculate parity.
+fn expand(ns: u8, [a, b, c, d, e, f]: [u8; 6]) -> [u8; 11] {
+    match f {
+        0..=2 => [ns, a, b, f, 0, 0, 0, 0, c, d, e],
+        3 => [ns, a, b, c, 0, 0, 0, 0, 0, d, e],
+        4 => [ns, a, b, c, d, 0, 0, 0, 0, 0, e],
+        _ => [ns, a, b, c, d, e, 0, 0, 0, 0, f],
     }
-    d
 }
 
 pub fn encode(content: &str, height: i32, bar_width: i32) -> Result<UpceSymbol, String> {
@@ -150,20 +94,22 @@ pub fn encode(content: &str, height: i32, bar_width: i32) -> Result<UpceSymbol, 
     let (ns, code): (u8, [u8; 6]) = match digits.len() {
         6 => (0, digits.as_slice().try_into().expect("6 digits")),
         7 => (digits[0], digits[1..].try_into().expect("6 digits")),
-        // 11-digit input: UPC-A without check digit (NS + M + P), zero-compressed.
-        // 12-digit input: full UPC-A (NS + M + P + C); the given check digit is
-        // recomputed like ^BE does, per the repo's EAN-13 convention.
-        11 | 12 => {
-            let mut upca = [0u8; 12];
-            upca[..11].copy_from_slice(&digits[..11]);
+        // A manufacturer and product pair defaults to number system 0.
+        // Longer forms include the system and optionally a check to recompute.
+        10 => {
+            let mut upca = [0; 11];
+            upca[1..].copy_from_slice(&digits);
             compress(&upca)
         }
-        n => return Err(format!("UPC-E: expected 6, 7, 11 or 12 digits, got {}", n)),
+        11 | 12 => compress(digits[..11].try_into().expect("11 digits")),
+        n => {
+            return Err(format!(
+                "UPC-E: expected 6, 7, 10, 11 or 12 digits, got {n}"
+            ))
+        }
     };
 
-    // Check digit from the expanded UPC-A (weights x3 from the last digit).
-    let expanded = expand(ns, &code);
-    let check = upca_check_digit(&expanded);
+    let check = super::upca::upca_check_digit(&expand(ns, code));
     let parity = &PARITY_PATTERNS[check as usize];
 
     // 51 modules: 3 start guard + 6x7 digits + 6 end guard (010101).
