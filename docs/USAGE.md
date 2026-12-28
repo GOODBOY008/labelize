@@ -405,11 +405,12 @@ curl -X POST http://localhost:8080/format \
 
 ## Library Usage
 
-Add to your `Cargo.toml`:
+Use the following dependency in `Cargo.toml` for the current library,
+including the [job integrity API](tutorials/rust-library.md#check-the-entire-print-job).
 
 ```toml
 [dependencies]
-labelize = "1.8"
+labelize = "1.16.3"
 ```
 
 ### Parse and render a label
