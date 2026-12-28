@@ -62,6 +62,8 @@ pub struct BarcodeSymbol {
     pub orientation: FieldOrientation,
     pub module: u32,
     pub height: u32,
+    /// Wide-to-narrow ratio, or the center-to-center pitch in modules
+    /// for postal bars (normally 2.5).
     pub ratio: f64,
     pub caption: bool,
     pub caption_alignment: super::field_alignment::FieldAlignment,

@@ -91,6 +91,11 @@ pub fn encode(
     encode_with_caption(content, height, wide_bar_ratio, narrow_bar, false).map(|(image, _)| image)
 }
 
+pub(crate) fn dot_width(count: usize, narrow: usize, wide: usize) -> u64 {
+    // Six narrow and three wide runs per symbol, one narrow gap between symbols.
+    count as u64 * (7 * narrow + 3 * wide) as u64 - narrow as u64
+}
+
 pub(crate) fn encode_with_caption(
     content: &str,
     height: i32,
@@ -112,8 +117,7 @@ pub(crate) fn encode_with_caption(
         caption.push(super::check_text::mod43(&caption.as_bytes()[1..]));
     }
     caption.push('*');
-    // Six narrow and three wide runs per symbol, one narrow gap between symbols.
-    let width = caption.len() as u64 * (7 * narrow + 3 * wide) as u64 - narrow as u64;
+    let width = dot_width(caption.len(), narrow, wide);
     let height = height.max(1) as usize;
     super::check_dimensions(width, height as u64)?;
     let mut bm = BitMatrix::new(width as usize, 1);

@@ -262,6 +262,11 @@ impl Set {
     }
 }
 
+pub(crate) fn dot_width(word_count: usize, module: u64) -> u64 {
+    // Start and data, one checksum, and a 13-module stop pattern.
+    ((word_count as u64 + 1) * 11 + 13).saturating_mul(module)
+}
+
 /// All subsets share the same mandatory Mod 103 checksum. Compute it from
 /// the actual codewords, including shifts and functions, exactly once.
 pub(crate) fn finish(mut codes: Vec<u8>, height: i32, bar_width: i32) -> Result<RgbaImage, String> {
@@ -273,9 +278,7 @@ pub(crate) fn finish(mut codes: Vec<u8>, height: i32, bar_width: i32) -> Result<
     }
     let width = bar_width.max(1) as u64;
     let height = height.max(1) as u64;
-    // Start and data, one checksum, and a 13-module stop pattern.
-    let modules = (codes.len() as u64 + 1) * 11 + 13;
-    super::check_dimensions(modules.saturating_mul(width), height)?;
+    super::check_dimensions(dot_width(codes.len(), width), height)?;
     let checksum = codes
         .iter()
         .enumerate()

@@ -122,7 +122,14 @@ fn msi_checks(data: &[u8], steps: &[u8]) -> Result<String, String> {
             (10 - s % 10) % 10
         };
         if digit == 10 {
-            return Err("MSI mod-11 check digit is 10".into());
+            // In Mod 11/10 both decimal digits enter the subsequent Luhn
+            // pass. A final Mod 11 field has room for only one digit.
+            if steps != [11, 10] {
+                return Err("MSI mod-11 check digit is 10".into());
+            }
+            digits.extend([1, 0]);
+            result.push_str("10");
+            continue;
         }
         digits.push(digit);
         result.push(char::from(b'0' + digit as u8));

@@ -861,16 +861,10 @@ impl ZplParser {
             self.parse_barcode_128(command);
             return Ok(None);
         }
-        if upper.starts_with("^BE") {
-            self.parse_barcode_ean13(command);
-            return Ok(None);
-        }
-        if upper.starts_with("^B8") {
-            self.parse_barcode_ean8(command);
-            return Ok(None);
-        }
-        if upper.starts_with("^BU") {
-            self.parse_barcode_upca(command);
+        if let Some([b'^', b'B', kind @ (b'E' | b'8' | b'U' | b'9')]) =
+            upper.as_bytes().first_chunk()
+        {
+            self.parse_retail_barcode(command, *kind);
             return Ok(None);
         }
         if upper.starts_with("^B2") {
@@ -899,10 +893,6 @@ impl ZplParser {
         }
         if upper.starts_with("^BD") {
             self.parse_maxicode(command);
-            return Ok(None);
-        }
-        if upper.starts_with("^B9") {
-            self.parse_barcode_upce(command);
             return Ok(None);
         }
         if upper.starts_with("^BY") {
@@ -1511,100 +1501,58 @@ impl ZplParser {
             Some(Box::new(LabelElement::Barcode128Config(bc)));
     }
 
-    fn parse_barcode_ean13(&mut self, command: &str) {
-        let parts = self.parameters(command, "^BE");
-        let scale = self.printer.unit_scale();
-        let mut bc = BarcodeEan13 {
-            orientation: self.printer.default_orientation,
-            height: self.printer.default_barcode_dimensions.height,
-            line: true,
-            line_above: false,
+    /// EAN and UPC share orientation, height and interpretation line options.
+    /// Both UPC variants accept a fifth flag for the printed check digit.
+    fn parse_retail_barcode(&mut self, command: &str, kind: u8) {
+        let parts = self.parameters(command, &command[..3]);
+        let flag = |i: usize, default| match parts.get(i).map(|s| s.trim().as_bytes()) {
+            Some([b'Y' | b'y', ..]) => true,
+            Some([b'N' | b'n', ..]) => false,
+            _ => default,
         };
-        if let Some(s) = parts.first()
-            && !s.is_empty()
-        {
-            bc.orientation = to_field_orientation(s.as_bytes()[0]);
-        }
-        if let Some(v) = parts.get(1).and_then(|s| parse_int_ceil_scaled(s, scale)) {
-            bc.height = v;
-        }
-        if let Some(s) = parts.get(2)
-            && !s.is_empty()
-        {
-            bc.line = to_bool_field(s.as_bytes()[0]);
-        }
-        if let Some(s) = parts.get(3)
-            && !s.is_empty()
-        {
-            bc.line_above = to_bool_field(s.as_bytes()[0]);
-        }
-        self.printer.next_element_field_element =
-            Some(Box::new(LabelElement::BarcodeEan13Config(bc)));
-    }
-
-    /// `^B8o,h,f,g` -- EAN-8. Defaults: orientation N, height from ^BY,
-    /// interpretation line on (below), not above.
-    fn parse_barcode_ean8(&mut self, command: &str) {
-        let parts = self.parameters(command, "^B8");
-        let scale = self.printer.unit_scale();
-        let mut bc = BarcodeEan8 {
-            orientation: self.printer.default_orientation,
-            height: self.printer.default_barcode_dimensions.height,
-            line: true,
-            line_above: false,
+        let orientation = parts
+            .first()
+            .and_then(|s| s.trim().bytes().next())
+            .map(to_field_orientation)
+            .unwrap_or(self.printer.default_orientation);
+        let height = parts
+            .get(1)
+            .and_then(|s| parse_int_ceil_scaled(s, self.printer.unit_scale()))
+            .filter(|h| (1..=32000).contains(h))
+            .unwrap_or(self.printer.default_barcode_dimensions.height);
+        let line = flag(2, true);
+        let line_above = flag(3, false);
+        let check_digit = flag(4, true);
+        let config = match kind {
+            b'E' => LabelElement::BarcodeEan13Config(BarcodeEan13 {
+                orientation,
+                height,
+                line,
+                line_above,
+            }),
+            b'8' => LabelElement::BarcodeEan8Config(BarcodeEan8 {
+                orientation,
+                height,
+                line,
+                line_above,
+            }),
+            b'U' => LabelElement::BarcodeUcaConfig(BarcodeUca {
+                orientation,
+                height,
+                line,
+                line_above,
+                check_digit,
+            }),
+            b'9' => LabelElement::BarcodeUcpeConfig(BarcodeUcpe {
+                orientation,
+                height,
+                line,
+                line_above,
+                check_digit,
+            }),
+            _ => unreachable!(),
         };
-        if let Some(s) = parts.first()
-            && !s.is_empty()
-        {
-            bc.orientation = to_field_orientation(s.as_bytes()[0]);
-        }
-        if let Some(v) = parts.get(1).and_then(|s| parse_int_ceil_scaled(s, scale)) {
-            bc.height = v;
-        }
-        if let Some(s) = parts.get(2)
-            && !s.is_empty()
-        {
-            bc.line = to_bool_field(s.as_bytes()[0]);
-        }
-        if let Some(s) = parts.get(3)
-            && !s.is_empty()
-        {
-            bc.line_above = to_bool_field(s.as_bytes()[0]);
-        }
-        self.printer.next_element_field_element =
-            Some(Box::new(LabelElement::BarcodeEan8Config(bc)));
-    }
-
-    /// `^BUo,h,f,g` -- UPC-A. Defaults like ^B8.
-    fn parse_barcode_upca(&mut self, command: &str) {
-        let parts = self.parameters(command, "^BU");
-        let scale = self.printer.unit_scale();
-        let mut bc = BarcodeUca {
-            orientation: self.printer.default_orientation,
-            height: self.printer.default_barcode_dimensions.height,
-            line: true,
-            line_above: false,
-        };
-        if let Some(s) = parts.first()
-            && !s.is_empty()
-        {
-            bc.orientation = to_field_orientation(s.as_bytes()[0]);
-        }
-        if let Some(v) = parts.get(1).and_then(|s| parse_int_ceil_scaled(s, scale)) {
-            bc.height = v;
-        }
-        if let Some(s) = parts.get(2)
-            && !s.is_empty()
-        {
-            bc.line = to_bool_field(s.as_bytes()[0]);
-        }
-        if let Some(s) = parts.get(3)
-            && !s.is_empty()
-        {
-            bc.line_above = to_bool_field(s.as_bytes()[0]);
-        }
-        self.printer.next_element_field_element =
-            Some(Box::new(LabelElement::BarcodeUcaConfig(bc)));
+        self.printer.next_element_field_element = Some(Box::new(config));
     }
 
     fn parse_barcode_2of5(&mut self, command: &str) {
@@ -1820,45 +1768,6 @@ impl ZplParser {
             mc.mode = v;
         }
         self.printer.next_element_field_element = Some(Box::new(LabelElement::MaxicodeConfig(mc)));
-    }
-
-    /// `^B9o,h,f,g,e` -- UPC-E. Defaults: orientation N, height from ^BY,
-    /// interpretation line on (below), not above, check digit printed.
-    fn parse_barcode_upce(&mut self, command: &str) {
-        let parts = self.parameters(command, "^B9");
-        let scale = self.printer.unit_scale();
-        let mut bc = BarcodeUcpe {
-            orientation: self.printer.default_orientation,
-            height: self.printer.default_barcode_dimensions.height,
-            line: true,
-            line_above: false,
-            check_digit: true,
-        };
-        if let Some(s) = parts.first()
-            && !s.is_empty()
-        {
-            bc.orientation = to_field_orientation(s.as_bytes()[0]);
-        }
-        if let Some(v) = parts.get(1).and_then(|s| parse_int_ceil_scaled(s, scale)) {
-            bc.height = v;
-        }
-        if let Some(s) = parts.get(2)
-            && !s.is_empty()
-        {
-            bc.line = to_bool_field(s.as_bytes()[0]);
-        }
-        if let Some(s) = parts.get(3)
-            && !s.is_empty()
-        {
-            bc.line_above = to_bool_field(s.as_bytes()[0]);
-        }
-        if let Some(s) = parts.get(4)
-            && !s.is_empty()
-        {
-            bc.check_digit = to_bool_field(s.as_bytes()[0]);
-        }
-        self.printer.next_element_field_element =
-            Some(Box::new(LabelElement::BarcodeUcpeConfig(bc)));
     }
 
     fn parse_barcode_field_defaults(&mut self, command: &str) {

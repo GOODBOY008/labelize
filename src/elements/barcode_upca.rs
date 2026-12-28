@@ -8,6 +8,8 @@ pub struct BarcodeUca {
     pub height: i32,
     pub line: bool,
     pub line_above: bool,
+    /// Include the check digit in the caption. The bars always encode it.
+    pub check_digit: bool,
 }
 
 #[derive(Clone, Debug)]

@@ -1,37 +1,10 @@
 //! Resolve logical barcode modules into printer dots for the shared barcode layout.
 use crate::barcodes::checked_image;
+use crate::barcodes::linear::{linear_runs, postal_dimensions, run_width, scaled_runs};
 use crate::barcodes::symbols::{self, EncodedBars};
 use crate::elements::barcode_symbol::{BarcodeKind, BarcodeSymbol, PostalCode};
 use anyd::output::{BitMatrix, Encoding, LinearPattern};
 use image::{Rgba, RgbaImage};
-
-fn scaled_runs(
-    bits: impl IntoIterator<Item = bool>,
-    module: u32,
-    ratio: Option<f64>,
-) -> Vec<(bool, u32)> {
-    let mut runs = Vec::new();
-    for bit in bits {
-        match runs.last_mut() {
-            Some((dark, width)) if *dark == bit => *width += 1u32,
-            _ => runs.push((bit, 1u32)),
-        }
-    }
-    for (_, width) in &mut runs {
-        *width = match ratio {
-            Some(ratio) if *width > 1 => (f64::from(module) * ratio).round() as u32,
-            _ => width.saturating_mul(module),
-        };
-    }
-    runs
-}
-
-fn run_width(runs: &[(bool, u32)]) -> Result<u32, String> {
-    runs.iter().try_fold(0u32, |sum, (_, n)| {
-        sum.checked_add(*n)
-            .ok_or_else(|| "Barcode width overflow".into())
-    })
-}
 
 fn raster(
     encoding: Encoding,
@@ -44,26 +17,7 @@ fn raster(
     let ink = Rgba([0, 0, 0, 255]);
     match encoding {
         Encoding::Linear(row) => {
-            let ratio = match spec.kind {
-                Code11 { .. }
-                | Industrial2of5
-                | Standard2of5
-                | Codabar { .. }
-                | Plessey
-                | Logmars
-                | Msi { .. }
-                | Tlc39 { .. } => Some(spec.ratio),
-                _ => None,
-            };
-            let mut runs = scaled_runs(row.modules, module, ratio);
-            if matches!(spec.kind, Plessey) {
-                // The nine-run stop begins with a full bit cell (wide plus
-                // narrow). The encoder marks that transition as a wide bar.
-                let Some([(true, transition), ..]) = runs.last_chunk_mut::<9>() else {
-                    return Err("Invalid Plessey stop pattern".into());
-                };
-                *transition = transition.saturating_add(module);
-            }
+            let runs = linear_runs(spec, row)?;
             let width = run_width(&runs)?;
             let mut img = checked_image(width, height)?;
             let mut x = 0;
@@ -81,17 +35,10 @@ fn raster(
         }
         Encoding::Matrix(m) => {
             let postal = matches!(spec.kind, Postal(_));
-            let bar_pitch = module.saturating_mul(5) / 2;
-            // Three-dot postal symbols have a three-dot first gap, then
-            // four-dot gaps. All other pitches use uniform spacing.
-            let lead = u32::from(module == 3);
-            let w = if postal {
-                (m.width() as u32 / 2)
-                    .saturating_mul(bar_pitch)
-                    .saturating_add(module)
-                    .saturating_sub(lead)
+            let (w, bar_pitch, lead) = if postal {
+                postal_dimensions(m.width() as u32, spec)
             } else {
-                (m.width() as u32).saturating_mul(module)
+                ((m.width() as u32).saturating_mul(module), 0, 0)
             };
             let h = if row_height {
                 height.saturating_mul(m.height() as u32)
@@ -281,13 +228,19 @@ fn composite(
 ) -> Result<RgbaImage, String> {
     let magnify = spec.module;
     let h = bits.height();
-    let target_linear = if variant >= 11 {
+    let target_linear = if variant >= 7 {
         spec.height
     } else {
         (h - boundary) as u32 * magnify
     };
     let top = boundary as u32 * magnify;
-    let sep = (separator - 1) * magnify;
+    // EAN/UPC use the fixed separator pattern supplied with the linked
+    // modules. Stretching its last row distorts the printed pattern.
+    let sep = if matches!(variant, 7..=10) {
+        0
+    } else {
+        (separator - 1) * magnify
+    };
     let mut image = checked_image(bits.width() as u32 * magnify, top + sep + target_linear)?;
     for (x, y, pixel) in image.enumerate_pixels_mut() {
         let row = if y < top {
@@ -304,9 +257,16 @@ fn composite(
     Ok(image)
 }
 
-pub(super) fn render(spec: &BarcodeSymbol, data: &[u8]) -> Result<(RgbaImage, String), String> {
+pub(super) struct RenderedSymbol {
+    pub image: RgbaImage,
+    pub caption: String,
+    pub composite: bool,
+}
+
+pub(super) fn render(spec: &BarcodeSymbol, data: &[u8]) -> Result<RenderedSymbol, String> {
     use BarcodeKind::*;
     let (encoded, caption) = symbols::encode(&spec.kind, data, spec.caption_checks)?;
+    let is_composite = matches!(encoded, EncodedBars::Composite { .. });
     let image = match (encoded, &spec.kind) {
         (
             EncodedBars::Composite {
@@ -361,5 +321,9 @@ pub(super) fn render(spec: &BarcodeSymbol, data: &[u8]) -> Result<(RgbaImage, St
         }
         _ => return Err("Barcode component does not match its layout".into()),
     };
-    Ok((image, caption))
+    Ok(RenderedSymbol {
+        image,
+        caption,
+        composite: is_composite,
+    })
 }

@@ -776,6 +776,7 @@ fn parse_barcode_record(
                 height,
                 line: hri,
                 line_above: false,
+                check_digit: true,
             },
             width: narrow,
             position,

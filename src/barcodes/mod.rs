@@ -20,6 +20,7 @@ pub mod upce;
 pub use bit_matrix::BitMatrix;
 
 mod codablock;
+pub(crate) mod linear;
 pub(crate) mod symbols;
 
 mod code49;
@@ -87,7 +88,7 @@ fn retail_bars(
 }
 
 /// Bound the run lengths before doing width arithmetic, including on 32-bit targets.
-fn linear_widths(module: i32, ratio: f64) -> Result<(usize, usize), String> {
+pub(crate) fn linear_widths(module: i32, ratio: f64) -> Result<(usize, usize), String> {
     let narrow = module.max(1) as u32;
     let wide = (f64::from(narrow) * ratio).round().max(2.0) as u32;
     if !ratio.is_finite() || narrow > 32000 || wide > 32000 {

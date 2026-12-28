@@ -1,6 +1,8 @@
 use super::bit_matrix::BitMatrix;
 use image::RgbaImage;
 
+pub(crate) const GUARD_HEIGHT: u8 = 13;
+
 // UPC-E encoding. The symbol is 51 modules: start guard 101, six 7-module digits
 // (L or G parity selected by number system + check digit), end guard 010101.
 // The check digit is NOT encoded as a digit -- it selects the digit parity, so the
@@ -87,7 +89,9 @@ fn expand(ns: u8, [a, b, c, d, e, f]: [u8; 6]) -> [u8; 11] {
     }
 }
 
-pub fn encode(content: &str, height: i32, bar_width: i32) -> Result<UpceSymbol, String> {
+/// Resolve the number system and payload before choosing parity. A linked
+/// retail symbol needs the same compressed digits as a standalone symbol.
+pub(crate) fn compressed_digits(content: &str) -> Result<(u8, [u8; 6]), String> {
     let digits: Vec<u8> = content
         .chars()
         .filter(|c| c.is_ascii_digit())
@@ -96,7 +100,7 @@ pub fn encode(content: &str, height: i32, bar_width: i32) -> Result<UpceSymbol, 
 
     let (ns, code): (u8, [u8; 6]) = match digits.len() {
         6 => (0, digits.as_slice().try_into().expect("6 digits")),
-        7 => (digits[0], digits[1..].try_into().expect("6 digits")),
+        7 | 8 => (digits[0], digits[1..7].try_into().expect("6 digits")),
         // A manufacturer and product pair defaults to number system 0.
         // Longer forms include the system and optionally a check to recompute.
         10 => {
@@ -107,11 +111,22 @@ pub fn encode(content: &str, height: i32, bar_width: i32) -> Result<UpceSymbol, 
         11 | 12 => compress(digits[..11].try_into().expect("11 digits")),
         n => {
             return Err(format!(
-                "UPC-E: expected 6, 7, 10, 11 or 12 digits, got {n}"
+                "UPC-E: expected 6, 7, 8, 10, 11 or 12 digits, got {n}"
             ))
         }
     };
 
+    if ns > 1 {
+        return Err("UPC-E: number system must be 0 or 1".into());
+    }
+    if digits.len() == 8 && digits[7] != super::upca::upca_check_digit(&expand(ns, code)) {
+        return Err("UPC-E: supplied check digit does not match its data".into());
+    }
+    Ok((ns, code))
+}
+
+pub fn encode(content: &str, height: i32, bar_width: i32) -> Result<UpceSymbol, String> {
+    let (ns, code) = compressed_digits(content)?;
     let check = super::upca::upca_check_digit(&expand(ns, code));
     let parity = &PARITY_PATTERNS[check as usize];
 
@@ -152,7 +167,13 @@ pub fn encode(content: &str, height: i32, bar_width: i32) -> Result<UpceSymbol, 
     pos += 1;
     bm.set(pos, 0, true);
 
-    let image = super::retail_bars(&bm, height, bar_width, 13, |m| matches!(m, 0..=2 | 45..=50))?;
+    let image = super::retail_bars(
+        &bm,
+        height,
+        bar_width,
+        GUARD_HEIGHT,
+        |m| matches!(m, 0..=2 | 45..=50),
+    )?;
 
     Ok(UpceSymbol {
         data_height: height.max(1) as u32,
