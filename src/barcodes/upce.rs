@@ -150,6 +150,14 @@ pub fn encode(content: &str, height: i32, bar_width: i32) -> Result<UpceSymbol, 
     let (ns, code): (u8, [u8; 6]) = match digits.len() {
         6 => (0, digits.as_slice().try_into().expect("6 digits")),
         7 => (digits[0], digits[1..].try_into().expect("6 digits")),
+        // 10-digit input: UPC-A manufacturer and product codes without a number
+        // system. The number system defaults to 0, so this matches 11-digit input
+        // with a leading 0.
+        10 => {
+            let mut upca = [0u8; 12];
+            upca[1..11].copy_from_slice(&digits[..10]);
+            compress(&upca)
+        }
         // 11-digit input: UPC-A without check digit (NS + M + P), zero-compressed.
         // 12-digit input: full UPC-A (NS + M + P + C); the given check digit is
         // recomputed like ^BE does, per the repo's EAN-13 convention.
@@ -158,7 +166,7 @@ pub fn encode(content: &str, height: i32, bar_width: i32) -> Result<UpceSymbol, 
             upca[..11].copy_from_slice(&digits[..11]);
             compress(&upca)
         }
-        n => return Err(format!("UPC-E: expected 6, 7, 11 or 12 digits, got {}", n)),
+        n => return Err(format!("UPC-E: expected 6, 7, 10, 11 or 12 digits, got {}", n)),
     };
 
     // Check digit from the expanded UPC-A (weights x3 from the last digit).
