@@ -347,7 +347,9 @@ impl EplParser {
             }
 
             if line.starts_with('b') {
-                if let Some(el) = parse_epl_2d_barcode(line, ref_x, ref_y)? {
+                if let Some(el) = parse_epl_2d_barcode(line, ref_x, ref_y)
+                    .map_err(|e| trace.cursor.command_error(e))?
+                {
                     current_elements.push(el);
                 }
                 cursor = next_cursor;
@@ -958,7 +960,7 @@ fn parse_epl_2d_barcode(
     line: &str,
     ref_x: i32,
     ref_y: i32,
-) -> Result<Option<LabelElement>, String> {
+) -> Result<Option<LabelElement>, crate::job::ScanError> {
     match epl_fixed_data(line) {
         Some((param_str, content)) => {
             let parts: Vec<&str> = param_str.split(',').collect();
@@ -966,7 +968,8 @@ fn parse_epl_2d_barcode(
                 return Err(format!(
                     "EPL b command requires at least 3 parameters, got {}",
                     parts.len()
-                ));
+                )
+                .into());
             }
 
             let x: i32 = parts[0].trim().parse().unwrap_or(0);
@@ -1157,7 +1160,9 @@ fn parse_epl_2d_barcode(
                         }
                     }
                     if content.len() > 9999 {
-                        return Err("EPL b QR command data exceeds 9999 bytes".to_string());
+                        return Err(crate::job::ScanError::Limit(
+                            "EPL b QR command data exceeds 9999 bytes",
+                        ));
                     }
                     LabelElement::BarcodeQr(BarcodeQrWithData {
                         reverse_print: ReversePrint::default(),
@@ -1177,7 +1182,7 @@ fn parse_epl_2d_barcode(
                     return Err(format!(
                         "EPL b command: unsupported 2D bar code type \"{}\" (expected A, D, M, P or Q)",
                         other
-                    ));
+                    ).into());
                 }
             };
 

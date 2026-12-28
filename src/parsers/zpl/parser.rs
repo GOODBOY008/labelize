@@ -172,7 +172,8 @@ impl ZplParser {
                     .iter()
                     .any(|code| s.eq_ignore_ascii_case(*code))
             }) {
-                super::objects::download(&mut self.printer, &bytes, self.syntax.delimiter)?;
+                super::objects::download(&mut self.printer, &bytes, self.syntax.delimiter)
+                    .map_err(|e| trace.cursor.command_error(e))?;
                 continue;
             }
             let text = String::from_utf8_lossy(&bytes);

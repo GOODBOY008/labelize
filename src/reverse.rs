@@ -234,17 +234,41 @@ pub fn tspl_from_image_bytes(
 }
 
 /// Pack an encoded image for frontends that store monochrome graphics.
-pub(crate) fn packed_image(bytes: &[u8]) -> Result<(usize, Vec<u8>), LabelizeError> {
-    let image = decode_image(bytes)?;
-    let bitmap = ink_bitmap(&image, &ReverseOptions::default())?;
+pub(crate) fn packed_image(bytes: &[u8]) -> Result<(usize, Vec<u8>), crate::job::ScanError> {
+    let image = read_image(bytes).map_err(|error| match error {
+        ImageFailure::Limit(_) => {
+            crate::job::ScanError::Limit("Downloaded image exceeds decoding limits")
+        }
+        ImageFailure::Invalid(e) => crate::job::ScanError::Invalid(e.to_string()),
+    })?;
+    let bitmap = ink_bitmap(&image, &ReverseOptions::default()).map_err(|e| e.to_string())?;
     Ok((bitmap.row_bytes, bitmap.bits))
 }
 
+enum ImageFailure {
+    Limit(LabelizeError),
+    Invalid(LabelizeError),
+}
+
 fn decode_image(bytes: &[u8]) -> Result<RgbaImage, LabelizeError> {
-    let decode_error = |e| LabelizeError::Encode(format!("image decode error: {e}"));
+    read_image(bytes).map_err(|e| match e {
+        ImageFailure::Invalid(error) | ImageFailure::Limit(error) => error,
+    })
+}
+
+fn read_image(bytes: &[u8]) -> Result<RgbaImage, ImageFailure> {
+    let decode_error = |e| {
+        let error = LabelizeError::Encode(format!("image decode error: {e}"));
+        match e {
+            image::ImageError::Limits(_) => ImageFailure::Limit(error),
+            _ => ImageFailure::Invalid(error),
+        }
+    };
     let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
-        .map_err(|e| LabelizeError::Encode(format!("image decode error: {e}")))?;
+        .map_err(|e| {
+            ImageFailure::Invalid(LabelizeError::Encode(format!("image decode error: {e}")))
+        })?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_DIMENSION);
     limits.max_image_height = Some(MAX_DIMENSION);
@@ -252,11 +276,17 @@ fn decode_image(bytes: &[u8]) -> Result<RgbaImage, LabelizeError> {
     reader.limits(limits);
     let mut decoder = reader.into_decoder().map_err(decode_error)?;
     let (width, height) = decoder.dimensions();
-    validate_dimensions(width, height)?;
+    validate_dimensions(width, height).map_err(|error| {
+        if width == 0 || height == 0 {
+            ImageFailure::Invalid(error)
+        } else {
+            ImageFailure::Limit(error)
+        }
+    })?;
     if decoder.total_bytes() > MAX_DECODE_BYTES {
-        return Err(LabelizeError::Encode(
+        return Err(ImageFailure::Limit(LabelizeError::Encode(
             "decoded image exceeds 128 MiB".to_string(),
-        ));
+        )));
     }
     // Match the displayed raster (including phone-photo EXIF rotation), so
     // browser dimensions and the encoded graphic describe the same image.

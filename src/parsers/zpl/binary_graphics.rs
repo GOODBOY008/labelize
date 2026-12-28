@@ -2,7 +2,10 @@ use super::stream::Syntax;
 
 /// The field byte count describes bytes on the wire. A prefix, line break or
 /// delimiter inside the counted payload is data, including the last byte.
-pub(super) fn payload(bytes: &[u8], syntax: Syntax) -> Result<Option<(usize, usize)>, String> {
+pub(super) fn payload(
+    bytes: &[u8],
+    syntax: Syntax,
+) -> Result<Option<(usize, usize)>, crate::job::ScanError> {
     if bytes.first() == Some(&syntax.control)
         && bytes
             .get(1..3)
@@ -31,8 +34,12 @@ pub(super) fn payload(bytes: &[u8], syntax: Syntax) -> Result<Option<(usize, usi
                 let n = std::str::from_utf8(&bytes[c + 1..d])
                     .ok()
                     .and_then(|s| s.trim().parse::<usize>().ok())
-                    .filter(|&n| n <= super::objects::MAX_BYTES)
                     .ok_or("Invalid binary object byte count")?;
+                if n > super::objects::MAX_BYTES {
+                    return Err(crate::job::ScanError::Limit(
+                        "Invalid binary object byte count",
+                    ));
+                }
                 return Ok(Some((last + 1, n)));
             }
         }

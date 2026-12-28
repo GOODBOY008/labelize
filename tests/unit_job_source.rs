@@ -254,3 +254,34 @@ fn invalid_parameters_cannot_spoof_failure_kinds() {
         check(Language::Cpcl, body.as_bytes(), "job.invalid", 1, 17..end);
     }
 }
+
+#[test]
+fn resource_failures_keep_the_typed_code_and_the_framed_command() {
+    for (command, code) in [
+        (
+            "~DBR:T.FNT,N,5,4,4,4,1,TEST,#0041.5000.5000.0.0.4.00",
+            "limit.exceeded",
+        ),
+        ("~DYR:X.GRF,A,G,16777217,1,00", "limit.exceeded"),
+        ("~DYR:X.GRF,B,G,16777217,1,00", "limit.exceeded"),
+        ("~DYR:X.GRF,A,G,2,1,00", "data.truncated"),
+        ("~DYR:X.GRF,A,G,1,1,XY", "job.invalid"),
+    ] {
+        let job = format!("^XA{command}^XZ");
+        let end = if command.contains(",B,") {
+            job.len()
+        } else {
+            job.len() - 3
+        };
+        check(Language::Zpl, job.as_bytes(), code, 1, 3..end);
+    }
+    let command = format!("b10,20,Q,s4,eH,\"{}\"", "X".repeat(10000));
+    let data = format!("N\n{command}\nP1\n");
+    check(
+        Language::Epl,
+        data.as_bytes(),
+        "limit.exceeded",
+        1,
+        2..2 + command.len(),
+    );
+}
