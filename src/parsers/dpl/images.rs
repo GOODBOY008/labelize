@@ -105,7 +105,7 @@ pub(super) fn image_name(bytes: &[u8]) -> Result<&str, String> {
 
 // The record scanner and formatter must advance by the whole download even
 // when bitmap bytes are themselves record delimiters or system commands.
-pub(super) fn download(input: &[u8]) -> Result<(&str, StoredImage, usize), String> {
+pub(super) fn download(input: &[u8]) -> Result<(&str, StoredImage, usize), crate::job::ScanError> {
     let (header, payload) = line(input)?;
     let Some((&bank, args)) = header[2..].split_first() else {
         return Err("missing DPL image module".into());
@@ -114,7 +114,8 @@ pub(super) fn download(input: &[u8]) -> Result<(&str, StoredImage, usize), Strin
         return Err(format!(
             "unsupported DPL image module {} (expected RAM module D)",
             bank as char
-        ));
+        )
+        .into());
     }
     let ascii = args.starts_with(b"A");
     let args = if ascii { &args[1..] } else { args };
@@ -123,16 +124,18 @@ pub(super) fn download(input: &[u8]) -> Result<(&str, StoredImage, usize), Strin
     let (image, consumed) = match kind {
         b'F' => datamax_rows(payload)?,
         b'b' if !ascii => bitmap(payload)?,
-        _ => return Err(format!("unsupported DPL image format {}", kind as char)),
+        _ => return Err(format!("unsupported DPL image format {}", kind as char).into()),
     };
     Ok((name, image, input.len() - payload.len() + consumed))
 }
 
-fn line(input: &[u8]) -> Result<(&[u8], &[u8]), String> {
+fn line(input: &[u8]) -> Result<(&[u8], &[u8]), crate::job::ScanError> {
     let end = input
         .iter()
         .position(|b| matches!(b, b'\r' | b'\n'))
-        .ok_or("unterminated DPL image record")?;
+        .ok_or(crate::job::ScanError::Truncated(
+            "unterminated DPL image record",
+        ))?;
     let skip = if input[end..].starts_with(b"\r\n") {
         2
     } else {
@@ -153,7 +156,7 @@ fn hex_pair(bytes: &[u8]) -> Result<u8, String> {
     Ok(((digit(*hi)? << 4) | digit(*lo)?) as u8)
 }
 
-fn datamax_rows(input: &[u8]) -> Result<(StoredImage, usize), String> {
+fn datamax_rows(input: &[u8]) -> Result<(StoredImage, usize), crate::job::ScanError> {
     let mut rest = input;
     let mut data = Vec::new();
     let mut row_bytes = 0;
@@ -185,7 +188,7 @@ fn datamax_rows(input: &[u8]) -> Result<(StoredImage, usize), String> {
         };
         let size = data.len() + copies * row_bytes;
         if size > MAX_PACKED_BYTES || size / row_bytes > MAX_DIMENSION {
-            return Err("DPL image exceeds size limit".into());
+            return Err(crate::job::ScanError::Limit("DPL image exceeds size limit"));
         }
         for _ in 0..copies {
             data.extend_from_within(data.len() - row_bytes..);
@@ -195,12 +198,14 @@ fn datamax_rows(input: &[u8]) -> Result<(StoredImage, usize), String> {
     Ok((StoredImage { row_bytes, data }, input.len() - rest.len()))
 }
 
-fn bitmap(input: &[u8]) -> Result<(StoredImage, usize), String> {
+fn bitmap(input: &[u8]) -> Result<(StoredImage, usize), crate::job::ScanError> {
     if !input.starts_with(b"BM") || input.len() < 6 {
         return Err("invalid DPL BMP header".into());
     }
     let size = u32::from_le_bytes(input[2..6].try_into().unwrap()) as usize;
-    let payload = input.get(..size).ok_or("truncated DPL BMP download")?;
+    let payload = input.get(..size).ok_or(crate::job::ScanError::Truncated(
+        "truncated DPL BMP download",
+    ))?;
     let decoder =
         BmpDecoder::new(Cursor::new(payload)).map_err(|e| format!("invalid DPL BMP: {e}"))?;
     let (w, h) = decoder.dimensions();
@@ -212,7 +217,7 @@ fn bitmap(input: &[u8]) -> Result<(StoredImage, usize), String> {
         || height > MAX_DIMENSION
         || row_bytes * height > MAX_PACKED_BYTES
     {
-        return Err("DPL image exceeds size limit".into());
+        return Err(crate::job::ScanError::Limit("DPL image exceeds size limit"));
     }
     let pixels = DynamicImage::from_decoder(decoder)
         .map_err(|e| format!("invalid DPL BMP: {e}"))?

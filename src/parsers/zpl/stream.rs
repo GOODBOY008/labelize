@@ -69,7 +69,7 @@ impl<'a> Stream<'a> {
         Self { rest: data, syntax }
     }
 
-    pub fn next(&mut self) -> Result<Option<Command<'a>>, String> {
+    pub fn next(&mut self) -> Result<Option<Command<'a>>, crate::job::ScanError> {
         let bytes = self.rest;
         let Some(&prefix) = bytes.first() else {
             return Ok(None);
@@ -98,7 +98,9 @@ impl<'a> Stream<'a> {
             header
                 .checked_add(length)
                 .filter(|&end| end <= bytes.len())
-                .ok_or("Truncated binary ^GF or object payload")?
+                .ok_or(crate::job::ScanError::Truncated(
+                    "Truncated binary ^GF or object payload",
+                ))?
         } else {
             1 + bytes[1..]
                 .iter()

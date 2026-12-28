@@ -153,10 +153,17 @@ impl ZplParser {
         let mut current_recalled_format: Option<crate::elements::stored_format::RecalledFormat> =
             None;
 
-        while let Some(raw_command) = commands.next()? {
+        while let Some(raw_command) = commands.next().map_err(|e| {
+            trace.cursor.page = format_open.then_some(results.len() + 1);
+            trace.cursor.scan_error(e, zpl_data, offset)
+        })? {
             let start = offset;
             offset += raw_command.raw.len();
             self.syntax = commands.syntax;
+            let end = start + raw_command.raw.trim_ascii_end().len();
+            trace
+                .cursor
+                .at(format_open.then_some(results.len() + 1), start..end);
             let Some(bytes) = raw_command.normalized() else {
                 continue;
             };
@@ -178,9 +185,15 @@ impl ZplParser {
 
             if upper.starts_with("^XA") {
                 if options.require_complete_formats && format_open {
+                    trace.cursor.unfinished(
+                        format!("{}XZ", self.syntax.format as char),
+                        results.len() + 1,
+                        start..end,
+                    );
                     return Err("Nested ^XA before the preceding ^XZ".into());
                 }
                 format_start = start;
+                trace.cursor.opened = Some(start);
                 format_open = true;
                 new_length |= std::mem::take(&mut deferred_length);
                 height_at_first_field = None;
@@ -193,9 +206,12 @@ impl ZplParser {
 
             if upper.starts_with("^XZ") {
                 if options.require_complete_formats && !format_open {
+                    trace.cursor.code = Some("job.incomplete");
+                    trace.cursor.expected = Some(format!("{}XA", self.syntax.format as char));
                     return Err("Unmatched ^XZ without ^XA".into());
                 }
                 format_open = false;
+                let first = results.len();
                 // Resolve any active recalled format
                 if let Some(ref rf) = current_recalled_format {
                     result_elements.extend(rf.elements.iter().cloned());
@@ -206,6 +222,7 @@ impl ZplParser {
                     && self.printer.image_saves.is_empty()
                     && self.printer.retained_image.is_none()
                 {
+                    trace.finish(first..first, end);
                     continue;
                 }
 
@@ -217,11 +234,12 @@ impl ZplParser {
                         .is_none_or(|(_, print)| *print);
                     let quantity =
                         self.printer.print_quantity.max(1) as usize * usize::from(print_image);
-                    let total = results
-                        .len()
-                        .checked_add(quantity)
-                        .ok_or("Print quantity exceeds addressable label count")?;
+                    let total = results.len().checked_add(quantity).ok_or_else(|| {
+                        trace.cursor.code = Some("limit.exceeded");
+                        "Print quantity exceeds addressable label count"
+                    })?;
                     if let Some(limit) = options.max_labels.filter(|&limit| total > limit) {
+                        trace.cursor.code = Some("limit.exceeded");
                         return Err(format!("Print job exceeds the {limit} label limit"));
                     }
 
@@ -392,6 +410,7 @@ impl ZplParser {
                     self.printer.label_mirrored = mirror_at_format_start;
                 }
 
+                trace.finish(first..results.len(), end);
                 result_elements.clear();
                 fields.current = Default::default();
                 implicit.clear();
@@ -529,6 +548,11 @@ impl ZplParser {
         }
 
         if options.require_complete_formats && format_open {
+            trace.cursor.unfinished(
+                format!("{}XZ", self.syntax.format as char),
+                results.len() + 1,
+                zpl_data.len()..zpl_data.len(),
+            );
             return Err("Incomplete ZPL format: missing ^XZ".into());
         }
         if trace.enabled {

@@ -133,8 +133,8 @@ impl Language {
             ),
             Language::Epl => EplParser::new().parse_with_policy(bytes, dpmm, policy, trace),
             Language::Tspl => TsplParser::with_dpmm(dpmm).parse_with_policy(bytes, policy, trace),
-            Language::Cpcl => CpclParser::with_dpmm(dpmm).parse_with_policy(bytes, policy),
-            Language::Dpl => DplParser::with_dpmm(dpmm).parse_with_policy(bytes, policy),
+            Language::Cpcl => CpclParser::with_dpmm(dpmm).parse_with_policy(bytes, policy, trace),
+            Language::Dpl => DplParser::with_dpmm(dpmm).parse_with_policy(bytes, policy, trace),
         }
         .map_err(LabelizeError::Parse)
     }

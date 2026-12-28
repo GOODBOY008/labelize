@@ -16,6 +16,8 @@ use crate::parsers::ParsePolicy;
 use crate::{DrawerOptions, LabelInfo, LabelizeError, Language, TextOptions};
 use std::ops::Range;
 
+mod source;
+pub(crate) use source::ScanError;
 mod integrity;
 pub(crate) use integrity::PrintPlan;
 mod report;
@@ -203,6 +205,7 @@ pub struct PreparedPage {
     pub format: usize,
     pub copy: usize,
     pub copies: usize,
+    source_bytes: Option<Range<usize>>,
     geometry: PageGeometry,
     label: LabelInfo,
     diagnostics: Vec<Diagnostic>,
@@ -210,6 +213,10 @@ pub struct PreparedPage {
 }
 
 impl PreparedPage {
+    /// Original format bytes, shared by all copies. End offsets are exclusive.
+    pub fn source_bytes(&self) -> Option<Range<usize>> {
+        self.source_bytes.clone()
+    }
     pub fn geometry(&self) -> &PageGeometry {
         &self.geometry
     }
@@ -236,6 +243,7 @@ impl PreparedPage {
                 "canvas exceeds source or output pixel limits",
             );
             error.page = Some(self.number);
+            error.bytes = self.source_bytes();
             return Err(error);
         }
         Ok((width as u32, height as u32))
@@ -270,6 +278,7 @@ impl PreparedJob {
 // misinterpret embedded images, custom command delimiters and stored formats.
 #[derive(Default)]
 pub(crate) struct PageTrace {
+    pub source_bytes: Option<Range<usize>>,
     /// One-based printable format for parsers with an explicit print plan.
     pub format: usize,
     pub omitted_pdf417: Option<Range<usize>>,
@@ -286,7 +295,7 @@ pub(crate) struct Trace {
     pub detailed_preview: bool,
     pub clock: Option<chrono::DateTime<chrono::Utc>>,
     pub pages: Vec<PageTrace>,
-    pub failure: Option<(&'static str, usize, Range<usize>)>,
+    pub cursor: source::Cursor,
 }
 
 impl Trace {
@@ -434,6 +443,15 @@ fn prepare_impl(
     options: &JobOptions,
     legacy_clipping: bool,
 ) -> Result<PreparedJob, JobError> {
+    prepare_traced(bytes, options, legacy_clipping, &mut Trace::active())
+}
+
+fn prepare_traced(
+    bytes: &[u8],
+    options: &JobOptions,
+    legacy_clipping: bool,
+    trace: &mut Trace,
+) -> Result<PreparedJob, JobError> {
     let limits = options.limits;
     let hard = JobLimits::default();
     if bytes.len() > limits.input_bytes.min(hard.input_bytes) {
@@ -458,7 +476,6 @@ fn prepare_impl(
     let language = options
         .language
         .unwrap_or_else(|| crate::detect_language(bytes));
-    let mut trace = Trace::active();
     trace.detailed_preview = !legacy_clipping && options.framing == Framing::Preview;
     if let Some(ms) = options.clock_unix_ms {
         trace.clock =
@@ -474,38 +491,12 @@ fn prepare_impl(
         ignore_invalid_media: options.media == MediaPolicy::Fixed,
     };
     let labels = language
-        .parse_with_policy(
-            bytes,
-            options.dpmm,
-            options.text.clone(),
-            policy,
-            &mut trace,
-        )
-        .map_err(|source| {
-            let (code, page, range) = if let Some((code, n, span)) = trace.failure.take() {
-                (code, Some(n), Some(span))
-            } else {
-                let message = source.to_string().to_ascii_lowercase();
-                let code = if message.contains("label limit") || message.contains("exceeds") {
-                    "limit.exceeded"
-                } else if message.contains("incomplete")
-                    || message.contains("nested")
-                    || message.contains("unmatched")
-                {
-                    "job.incomplete"
-                } else if message.contains("truncated") {
-                    "data.truncated"
-                } else {
-                    "job.invalid"
-                };
-                (code, None, None)
-            };
-            JobError {
-                code,
-                page,
-                bytes: range,
-                source,
-            }
+        .parse_with_policy(bytes, options.dpmm, options.text.clone(), policy, trace)
+        .map_err(|source| JobError {
+            code: trace.cursor.code.unwrap_or("job.invalid"),
+            page: trace.cursor.page,
+            bytes: trace.cursor.bytes.clone(),
+            source,
         })?;
     if labels.is_empty() {
         return Err(JobError::new("job.empty", "No labels found"));
@@ -531,6 +522,7 @@ fn prepare_impl(
         }
         let geometry = page_geometry(&label, &meta, options).map_err(|mut e| {
             e.page = Some(i + 1);
+            e.bytes = meta.source_bytes.clone();
             e
         })?;
         if options.media == MediaPolicy::Fixed {
@@ -541,6 +533,7 @@ fn prepare_impl(
             format,
             copy: meta.copy.max(1),
             copies: meta.copies.max(1),
+            source_bytes: meta.source_bytes,
             diagnostics: meta.diagnostics,
             geometry,
             label,

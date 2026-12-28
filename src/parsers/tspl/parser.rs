@@ -76,15 +76,29 @@ impl TsplParser {
         policy: crate::parsers::ParsePolicy,
         trace: &mut crate::job::Trace,
     ) -> Result<Vec<LabelInfo>, String> {
-        let commands = split_tspl_commands(tspl_data)?;
+        let mut encoding = TextEncoding::default();
+        let mut offset = 0;
         let mut state = TsplState::new();
         let mut labels = Vec::new();
 
-        for command in commands {
+        // Execute each command before scanning the next. A counted field
+        // failing in a later format must not erase the preceding page count.
+        while offset < tspl_data.len() {
+            if tspl_data[offset].is_ascii_whitespace() {
+                offset += 1;
+                continue;
+            }
+            let start = offset;
+            trace.cursor.opened.get_or_insert(start);
+            trace.cursor.page = Some(labels.len() + 1);
+            let (command, end) = read_command(tspl_data, start, &mut encoding, trace.enabled)
+                .map_err(|error| trace.cursor.scan_error(error, tspl_data, start))?;
+            trace.cursor.at(Some(labels.len() + 1), start..end);
+            offset = end;
             match command {
                 TsplCommand::Line(line) => {
                     let before = labels.len();
-                    self.parse_line(&line, &mut state, &mut labels, policy)?;
+                    self.parse_line(&line, &mut state, &mut labels, policy, trace, end)?;
                     if trace.enabled && labels.len() > before {
                         state.record_media(trace.page(before));
                     }
@@ -103,9 +117,15 @@ impl TsplParser {
 
         if !state.elements.is_empty() {
             if policy.require_complete {
+                trace.cursor.unfinished(
+                    "PRINT",
+                    labels.len() + 1,
+                    tspl_data.len()..tspl_data.len(),
+                );
                 return Err("Incomplete TSPL label: missing PRINT".into());
             }
-            policy.check_count(labels.len() + 1)?;
+            policy.check_count(labels.len() + 1, trace)?;
+            trace.finish(labels.len()..labels.len() + 1, tspl_data.len());
             if trace.enabled {
                 state.record_media(trace.page(labels.len()));
             }
@@ -121,6 +141,8 @@ impl TsplParser {
         state: &mut TsplState,
         labels: &mut Vec<LabelInfo>,
         policy: crate::parsers::ParsePolicy,
+        trace: &mut crate::job::Trace,
+        end: usize,
     ) -> Result<(), String> {
         let line = line.trim();
         if line.is_empty() {
@@ -134,15 +156,20 @@ impl TsplParser {
             "REFERENCE" => parse_reference(line, state),
             "SHIFT" => parse_shift(line, state),
             "CLS" => {
+                if !state.elements.is_empty() {
+                    trace.cursor.opened = trace.cursor.bytes.as_ref().map(|r| r.start);
+                }
                 state.elements.clear();
                 Ok(())
             }
             "PRINT" => {
+                let first = labels.len();
                 if !state.elements.is_empty() {
-                    policy.check_count(labels.len() + 1)?;
+                    policy.check_count(labels.len() + 1, trace)?;
                     labels.push(state.to_label());
                     state.elements.clear();
                 }
+                trace.finish(first..labels.len(), end);
                 Ok(())
             }
             "TEXT" => parse_text(line, state),
@@ -266,121 +293,131 @@ enum TsplCommand {
     Qr { header: String, data: Vec<u8> },
 }
 
-fn split_tspl_commands(data: &[u8]) -> Result<Vec<TsplCommand>, String> {
-    let mut encoding = TextEncoding::default();
-    let mut commands = Vec::new();
-    let mut idx = 0usize;
+fn read_command(
+    data: &[u8],
+    line_start: usize,
+    encoding: &mut TextEncoding,
+    require_counted_data: bool,
+) -> Result<(TsplCommand, usize), crate::job::ScanError> {
+    use crate::job::ScanError;
+    let token_end = first_token_end(data, line_start);
+    let token = String::from_utf8_lossy(&data[line_start..token_end]).to_uppercase();
 
-    while idx < data.len() {
-        while idx < data.len() && data[idx].is_ascii_whitespace() {
-            idx += 1;
-        }
-        if idx >= data.len() {
-            break;
-        }
-
-        let line_start = idx;
-        let token_end = first_token_end(data, line_start);
-        let token = String::from_utf8_lossy(&data[line_start..token_end]).to_uppercase();
-
-        if token == "AZTEC" {
-            let input = aztec::split(data, token_end)?;
-            idx = input.end;
-            commands.push(TsplCommand::Aztec {
+    if token == "AZTEC" {
+        let input = aztec::split(data, token_end)?;
+        return Ok((
+            TsplCommand::Aztec {
                 data: input.payload(),
                 args: input.args,
-            });
-            continue;
-        }
+            },
+            input.end,
+        ));
+    }
 
-        if token == "BITMAP" {
-            let payload_start = bitmap_payload_start(data, line_start)
-                .ok_or_else(|| "TSPL BITMAP command missing bitmap data separator".to_string())?;
-            let header = String::from_utf8_lossy(&data[line_start..payload_start]).to_string();
-            let args = command_args(&header, "BITMAP");
-            if args.len() < 4 {
-                return Err(format!(
-                    "TSPL BITMAP command requires at least 4 size parameters, got {}",
-                    args.len()
-                ));
-            }
-            let row_bytes = parse_i32_arg(&args[2]).unwrap_or(1).max(1) as usize;
-            let height = parse_i32_arg(&args[3]).unwrap_or(1).max(1) as usize;
-            let data_len = row_bytes * height;
-            let (payload_end, payload) =
-                if let Some(end) = bitmap_hex_payload_end(data, payload_start, data_len) {
-                    let mut decoded = Vec::with_capacity(data_len);
-                    let mut digits = data[payload_start..end]
-                        .iter()
-                        .filter(|b| b.is_ascii_hexdigit())
-                        .map(|&b| {
-                            if b.is_ascii_digit() {
-                                b - b'0'
-                            } else {
-                                b.to_ascii_lowercase() - b'a' + 10
-                            }
-                        });
-                    while let (Some(hi), Some(lo)) = (digits.next(), digits.next()) {
-                        decoded.push((hi << 4) | lo);
-                    }
-                    (end, decoded)
-                } else {
-                    let end = payload_start.saturating_add(data_len).min(data.len());
-                    (end, data[payload_start..end].to_vec())
-                };
-            commands.push(TsplCommand::Bitmap {
+    if token == "BITMAP" {
+        let payload_start = bitmap_payload_start(data, line_start)
+            .ok_or_else(|| "TSPL BITMAP command missing bitmap data separator".to_string())?;
+        let header = String::from_utf8_lossy(&data[line_start..payload_start]).to_string();
+        let args = command_args(&header, "BITMAP");
+        if args.len() < 4 {
+            return Err(format!(
+                "TSPL BITMAP command requires at least 4 size parameters, got {}",
+                args.len()
+            )
+            .into());
+        }
+        // A guessed length would treat bytes inside the bitmap as syntax.
+        // File rendering keeps the historical one-dot fallback.
+        let dimension = |arg: &str| match parse_i32_arg(arg) {
+            Some(n) if n > 0 => Ok(n as usize),
+            _ if require_counted_data => Err("TSPL BITMAP requires positive dimensions"),
+            _ => Ok(1),
+        };
+        let row_bytes = dimension(&args[2])?;
+        let height = dimension(&args[3])?;
+        let data_len = row_bytes
+            .checked_mul(height)
+            .filter(|&size| size <= i32::MAX as usize)
+            .ok_or(ScanError::Limit(
+                "TSPL BITMAP dimensions exceed the supported byte count",
+            ))?;
+        let (payload_end, payload) =
+            if let Some(end) = bitmap_hex_payload_end(data, payload_start, data_len) {
+                let mut decoded = Vec::with_capacity(data_len);
+                let mut digits = data[payload_start..end]
+                    .iter()
+                    .filter(|b| b.is_ascii_hexdigit())
+                    .map(|&b| {
+                        if b.is_ascii_digit() {
+                            b - b'0'
+                        } else {
+                            b.to_ascii_lowercase() - b'a' + 10
+                        }
+                    });
+                while let (Some(hi), Some(lo)) = (digits.next(), digits.next()) {
+                    decoded.push((hi << 4) | lo);
+                }
+                (end, decoded)
+            } else {
+                if require_counted_data && data_len > data.len() - payload_start {
+                    return Err(ScanError::Truncated(
+                        "TSPL BITMAP data shorter than declared",
+                    ));
+                }
+                let end = payload_start.saturating_add(data_len).min(data.len());
+                (end, data[payload_start..end].to_vec())
+            };
+        return Ok((
+            TsplCommand::Bitmap {
                 header,
                 data: payload,
-            });
-            idx = payload_end;
-            while idx < data.len() && matches!(data[idx], b'\r' | b'\n') {
-                idx += 1;
-            }
-            continue;
-        }
+            },
+            payload_end,
+        ));
+    }
 
-        if token == "MPDF417" {
-            return Err("unsupported TSPL command MPDF417".into());
-        }
+    if token == "MPDF417" {
+        return Err("unsupported TSPL command MPDF417".into());
+    }
 
-        // PDF417 with an `L<len>` option: the expression is the next
-        // <len> raw bytes (which may span lines), so it must be consumed here
-        // like BITMAP data instead of being re-parsed as commands.
-        if token == "PDF417"
-            && let Some(raw) = pdf417_raw_layout(data, line_start)?
-        {
-            let header = String::from_utf8_lossy(&data[line_start..raw.header_end]).into_owned();
-            commands.push(TsplCommand::Pdf417 {
+    // PDF417 with an `L<len>` option: the expression is the next
+    // <len> raw bytes (which may span lines), so it must be consumed here
+    // like BITMAP data instead of being re-parsed as commands.
+    if token == "PDF417"
+        && let Some(raw) = pdf417_raw_layout(data, line_start)?
+    {
+        let header = String::from_utf8_lossy(&data[line_start..raw.header_end]).into_owned();
+        return Ok((
+            TsplCommand::Pdf417 {
                 header,
                 data: data[raw.payload].to_vec(),
-            });
-            idx = raw.end;
-            continue;
-        }
+            },
+            raw.end,
+        ));
+    }
 
-        idx = scan_plain_command(data, line_start, &token, &mut encoding);
-        let bytes = &data[line_start..idx];
-        if token == "QRCODE" || token == "PDF417" {
-            let (header, data) = barcode_payload(bytes)?;
-            commands.push(if token == "QRCODE" {
+    let idx = scan_plain_command(data, line_start, &token, encoding);
+    let bytes = &data[line_start..idx];
+    if token == "QRCODE" || token == "PDF417" {
+        let (header, data) = barcode_payload(bytes)?;
+        return Ok((
+            if token == "QRCODE" {
                 TsplCommand::Qr { header, data }
             } else {
                 TsplCommand::Pdf417 { header, data }
-            });
-            continue;
-        }
-        let line = if token == "TEXT" {
-            encoding
-                .decode(bytes)
-                .map_err(|e| format!("TSPL TEXT: {e}"))?
-                .into_owned()
-        } else {
-            String::from_utf8_lossy(bytes).into_owned()
-        };
-        commands.push(TsplCommand::Line(line));
+            },
+            idx,
+        ));
     }
-
-    Ok(commands)
+    let line = if token == "TEXT" {
+        encoding
+            .decode(bytes)
+            .map_err(|e| format!("TSPL TEXT: {e}"))?
+            .into_owned()
+    } else {
+        String::from_utf8_lossy(bytes).into_owned()
+    };
+    Ok((TsplCommand::Line(line), idx))
 }
 
 /// Scan the same plain-command boundaries during parsing and formatting.
@@ -1188,7 +1225,10 @@ pub(super) struct Pdf417Raw {
 
 /// Locate a byte-counted PDF417 expression. Only the numeric header and option
 /// tokens can contain L<len>. An opening quote ends the option list.
-pub(super) fn pdf417_raw_layout(data: &[u8], start: usize) -> Result<Option<Pdf417Raw>, String> {
+pub(super) fn pdf417_raw_layout(
+    data: &[u8],
+    start: usize,
+) -> Result<Option<Pdf417Raw>, crate::job::ScanError> {
     let mut cursor = start;
     let mut field = 0;
     loop {
@@ -1217,7 +1257,11 @@ pub(super) fn pdf417_raw_layout(data: &[u8], start: usize) -> Result<Option<Pdf4
             let start = match data.get(cursor) {
                 Some(b',') | Some(b'\n') => cursor + 1,
                 Some(b'\r') => cursor + 1 + usize::from(data.get(cursor + 1) == Some(&b'\n')),
-                _ => return Err("TSPL PDF417 missing counted payload".into()),
+                _ => {
+                    return Err(crate::job::ScanError::Truncated(
+                        "TSPL PDF417 missing counted payload",
+                    ))
+                }
             };
             return counted_pdf417(data, header_end, start, len).map(Some);
         }
@@ -1239,11 +1283,13 @@ fn counted_pdf417(
     header_end: usize,
     start: usize,
     len: usize,
-) -> Result<Pdf417Raw, String> {
+) -> Result<Pdf417Raw, crate::job::ScanError> {
     let end = start
         .checked_add(len)
         .filter(|&end| end <= data.len())
-        .ok_or("TSPL PDF417 truncated counted payload")?;
+        .ok_or(crate::job::ScanError::Truncated(
+            "TSPL PDF417 truncated counted payload",
+        ))?;
 
     let (payload, end) = counted_payload(data, start, end);
     Ok(Pdf417Raw {
