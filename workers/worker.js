@@ -154,6 +154,7 @@ async function convert(request, url) {
     wantPdf = output === "pdf";
     antialias = flag("antialias", !wantPdf);
     textOptions = {
+      eplOrigin: parameter("epl_origin", "legacy"),
       textMode: parameter("text_mode", "printer"),
       locale: parameter("locale", undefined),
       strictGlyphs: flag("strict_glyphs"),

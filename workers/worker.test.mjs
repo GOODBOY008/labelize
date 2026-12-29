@@ -529,6 +529,33 @@ test('EPL paper declarations do not change the Worker conversion canvas', async 
   }
 });
 
+test('EPL origins preserve the three legacy jobs and make centering explicit', async () => {
+  const matrix = JSON.parse(readFileSync(new URL('../testdata/quality/conversions.json', import.meta.url)));
+  const request = (body, query) => worker.fetch(new Request('https://example.com/convert?' + query, {
+    method: 'POST', headers: {'content-type': 'application/epl'}, body,
+  }), {});
+  const render = async (body, query) => {
+    const result = await request(body, query);
+    assert.equal(result.status, 200, query);
+    return Buffer.from(await result.arrayBuffer());
+  };
+  for (const {query, size} of matrix.pixels) {
+    const plain = matrix.jobs[2];
+    const legacy = await render(plain, query);
+    assert.deepEqual([legacy.readUInt32BE(16), legacy.readUInt32BE(20)], size);
+    const center = await render(plain.replace('LO10,', 'LO' + (10 + (size[0] - 384) / 2) + ','), query);
+    assert.ok(!legacy.equals(center));
+    for (const body of matrix.jobs) {
+      assert.ok(legacy.equals(await render(body, query)));
+      const expected = body === plain ? legacy : center;
+      assert.ok(expected.equals(await render(body, query + '&epl_origin=centered')));
+    }
+  }
+  for (const query of ['epl_origin=', 'epl_origin=guess', 'epl_origin=legacy&epl_origin=centered']) {
+    assert.equal((await request(matrix.jobs[0], query)).status, 400);
+  }
+});
+
 test('vector Worker respects declared sizes and raster Worker keeps its default canvas', async () => {
   const source = 'SIZE 40 mm,30 mm\nDIRECTION 1\nCLS\nTEXT 10,10,"1",0,1,1,"Sized"\nPRINT 1\n';
   for (const [query, contentType, width, height] of [

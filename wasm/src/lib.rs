@@ -138,6 +138,7 @@ pub fn lz_render_output(
         scale,
         all_pages,
         Default::default(),
+        Default::default(),
     )
 }
 
@@ -169,6 +170,7 @@ pub fn lz_render_output_with_text_options(
         scale,
         all_pages,
         text::options(options)?,
+        text::epl_origin(options)?,
     )
 }
 
@@ -185,6 +187,7 @@ fn render_output(
     scale: f64,
     all_pages: bool,
     text_options: labelize::TextOptions,
+    origin: labelize::EplOrigin,
 ) -> Result<Vec<u8>, String> {
     let language = if lang.is_empty() {
         None
@@ -204,9 +207,9 @@ fn render_output(
         all_pages,
     };
     let result = if want_pdf {
-        labelize::render_pdf_with_text_options(src, options, output, text_options)
+        labelize::render_pdf_with_origin(src, options, output, text_options, origin)
     } else {
-        labelize::render_png_with_text_options(src, options, output, text_options)
+        labelize::render_png_with_origin(src, options, output, text_options, origin)
     };
     result.map(|out| out.bytes).map_err(|e| match e {
         labelize::LabelizeError::Parse(msg) => format!("1:{msg}"),
@@ -455,6 +458,7 @@ mod tests {
                 1.0,
                 false,
                 labelize::TextOptions::from_params(mode, None, false).unwrap(),
+                Default::default(),
             )
             .unwrap()
         };

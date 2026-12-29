@@ -69,6 +69,7 @@ export class FontRegistry {
 
 export interface TextOptions {
   textMode?: "printer" | "unicode";
+  eplOrigin?: "legacy" | "centered";
   locale?: string;
   strictGlyphs?: boolean;
   /** Printer mode only uses untagged defaults for explicitly requested families. */

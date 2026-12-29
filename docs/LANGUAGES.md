@@ -102,7 +102,13 @@ text, not barcode readability or whole-label accuracy.
 ## EPL
 
 `Rhorizontal,vertical` sets the reference point and clears the previous
-`q` print width. A later `q` restores width-based centering. `N` clears
+`q` print width in device mode. A later `q` restores width-based centering.
+File conversions keep the caller's canvas and coordinates by default.
+To center the EPL print buffer as in 1.16.4, use `--epl-origin centered`
+or `POST /convert?epl_origin=centered`. At 8 dots/mm on 60 mm stock,
+`q384` then moves a field at x=10 to x=58. The origin does not choose
+the paper size. The low-level parser still exposes the print width.
+`N` clears
 the image while retaining the reference setting. `ZB` prints the completed
 page rotated 180°. Use `ZT` for normal orientation.
 
