@@ -3,6 +3,13 @@
 cases! {
     unit;
     Zpl {
+        golden_zpl_syntax_charset: "zpl_syntax_charset" => Fixed,
+        golden_zpl_syntax_clock: "zpl_syntax_clock" => Fixed,
+        golden_zpl_syntax_fields: "zpl_syntax_fields" => Fixed,
+        golden_zpl_syntax_inline: "zpl_syntax_inline" => Fixed,
+        golden_zpl_syntax_lookup: "zpl_syntax_lookup" => Fixed,
+        golden_zpl_syntax_recall: "zpl_syntax_recall" => Fixed,
+        golden_zpl_syntax_replace: "zpl_syntax_replace" => Fixed,
         golden_aztec_ec: "aztec_ec" => 7.5,
         golden_aztec_ec_1_ec23: "aztec_ec_1_ec23" => 7.5,
         golden_aztec_ec_2_ec45: "aztec_ec_2_ec45" => 7.5,
@@ -173,6 +180,14 @@ cases! {
         golden_zpl_spec_field_reverse: "zpl_spec_field_reverse" => Fixed,
     }
     Epl {
+        golden_epl_syntax_answers: "epl_syntax_answers" => Fixed,
+        golden_epl_syntax_batch: "epl_syntax_batch" => Fixed,
+        golden_epl_syntax_clock: "epl_syntax_clock" => Fixed,
+        golden_epl_syntax_codes: "epl_syntax_codes" => Fixed,
+        golden_epl_syntax_items: "epl_syntax_items" => Fixed,
+        golden_epl_syntax_literals: "epl_syntax_literals" => Fixed,
+        golden_epl_syntax_numbers: "epl_syntax_numbers" => Fixed,
+        golden_epl_syntax_recall: "epl_syntax_recall" => Fixed,
         golden_epl_layout_bottom: "epl_layout_bottom" => Fixed,
         golden_epl_layout_reference: "epl_layout_reference" => Fixed,
         golden_epl_layout_width: "epl_layout_width" => Fixed,
@@ -185,6 +200,7 @@ cases! {
         golden_epl_text_pages: "epl_text_pages" => 0.0,
     }
     Tspl {
+        golden_tspl_syntax_clock: "tspl_syntax_clock" => Fixed,
         golden_tspl_layout_mirror: "tspl_layout_mirror" => Fixed,
         golden_tspl_layout_pdf_area: "tspl_layout_pdf_area" => Fixed,
         golden_tspl_layout_qr_area: "tspl_layout_qr_area" => Fixed,
@@ -211,6 +227,7 @@ cases! {
         golden_tspl_text_styles: "tspl_text_styles" => 0.01,
     }
     Cpcl {
+        golden_cpcl_syntax_clock: "cpcl_syntax_clock" => Fixed,
         golden_cpcl_layout_axes: "cpcl_layout_axes" => Fixed,
         golden_cpcl_layout_bytes: "cpcl_layout_bytes" => Fixed,
         golden_cpcl_layout_move: "cpcl_layout_move" => Fixed,
@@ -236,6 +253,7 @@ cases! {
         golden_cpcl_text_pages: "cpcl_text_pages" => 0.0,
     }
     Dpl {
+        golden_dpl_syntax_clock: "dpl_syntax_clock" => Fixed,
         golden_dpl_layout_mirror: "dpl_layout_mirror" => Fixed,
         golden_dpl_layout_page: "dpl_layout_page" => Fixed,
         golden_dpl_layout_turns: "dpl_layout_turns" => Fixed,

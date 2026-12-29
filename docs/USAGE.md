@@ -279,7 +279,9 @@ printf '^XA^PW400^LL240^FO20,20^A0N,40,40^FDHello^FS^PQ2^XZ' | nc -w 1 127.0.0.1
 - ZPL `^PQ` expands once in both modes. Other languages show one image per
   printable format by default. Add `--printer-declared-copies` to expand EPL
   `P2,3` or TSPL `PRINT 2,3` to six pages, a CPCL label header ending in
-  `2` to two pages, or DPL `Q0002` to two pages. In this mode DPL `X`
+  `2` to two pages, or DPL `Q0002` to two pages. An EPL stored form
+  with `PA3,2` prints three sets of two. A declared form counter advances
+  between sets and stays the same on both copies. In this mode DPL `X`
   discards the format. Invalid counts, unsupported counter-driven repeats
   and totals over 500 pages reject the entire capture before rendering.
   The flag leaves file conversion and `/convert` unchanged.

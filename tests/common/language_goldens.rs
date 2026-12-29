@@ -5,6 +5,25 @@ use std::path::Path;
 /// Maximum percent difference from each committed independent reference.
 pub const FIXED_REFERENCES: &[(&str, &str, f64)] = &[
     // Fixed references with a zero tolerance must match every pixel.
+    // Literal controls for forms, serialization and printer clocks.
+    ("zpl", "zpl_syntax_charset", 0.0),
+    ("zpl", "zpl_syntax_clock", 0.0),
+    ("zpl", "zpl_syntax_fields", 0.0),
+    ("zpl", "zpl_syntax_inline", 0.0),
+    ("zpl", "zpl_syntax_lookup", 0.0),
+    ("zpl", "zpl_syntax_recall", 0.0),
+    ("zpl", "zpl_syntax_replace", 0.0),
+    ("epl", "epl_syntax_answers", 0.0),
+    ("epl", "epl_syntax_batch", 0.0),
+    ("epl", "epl_syntax_clock", 0.0),
+    ("epl", "epl_syntax_codes", 0.0),
+    ("epl", "epl_syntax_items", 0.0),
+    ("epl", "epl_syntax_literals", 0.0),
+    ("epl", "epl_syntax_numbers", 0.0),
+    ("epl", "epl_syntax_recall", 0.0),
+    ("tspl", "tspl_syntax_clock", 0.0),
+    ("cpcl", "cpcl_syntax_clock", 0.0),
+    ("dpl", "dpl_syntax_clock", 0.0),
     ("cpcl", "cpcl_layout_axes", 0.0),
     ("cpcl", "cpcl_layout_bytes", 0.0),
     ("cpcl", "cpcl_layout_move", 0.0),

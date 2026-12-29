@@ -2,9 +2,9 @@
 
 [All reports](../README.md) · [Comparison rules](../../../docs/DIFF_THRESHOLDS.md)
 
-**241 fixtures · 237 passed · 0 failed · 4 report only**
+**259 fixtures · 255 passed · 0 failed · 4 report only**
 
-[ZPL (168)](#zpl) · [EPL (10)](#epl) · [TSPL (24)](#tspl) · [CPCL (23)](#cpcl) · [DPL (16)](#dpl)
+[ZPL (175)](#zpl) · [EPL (18)](#epl) · [TSPL (25)](#tspl) · [CPCL (24)](#cpcl) · [DPL (17)](#dpl)
 
 Select a fixture for its source or a reference size for the expected PNG. **Pair** shows the reference on the left and Labelize on the right. **Mask** marks differences in red.
 
@@ -180,6 +180,13 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [zpl_saved_image_move.zpl](../../unit/zpl_saved_image_move.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/zpl_saved_image_move.png) | [Pair](zpl/zpl_saved_image_move.png) · [Mask](zpl/zpl_saved_image_move_diff.png) |
 | [zpl_spec_by_defaults.zpl](../../unit/zpl_spec_by_defaults.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/zpl_spec_by_defaults.png) | [Pair](zpl/zpl_spec_by_defaults.png) · [Mask](zpl/zpl_spec_by_defaults_diff.png) |
 | [zpl_spec_field_reverse.zpl](../../unit/zpl_spec_field_reverse.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/zpl_spec_field_reverse.png) | [Pair](zpl/zpl_spec_field_reverse.png) · [Mask](zpl/zpl_spec_field_reverse_diff.png) |
+| [zpl_syntax_charset.zpl](../../unit/zpl_syntax_charset.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/zpl_syntax_charset.png) | [Pair](zpl/zpl_syntax_charset.png) · [Mask](zpl/zpl_syntax_charset_diff.png) |
+| [zpl_syntax_clock.zpl](../../unit/zpl_syntax_clock.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/zpl_syntax_clock.png) | [Pair](zpl/zpl_syntax_clock.png) · [Mask](zpl/zpl_syntax_clock_diff.png) |
+| [zpl_syntax_fields.zpl](../../unit/zpl_syntax_fields.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/zpl_syntax_fields.png) | [Pair](zpl/zpl_syntax_fields.png) · [Mask](zpl/zpl_syntax_fields_diff.png) |
+| [zpl_syntax_inline.zpl](../../unit/zpl_syntax_inline.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/zpl_syntax_inline.png) | [Pair](zpl/zpl_syntax_inline.png) · [Mask](zpl/zpl_syntax_inline_diff.png) |
+| [zpl_syntax_lookup.zpl](../../unit/zpl_syntax_lookup.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/zpl_syntax_lookup.png) | [Pair](zpl/zpl_syntax_lookup.png) · [Mask](zpl/zpl_syntax_lookup_diff.png) |
+| [zpl_syntax_recall.zpl](../../unit/zpl_syntax_recall.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/zpl_syntax_recall.png) | [Pair](zpl/zpl_syntax_recall.png) · [Mask](zpl/zpl_syntax_recall_diff.png) |
+| [zpl_syntax_replace.zpl](../../unit/zpl_syntax_replace.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/zpl_syntax_replace.png) | [Pair](zpl/zpl_syntax_replace.png) · [Mask](zpl/zpl_syntax_replace_diff.png) |
 
 ## EPL
 
@@ -192,6 +199,14 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [epl_layout_width.epl](../../unit/epl_layout_width.epl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/epl_layout_width.png) | [Pair](epl/epl_layout_width.png) · [Mask](epl/epl_layout_width_diff.png) |
 | [epl_spec_gw.epl](../../unit/epl_spec_gw.epl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/epl_spec_gw.png) | [Pair](epl/epl_spec_gw.png) · [Mask](epl/epl_spec_gw_diff.png) |
 | [epl_spec_line_order.epl](../../unit/epl_spec_line_order.epl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/epl_spec_line_order.png) | [Pair](epl/epl_spec_line_order.png) · [Mask](epl/epl_spec_line_order_diff.png) |
+| [epl_syntax_answers.epl](../../unit/epl_syntax_answers.epl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/epl_syntax_answers.png) | [Pair](epl/epl_syntax_answers.png) · [Mask](epl/epl_syntax_answers_diff.png) |
+| [epl_syntax_batch.epl](../../unit/epl_syntax_batch.epl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/epl_syntax_batch.png) | [Pair](epl/epl_syntax_batch.png) · [Mask](epl/epl_syntax_batch_diff.png) |
+| [epl_syntax_clock.epl](../../unit/epl_syntax_clock.epl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/epl_syntax_clock.png) | [Pair](epl/epl_syntax_clock.png) · [Mask](epl/epl_syntax_clock_diff.png) |
+| [epl_syntax_codes.epl](../../unit/epl_syntax_codes.epl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/epl_syntax_codes.png) | [Pair](epl/epl_syntax_codes.png) · [Mask](epl/epl_syntax_codes_diff.png) |
+| [epl_syntax_items.epl](../../unit/epl_syntax_items.epl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/epl_syntax_items.png) | [Pair](epl/epl_syntax_items.png) · [Mask](epl/epl_syntax_items_diff.png) |
+| [epl_syntax_literals.epl](../../unit/epl_syntax_literals.epl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/epl_syntax_literals.png) | [Pair](epl/epl_syntax_literals.png) · [Mask](epl/epl_syntax_literals_diff.png) |
+| [epl_syntax_numbers.epl](../../unit/epl_syntax_numbers.epl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/epl_syntax_numbers.png) | [Pair](epl/epl_syntax_numbers.png) · [Mask](epl/epl_syntax_numbers_diff.png) |
+| [epl_syntax_recall.epl](../../unit/epl_syntax_recall.epl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/epl_syntax_recall.png) | [Pair](epl/epl_syntax_recall.png) · [Mask](epl/epl_syntax_recall_diff.png) |
 | [epl_text_cells.epl](../../unit/epl_text_cells.epl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/epl_text_cells.png) | [Pair](epl/epl_text_cells.png) · [Mask](epl/epl_text_cells_diff.png) |
 | [epl_text_columns.epl](../../unit/epl_text_columns.epl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/epl_text_columns.png) | [Pair](epl/epl_text_columns.png) · [Mask](epl/epl_text_columns_diff.png) |
 | [epl_text_pages.epl](../../unit/epl_text_pages.epl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/epl_text_pages.png) | [Pair](epl/epl_text_pages.png) · [Mask](epl/epl_text_pages_diff.png) |
@@ -221,6 +236,7 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [tspl_spec_direction_0.tspl](../../unit/tspl_spec_direction_0.tspl) | PASS | 0.000000% | 0.00% | 41x27 | [41x27](../../unit/tspl_spec_direction_0.png) | [Pair](tspl/tspl_spec_direction_0.png) · [Mask](tspl/tspl_spec_direction_0_diff.png) |
 | [tspl_spec_direction_1.tspl](../../unit/tspl_spec_direction_1.tspl) | PASS | 0.000000% | 0.00% | 41x27 | [41x27](../../unit/tspl_spec_direction_1.png) | [Pair](tspl/tspl_spec_direction_1.png) · [Mask](tspl/tspl_spec_direction_1_diff.png) |
 | [tspl_spec_regions.tspl](../../unit/tspl_spec_regions.tspl) | PASS | 0.000000% | 0.00% | 36x24 | [36x24](../../unit/tspl_spec_regions.png) | [Pair](tspl/tspl_spec_regions.png) · [Mask](tspl/tspl_spec_regions_diff.png) |
+| [tspl_syntax_clock.tspl](../../unit/tspl_syntax_clock.tspl) | PASS | 0.000000% | 0.00% | 680x312 | [680x312](../../unit/tspl_syntax_clock.png) | [Pair](tspl/tspl_syntax_clock.png) · [Mask](tspl/tspl_syntax_clock_diff.png) |
 | [tspl_text_blocks.tspl](../../unit/tspl_text_blocks.tspl) | PASS | 0.000000% | 0.00% | 800x1040 | [800x1040](../../unit/tspl_text_blocks.png) | [Pair](tspl/tspl_text_blocks.png) · [Mask](tspl/tspl_text_blocks_diff.png) |
 | [tspl_text_pages.tspl](../../unit/tspl_text_pages.tspl) | PASS | 0.000000% | 0.00% | 800x1040 | [800x1040](../../unit/tspl_text_pages.png) | [Pair](tspl/tspl_text_pages.png) · [Mask](tspl/tspl_text_pages_diff.png) |
 | [tspl_text_styles.tspl](../../unit/tspl_text_styles.tspl) | PASS | 0.000000% | 0.01% | 813x407 | [813x407](../../unit/tspl_text_styles.png) | [Pair](tspl/tspl_text_styles.png) · [Mask](tspl/tspl_text_styles_diff.png) |
@@ -248,6 +264,7 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [cpcl_spec_diagonals.cpcl](../../unit/cpcl_spec_diagonals.cpcl) | PASS | 0.000000% | 0.00% | 35x29 | [35x29](../../unit/cpcl_spec_diagonals.png) | [Pair](cpcl/cpcl_spec_diagonals.png) · [Mask](cpcl/cpcl_spec_diagonals_diff.png) |
 | [cpcl_spec_eg.cpcl](../../unit/cpcl_spec_eg.cpcl) | PASS | 0.000000% | 0.00% | 56x32 | [56x32](../../unit/cpcl_spec_eg.png) | [Pair](cpcl/cpcl_spec_eg.png) · [Mask](cpcl/cpcl_spec_eg_diff.png) |
 | [cpcl_spec_inverse_order.cpcl](../../unit/cpcl_spec_inverse_order.cpcl) | PASS | 0.000000% | 0.00% | 44x28 | [44x28](../../unit/cpcl_spec_inverse_order.png) | [Pair](cpcl/cpcl_spec_inverse_order.png) · [Mask](cpcl/cpcl_spec_inverse_order_diff.png) |
+| [cpcl_syntax_clock.cpcl](../../unit/cpcl_syntax_clock.cpcl) | PASS | 0.000000% | 0.00% | 680x306 | [680x306](../../unit/cpcl_syntax_clock.png) | [Pair](cpcl/cpcl_syntax_clock.png) · [Mask](cpcl/cpcl_syntax_clock_diff.png) |
 | [cpcl_text_cells.cpcl](../../unit/cpcl_text_cells.cpcl) | PASS | 0.000000% | 0.00% | 800x1030 | [800x1030](../../unit/cpcl_text_cells.png) | [Pair](cpcl/cpcl_text_cells.png) · [Mask](cpcl/cpcl_text_cells_diff.png) |
 | [cpcl_text_fit.cpcl](../../unit/cpcl_text_fit.cpcl) | PASS | 0.000000% | 0.00% | 800x990 | [800x990](../../unit/cpcl_text_fit.png) | [Pair](cpcl/cpcl_text_fit.png) · [Mask](cpcl/cpcl_text_fit_diff.png) |
 | [cpcl_text_groups.cpcl](../../unit/cpcl_text_groups.cpcl) | PASS | 0.000000% | 0.00% | 800x1190 | [800x1190](../../unit/cpcl_text_groups.png) | [Pair](cpcl/cpcl_text_groups.png) · [Mask](cpcl/cpcl_text_groups_diff.png) |
@@ -271,5 +288,6 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [dpl_shipping.dpl](../../unit/dpl_shipping.dpl) | PASS | 0.000000% | 0.01% | 812x1624 | [812x1624](../../unit/dpl_shipping.png) | [Pair](dpl/dpl_shipping.png) · [Mask](dpl/dpl_shipping_diff.png) |
 | [dpl_spec_offsets.dpl](../../unit/dpl_spec_offsets.dpl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/dpl_spec_offsets.png) | [Pair](dpl/dpl_spec_offsets.png) · [Mask](dpl/dpl_spec_offsets_diff.png) |
 | [dpl_spec_recall.dpl](../../unit/dpl_spec_recall.dpl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/dpl_spec_recall.png) | [Pair](dpl/dpl_spec_recall.png) · [Mask](dpl/dpl_spec_recall_diff.png) |
+| [dpl_syntax_clock.dpl](../../unit/dpl_syntax_clock.dpl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/dpl_syntax_clock.png) | [Pair](dpl/dpl_syntax_clock.png) · [Mask](dpl/dpl_syntax_clock_diff.png) |
 | [dpl_text_cells.dpl](../../unit/dpl_text_cells.dpl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/dpl_text_cells.png) | [Pair](dpl/dpl_text_cells.png) · [Mask](dpl/dpl_text_cells_diff.png) |
 | [dpl_text_styles.dpl](../../unit/dpl_text_styles.dpl) | PASS | 0.000000% | 0.01% | 812x1624 | [812x1624](../../unit/dpl_text_styles.png) | [Pair](dpl/dpl_text_styles.png) · [Mask](dpl/dpl_text_styles_diff.png) |

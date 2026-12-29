@@ -117,6 +117,42 @@ X30,30,2,420,100
 P1
 ```
 
+Store a form between `FS` and `FE`, then retrieve it with `FR` in the same
+input. Declare variables `V00`–`V99` in sequence before counters `C0`–`C9`.
+After `?`, provide one line per declaration. A blank answer, leading spaces
+or a value such as `P1` belongs to the field. This example prints the same
+item number in text and Code 128.
+
+```epl
+FS"Item"
+V00,16,N,"Item"
+A24,16,0,3,1,1,N,"SKU "V00
+B24,54,0,1,2,3,64,N,V00
+PA1
+FE
+FR"Item"
+?
+A21584
+```
+
+Use adjacent quotes to join literals. The data argument of `A`, `B` or `b`
+can combine literals, variables, numeric additions and subtractions, and
+clock fields. A form can also select a downloaded PCX by name with
+`GG24,16,V00`. `TS02,28,24,23,58,09` sets the virtual clock. `TDdd-me-y4`
+and `TTh:m:s+` select date and time formats. With those settings `TD+1`
+prints `29-FEB-2024` and `TT+5` prints `12:03:09AM`. Offsets are in days
+and minutes respectively. Without an explicit setting, the initial clock
+uses UTC.
+
+`PA` ends a stored form and prints it automatically on retrieval. Otherwise
+use `P` after the answers. Both `P2,3` and `PA2,3` end a preview page.
+[Declared copies](tutorials/rust-library.md#expand-declared-quantities)
+produce two sets with three identical copies in each. Form counters advance
+between sets. Names are case sensitive and limited to eight bytes. Delete a
+name by sending its `FK` command twice before reusing it. Nested form
+retrievals and persistent device storage are unavailable. Form replay is
+limited to 128 MiB per input.
+
 For `A`, leave room for the full pitch, including blank columns
 between characters. At 203 dpi, font 3 has a 12 × 20 dot body and
 advances 14 dots. A 13-character string needs 182 dots at 1×. Mode
@@ -207,6 +243,13 @@ TEXT 40,40,"3",0,1,1,"Hello, TSPL"
 BAR 40,90,400,3
 PRINT 1,1
 ```
+
+In a data argument, join quoted text and clock registers with `+`.
+For example, `"LOT-" + @YEAR + @MONTH + @DATE` reads the date, while
+`"@YEAR"` prints the literal name. The time registers are `@HOUR`,
+`@MINUTE` and `@SECOND`. Assign two digits to each writable register.
+`@DAY` reads the weekday, starting at 1 on Sunday. The preview supports
+these expressions in text and barcode fields without running BASIC programs.
 
 `TEXT` and `BLOCK` share font selection. For fonts 1–8, the two scale
 values are bitmap multipliers. Font `0` takes width and height in
@@ -329,6 +372,10 @@ LINE 40 110 440 110 3
 FORM
 PRINT
 ```
+
+Use `! U1 SET-DATE 02-29-2024` and `! U1 SET-TIME 16:30:05` to set
+the virtual clock before a label session. End a text or barcode field
+with `!<DATE` or `!<TIME` to insert the current date or time.
 
 `TEXT` (`T`), `VT`, `T90`, `T180` and `T270` rotate around the
 specified point. For resident bitmaps `SETMAG` replaces the
@@ -471,6 +518,12 @@ Use the playground's **DPL showcase** sample for a complete runnable format.
 For integrations, read a `.dpl` file as bytes and send it with
 `Content-Type: application/dpl`. The visible characters `<STX>` are explanatory
 notation, not a substitute for the actual control byte.
+
+`<STX>A` sets the clock. Inside a record, `<STX>T` selects current-time
+markers and `<STX>D` selects the adjusted date. Set the adjustment with
+`tD`, `tW`, `tM` or `tY` for days, weeks, months or years. For example,
+`tM0001` shifts January 31, 2024 to February 29 and leaves the original
+date available for a packed-on field.
 
 `C` and `R` set column and row offsets in the active units. Their physical
 distance survives later `m` / `n` unit changes. A standalone `M` in the

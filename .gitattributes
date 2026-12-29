@@ -14,6 +14,16 @@
 /testdata/unit/layout_invert.zpl whitespace=-blank-at-eol
 /testdata/unit/layout_mirror.zpl whitespace=-blank-at-eol
 
+# Printer data and literal controls share canonical record endings.
+# DPL includes STX commands and CR-delimited records.
+/testdata/unit/*_syntax_*.zpl text eol=lf
+/testdata/unit/*_syntax_*.epl text eol=lf
+/testdata/unit/*_syntax_*.tspl text eol=lf
+/testdata/unit/*_syntax_*.cpcl text eol=lf
+/testdata/unit/*_syntax_*.dpl binary
+/testdata/syntax-display/controls/* text eol=lf
+/testdata/syntax-display/controls/*.dpl binary
+
 # Geometry jobs use literal record separators and counted CPCL graphic bytes.
 /testdata/unit/dpl_layout_*.dpl binary
 /testdata/unit/epl_layout_*.epl text eol=lf

@@ -1,0 +1,39 @@
+{
+  "source": "Labelary public API",
+  "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+  "date_utc": "2026-12-29",
+  "size_px": [
+    813,
+    1626
+  ],
+  "sha256": {
+    "testdata/unit/zpl_syntax_fields.zpl": "593c1b7712e05d6393008861263a865be660ceaca0daae1f9c9dd5e547997251",
+    "testdata/syntax-display/controls/zpl_syntax_fields.zpl": "1597022f122294571780bb6a25d4f7c896efcb37ee30420578132c95d753aa00",
+    "testdata/syntax-display/labelary/zpl_syntax_fields.png": "004623ca7a15a53e90d51aec6d0e07b704ecbd1fbfce7bf7059d93355f1352d2",
+    "testdata/syntax-display/labelary/zpl_syntax_fields-control.png": "5c4d0a062a9bb6c5b3497002fbb1c90c422a5aa36be0b11767368a109a36ebbe",
+    "testdata/unit/zpl_syntax_recall.zpl": "3b33986d54246578436d3ecafdd5a0cb8a7d749a320d42ae740e7e6ed308622a",
+    "testdata/syntax-display/controls/zpl_syntax_recall.zpl": "7314aac7e79c719b6b4aa5b9ad6e48ee8c656eea4aaa9e41e39e04a48e8285b7",
+    "testdata/syntax-display/labelary/zpl_syntax_recall.png": "87aa5362de03fc92297ebca1f0d86cb57a87c523dc5acfc272ef7c68497c8277",
+    "testdata/syntax-display/labelary/zpl_syntax_recall-control.png": "e7f2a5ba9e68be50ed0b1738f7c875a3c2da36b386074e298ca9a5228393543d",
+    "testdata/unit/zpl_syntax_replace.zpl": "eb04b010cba0f4c8e1a970e0f9490df6d683233c75519fdd57d047a3d9e15db1",
+    "testdata/syntax-display/controls/zpl_syntax_replace.zpl": "217075ba09398e71a4741e4651e38a68f765977d0c5e95d68c34137e6080d7aa",
+    "testdata/syntax-display/labelary/zpl_syntax_replace.png": "01b413c660b2027e35a6564b2080f256d77f1968c44c664f16c8e09ba3a38939",
+    "testdata/syntax-display/labelary/zpl_syntax_replace-control.png": "65ef9d821eeb39d18c303ba3c2c7f259af8e3833a7131f514eb0488295740c06",
+    "testdata/unit/zpl_syntax_inline.zpl": "fd632e549e50b1d5e3c974e2cf29a16aeab541309bf99c368b6e360bf5850c55",
+    "testdata/syntax-display/controls/zpl_syntax_inline.zpl": "334c199fd41725225ba89a41f2728bf737c32f95a3f8fb4526710fe8ee917d20",
+    "testdata/syntax-display/labelary/zpl_syntax_inline.png": "712993ec901baa2b3c2792dec8843b5b98e6efd6446d4046adc274b07d3efccb",
+    "testdata/syntax-display/labelary/zpl_syntax_inline-control.png": "d429a5ab3191d70681104972b0758f4e5a136a3d5c3d1b130141663dbdc1f386",
+    "testdata/unit/zpl_syntax_clock.zpl": "3a1dbb9d3937dbac5297947e0af965c7dbd2a89603ab1a66508552c2385b34fd",
+    "testdata/syntax-display/controls/zpl_syntax_clock.zpl": "5e636bd3d91427fafad3c1963c27ce0e7112d6eac8b775fa011fffcda26a9a20",
+    "testdata/syntax-display/labelary/zpl_syntax_clock.png": "cfedabe286f17e18876b3d42b3c21e1213745289af7c6c0b473a688605b5bf12",
+    "testdata/syntax-display/labelary/zpl_syntax_clock-control.png": "f65e6397560370d0f16605775cf014d13fdb9ff3852ee8036be1e415a6b6b5c9",
+    "testdata/unit/zpl_syntax_charset.zpl": "ec6f36f15978e7d1f526199851525d849fad916e2e7fdaebde8b19dc308e83c3",
+    "testdata/syntax-display/controls/zpl_syntax_charset.zpl": "cd2da8e77ba711663e5b763acf24519b0e174953caa2d608c2b840a99750b370",
+    "testdata/syntax-display/labelary/zpl_syntax_charset.png": "87c004b2887ae0ba8a5243f097ff9658dc63bfdb87d2822a75d377c4dc7e42d7",
+    "testdata/syntax-display/labelary/zpl_syntax_charset-control.png": "f92371c6436a3ebbe48f7ce03326a0befe54b1e56508553fa778950677b87c70",
+    "testdata/unit/zpl_syntax_lookup.zpl": "2d6d2590767d68fd823853188a3f9a87a854e481e6b4686e800d26d01b06687e",
+    "testdata/syntax-display/controls/zpl_syntax_lookup.zpl": "20faf8a805af491c1b18e0d54be1ba57d88f2aa2374435c4e99802f5749be0f8",
+    "testdata/syntax-display/labelary/zpl_syntax_lookup.png": "01c1ce77054a4156488f13bb34610b2343a996b23bb1210110066beb7aa56919",
+    "testdata/syntax-display/labelary/zpl_syntax_lookup-control.png": "6d3644746967c3ddaaa64757ae49d5d0768808613a8163949959e6caf290f457"
+  }
+}

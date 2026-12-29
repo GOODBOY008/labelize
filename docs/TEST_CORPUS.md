@@ -7,6 +7,7 @@ fixtures, external reference images and renderer baselines. Test execution and
 reference-update rules live in [Testing](TESTING.md).
 
 - [Independent page and drawing references](#independent-page-and-drawing-references) cover all five languages.
+- [Forms and clock fields](#forms-and-clock-fields) compare variable jobs with hand-expanded printer commands.
 - [Layout and transform fixtures](#layout-and-transform-fixtures) cover origins, coordinate reuse, rotation and reflection.
 - [Graphics and image fixtures](#graphics-and-image-fixtures) cover drawing commands, binary framing, composition and repeated artwork.
 - [Text and font fixtures](#text-and-font-fixtures) cover field geometry, text bytes and search order.
@@ -67,6 +68,36 @@ curl --fail --silent --show-error -H 'Accept: image/png' \
   https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/ \
   -o "/tmp/${name}.png"
 ```
+
+## Forms and clock fields
+
+The [comparison sheets](../testdata/syntax-display/README.md) cover 18
+synthetic `*_syntax_*` jobs in [testdata/unit](../testdata/unit/). Each
+has an independently written [literal control](../testdata/syntax-display/controls/)
+with resolved values, positions and print boundaries. Labelize `35c0a48`
+rendered the controls at 8 dpmm to produce the committed PNGs. These are
+local renderer baselines for the expansion rules. They are independent of
+the new substitution code, and provide no measurement of physical printer
+output or external font accuracy. The fixed comparison checks the dimensions
+and every pixel of the first page. Separate tests check the second EPL
+page, declared sets, byte preservation, scans and searchable PDF text.
+
+The [external comparison](../testdata/syntax-display/README.md#labelary-comparison)
+uses separate Labelary captures for the seven ZPL jobs and their literal
+controls. The [manifest](../testdata/syntax-display/labelary/manifest.json)
+pins the inputs, outputs, canvas and endpoint. Four jobs produce different
+output from their controls in Labelary. These captures document the
+differences without changing any test limits. The offline
+[field matrix](../testdata/syntax-display/check_matrix.py) also checks
+1,116 ZPL and EPL combinations against literal output.
+
+| Language | Reference for the expected field data |
+| --- | --- |
+| ZPL | Seven jobs exercise [field numbers](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-fn.html), [stored formats](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-df.html), [recall](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-xf.html), clocks and [print quantity](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-pq.html). |
+| EPL | Eight jobs cover forms, prompts, counters, layouts, literal fragments and print batches. [Zebra EPL guide, pp. 46–49, 85, 100–104, 135–136, 145–147, 164 and 172](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/epl2-pm-en.pdf#page=46) |
+| TSPL | The clock register job combines assigned dates, quoted text and weekday numbers. [TSC manual, pp. 349–352](https://fs.tscprinters.com/system/files/31-0000001-00_tspl_tspl2_programming_3_0.pdf#page=349) |
+| CPCL | A utility command sets the time read by a text field and Code 128. [Zebra CPCL guide, pp. 250, 281–282](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/cpcl-link-os-pg-en.pdf#page=250) |
+| DPL | The job uses raw STX markers and a one-month adjustment across February. [Class Series 2 manual, pp. 17, 137–138 and 143–145](https://www.id-integration.net/docs/Datamax/Datamax_Programming_CL2_88-2341-01_L.pdf#page=137) |
 
 ## Layout and transform fixtures
 

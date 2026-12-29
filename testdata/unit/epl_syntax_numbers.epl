@@ -1,0 +1,15 @@
+FS"Bin"
+V00,4,N,"On hand"
+V01,3,N,"Incoming"
+C0,4,N,+1,"Bin"
+A32,24,0,4,1,1,N,"REPLENISHMENT   /   BIN"
+LO32,63,588,3
+A32,94,0,4,2,2,N,"TOTAL  "V00+V01-5
+A32,176,0,3,1,1,N,"BIN "C0"    NEXT "C0+1
+PA1
+FE
+FR"Bin"
+?
+125
+40
+09

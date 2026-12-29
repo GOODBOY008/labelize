@@ -217,8 +217,14 @@ assert_eq!((pages[3].batch().sets, pages[3].batch().copies_per_set), (2, 3));
 The parser reads quantities at print boundaries, including TSPL `PRINT`,
 CPCL header quantity and DPL `Q`. Identical copies share the source range
 and label data. Limits apply to the total page count. A rejected job returns
-no prefix. Supply resolved labels for counter-driven repeats. Check the
-integrity and layout reports before delivering any page.
+no prefix. Check the integrity and layout reports before delivering any page.
+
+For [EPL stored forms](../LANGUAGES.md#epl), `P3,2` or `PA3,2` with
+`C0,4,N,+1,"Lot"` and an answer of `0099` gives `0099` twice, `0100`
+twice and `0101` twice. Copies within one set share the label. A counter
+outside its declared width rejects the job. Supply resolved labels for
+other unsupported counter-driven repeats. Set `JobOptions::clock_unix_ms`
+to freeze the starting UTC time for repeatable previews in all five languages.
 
 ### Inspect content before export
 
