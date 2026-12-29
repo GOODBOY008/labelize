@@ -414,10 +414,10 @@ fn draw_dpd_uk() {
     assert!(buf.into_inner().len() > 0, "empty PNG output");
 }
 
-// ─── N resets reference point ───
+// ─── Printer settings persist across buffer clears ───
 
 #[test]
-fn parse_n_resets_reference_point() {
+fn parse_n_preserves_reference_point() {
     let labels =
         parse("N\nR40,10\nA10,20,0,1,1,1,N,\"First\"\nP1\nN\nA10,20,0,1,1,1,N,\"Second\"\nP1\n");
     assert_eq!(labels.len(), 2);
@@ -434,9 +434,9 @@ fn parse_n_resets_reference_point() {
         LabelElement::Text(t) => t,
         other => panic!("expected Text, got {:?}", other),
     };
-    // Second label: N resets reference point to (0,0)
-    assert_eq!(tf2.position.x, 10);
-    assert_eq!(tf2.position.y, 20);
+    // N starts a fresh buffer at the same configured origin.
+    assert_eq!(tf2.position.x, 50);
+    assert_eq!(tf2.position.y, 30);
 }
 
 // ─── Font sizes ───

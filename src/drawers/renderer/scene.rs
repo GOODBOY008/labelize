@@ -8,7 +8,6 @@ use crate::error::LabelizeError;
 use std::sync::Arc;
 use tiny_skia::{FillRule, Path, PathBuilder, Rect, Transform};
 
-mod glyphs;
 mod pdf;
 mod raster;
 
@@ -104,6 +103,8 @@ pub struct LabelScene {
     width_mm: f64,
     height_mm: f64,
     dpmm: i32,
+    /// Whole-page axis reversals, already included in the PDF group matrix.
+    page_flip: (bool, bool),
     ops: Vec<Op>,
     stats: SceneStats,
 }
@@ -127,12 +128,14 @@ impl LabelScene {
         } else {
             width
         };
+        let inverted = options.enable_inverted_labels && label.inverted;
         let mut scene = Self {
             width,
             height,
             width_mm: options.label_width_mm,
             height_mm: options.label_height_mm,
             dpmm: options.dpmm,
+            page_flip: (inverted ^ label.mirrored, inverted),
             ops: Vec::new(),
             stats: SceneStats::default(),
         };
@@ -212,10 +215,11 @@ impl LabelScene {
                     if let Some(bounds) = covered_bounds(&mask, 1) {
                         record_fallback(&mut scene.stats, index, "bitmap XOR", bounds);
                     }
+                    state = background_state.clone();
                     continue;
                 }
             }
-            let adjusted = resolve_fixed_origin(element, height);
+            let adjusted = resolve_field(element, height, &mut state);
             let element = adjusted.as_ref().unwrap_or(element);
             match element {
                 LabelElement::Text(text) => {
@@ -249,6 +253,14 @@ impl LabelScene {
                         });
                     } else {
                         ops.extend(runs);
+                    }
+                    if let Some(transform) = glyphs::transform(&text.position) {
+                        let inner = ops.split_off(start);
+                        ops.push(Op::Group {
+                            transform,
+                            clip: None,
+                            ops: inner,
+                        });
                     }
                     collect_text_bounds(
                         &ops[start..],
@@ -382,12 +394,13 @@ impl LabelScene {
                         FieldOrientation::Normal,
                         height,
                     );
-                    if let Some(bounds) = Rect::from_xywh(
-                        pos.x as f32,
-                        pos.y as f32,
-                        geometry.width as f32,
-                        geometry.height as f32,
-                    ) {
+                    let transform = glyphs::transform(&code.position)
+                        .unwrap_or_default()
+                        .pre_translate(pos.x as f32, pos.y as f32);
+                    if let Some(bounds) =
+                        Rect::from_xywh(0., 0., geometry.width as f32, geometry.height as f32)
+                            .and_then(|r| r.transform(transform))
+                    {
                         barcode_regions.push((index, bounds));
                     }
                     let symbol = geometry
@@ -401,7 +414,7 @@ impl LabelScene {
                         })
                         .collect();
                     ops.push(Op::Group {
-                        transform: Transform::from_translate(pos.x as f32, pos.y as f32),
+                        transform,
                         clip: Rect::from_xywh(
                             0.0,
                             0.0,
@@ -425,6 +438,7 @@ impl LabelScene {
                 | LabelElement::BarcodeUcpe(_) => {
                     let barcode = barcode_layout::layout(element, height, &options)
                         .map_err(LabelizeError::Render)?;
+                    barcode.advance(element, &mut state);
                     for part in barcode.parts {
                         match part {
                             barcode_layout::BarcodePart::Symbol {
@@ -432,7 +446,7 @@ impl LabelScene {
                                 position,
                                 orientation,
                             } => {
-                                let transform = rotation(
+                                let transform = glyphs::rotation(
                                     orientation,
                                     image.width(),
                                     image.height(),
@@ -459,7 +473,18 @@ impl LabelScene {
                                 });
                             }
                             barcode_layout::BarcodePart::Text { layout, .. } => {
-                                ops.push(text_op(layout, false, true))
+                                let text = text_op(layout, false, true);
+                                if let Some(transform) =
+                                    element.position().and_then(glyphs::transform)
+                                {
+                                    ops.push(Op::Group {
+                                        transform,
+                                        clip: None,
+                                        ops: vec![text],
+                                    });
+                                } else {
+                                    ops.push(text);
+                                }
                             }
                         }
                     }
@@ -578,7 +603,6 @@ impl LabelScene {
             }
         }
         let offset = ((width - content_width) / 2) as f32;
-        let inverted = options.enable_inverted_labels && label.inverted;
         let transform = if inverted {
             Transform::from_row(-1.0, 0.0, 0.0, -1.0, width as f32 - offset, height as f32)
         } else {
@@ -671,7 +695,7 @@ fn text_op(layout: text_layout::TextLayout, native_run: bool, binary: bool) -> O
     };
     if let Some(buffer) = layout.buffer {
         Op::Group {
-            transform: rotation(
+            transform: glyphs::rotation(
                 buffer.orientation,
                 buffer.width,
                 buffer.height,
@@ -683,17 +707,6 @@ fn text_op(layout: text_layout::TextLayout, native_run: bool, binary: bool) -> O
         }
     } else {
         text
-    }
-}
-
-fn rotation(orientation: FieldOrientation, w: u32, h: u32, x: f32, y: f32) -> Transform {
-    match orientation {
-        FieldOrientation::Normal => Transform::from_translate(x, y),
-        FieldOrientation::Rotated90 => Transform::from_row(0.0, 1.0, -1.0, 0.0, h as f32 + x, y),
-        FieldOrientation::Rotated180 => {
-            Transform::from_row(-1.0, 0.0, 0.0, -1.0, w as f32 + x, h as f32 + y)
-        }
-        FieldOrientation::Rotated270 => Transform::from_row(0.0, -1.0, 1.0, 0.0, x, w as f32 + y),
     }
 }
 

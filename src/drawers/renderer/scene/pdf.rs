@@ -480,6 +480,7 @@ mod tests {
                 width_mm: 1.0,
                 height_mm: 1.0,
                 dpmm: 8,
+                page_flip: (false, false),
                 ops: vec![Op::Image {
                     image: Arc::new(RgbaImage::from_pixel(8, 8, pixel)),
                     x: 0.0,

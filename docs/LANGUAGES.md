@@ -101,6 +101,11 @@ text, not barcode readability or whole-label accuracy.
 
 ## EPL
 
+`Rhorizontal,vertical` sets the reference point and clears the previous
+`q` print width. A later `q` restores width-based centering. `N` clears
+the image while retaining the reference setting. `ZB` prints the completed
+page rotated 180°. Use `ZT` for normal orientation.
+
 EPL uses line-oriented commands: `N` clears the image buffer and `P1` prints.
 This example places text at (40, 40) dots and a box around it.
 Use a **100 × 60 mm** canvas at **8 dpmm**.
@@ -164,6 +169,17 @@ also accepted. The number system (0 or 1) and supplied check are validated.
 Supplement bars end level with the main guard bars in every orientation.
 
 ## TSPL / TSC
+
+`REFERENCE x,y` moves subsequent fields. `SHIFT x,y` translates the entire
+buffer at print time, including earlier artwork and `REVERSE` regions.
+With one value `SHIFT y` updates just the vertical displacement.
+`DIRECTION 0` rotates the page 180° and `DIRECTION 1` keeps it upright.
+A second parameter of 1 mirrors the result horizontally.
+
+For QR codes `J1` through `J9` select a point on the symbol and `X` limits
+its size before positioning. PDF417 angles run counterclockwise. `M1`
+centers the rotated symbol in the requested area. `U` places a separate
+human-readable caption, previewed with resident font 8 metrics.
 
 TSPL mixes physical dimensions (`SIZE`) and dot coordinates (`TEXT`, `BAR`).
 This example declares 100 × 60 mm. Native APIs can use that declared size;
@@ -271,6 +287,20 @@ survive a separate render request. [TSC manual](https://fs.tscprinters.com/syste
 and [TSPL baselines](TSPL_BASELINES.md) cover the reference cases.
 
 ## CPCL
+
+`X`, `Y` and `XY` supply fixed coordinates. Omit the corresponding parameters
+on subsequent fields, including binary graphic headers. Set an axis to `-1`
+to resume explicit coordinates. `MOVE` applies to the page and `TEMP-MOVE`
+to the next print. Positive vertical motion is up. Horizontal motion uses
+whole bytes of native dots. The utility form `! U1` accepts these settings
+and `PAGE-WIDTH`. `PERSIST ON` retains the unshifted buffer across sessions.
+`PERSIST OFF` discards it.
+
+`ROTATE` (short form `R`) turns scalable text counterclockwise about its
+origin, including angles between quarter turns. It applies to scaled and
+scale-to-fit commands. Ordinary `TEXT` and `VTEXT` retain their own directions.
+Justification bounds select the available width independently of the field's
+rotation.
 
 CPCL sessions begin with a `!` header and finish with `PRINT` or `END`.
 The header below declares a 480-dot height at the 203-dpi class; `PAGE-WIDTH`
@@ -427,6 +457,17 @@ For integrations, read a `.dpl` file as bytes and send it with
 `Content-Type: application/dpl`. The visible characters `<STX>` are explanatory
 notation, not a substitute for the actual control byte.
 
+`C` and `R` set column and row offsets in the active units. Their physical
+distance survives later `m` / `n` unit changes. A standalone `M` in the
+format toggles reflection of subsequent records around each record's column.
+Linear and matrix barcodes use the same bottom-left pivot for rotations 1–4.
+
+System commands can precede the format. `<STX>KW` sets width (whole millimetres
+in metric mode), `<STX>c` sets continuous length and `<STX>Kc` accepts
+`LW`, `CL`, `STC` / `STE` / `STR`, `CO`, `RO` and `LRY` / `LRN`.
+The numeric dimensions and offsets in `Kc` are hundredths of an inch.
+`LRY` turns the finished page 180°. `<STX>M` specifies a sensing limit.
+
 Each text record keeps its bottom-left origin when rotated. The body
 and separator of resident fonts 0–8 depend on the printhead density.
 The multipliers `A`–`Z` and `a`–`z` select 10–35 and 36–61 respectively.
@@ -463,10 +504,9 @@ Kanji data, keeping counts and other segments in ASCII. For example,
 `2C FF 00`. Structured append and the Rust parser's
 `with_explicit_qr_masks()` option work as in CPCL.
 
-For linear barcodes the row is measured from the bottom of the page
-using the field's rotated height, including any guard extension. Check
-offsets on records that previously compensated for clipped bars at 90°
-or 270°. A complete eight-digit UPC-E in a `c` record must have a valid
+For linear barcodes the row is measured up from the bottom of the page.
+The end of the bars includes any guard extension. Check offsets on records
+that previously compensated for clipped bars at 90° or 270°. A complete eight-digit UPC-E in a `c` record must have a valid
 number system and check, as in EPL `UE0` and TSPL `UPCE`.
 
 Use `X` for lines, boxes, closed polygons (`P0010001` followed by

@@ -9,6 +9,17 @@
 /testdata/unit/zpl_spec_*.zpl text eol=lf
 /testdata/unit/text_*.zpl text eol=lf
 /testdata/unit/graphic_*.zpl text eol=lf
+/testdata/unit/layout_*.zpl text eol=lf
+# Deliberate spaces surround the lowercase ^PO and ^PM parameters.
+/testdata/unit/layout_invert.zpl whitespace=-blank-at-eol
+/testdata/unit/layout_mirror.zpl whitespace=-blank-at-eol
+
+# Geometry jobs use literal record separators and counted CPCL graphic bytes.
+/testdata/unit/dpl_layout_*.dpl binary
+/testdata/unit/epl_layout_*.epl text eol=lf
+/testdata/unit/tspl_layout_*.tspl text eol=lf
+/testdata/unit/cpcl_layout_*.cpcl text eol=lf
+/testdata/unit/cpcl_layout_bytes.cpcl binary
 
 # Trailing spaces in CONCAT runs advance the next span in the preceding font.
 /testdata/unit/cpcl_text_groups.cpcl text eol=lf whitespace=-blank-at-eol

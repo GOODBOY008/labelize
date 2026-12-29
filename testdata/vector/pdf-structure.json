@@ -175,9 +175,9 @@
         "image_draws": 0,
         "inline_image_draws": 0,
         "path_segments": {
-          "h": 335,
-          "l": 1005,
-          "m": 335
+          "h": 333,
+          "l": 999,
+          "m": 333
         },
         "fonts": [
           {
@@ -232,9 +232,9 @@
         "image_draws": 0,
         "inline_image_draws": 0,
         "path_segments": {
-          "h": 158,
-          "l": 474,
-          "m": 158
+          "h": 159,
+          "l": 477,
+          "m": 159
         },
         "fonts": [
           {

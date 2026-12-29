@@ -34,6 +34,47 @@ macro_rules! golden_test {
 include!("golden/labels.rs");
 include!("golden/unit.rs");
 
+// Keep the scale-one scene path tied to the same whole-page masks as the
+// default output, including binary inputs and partial field coordinates.
+#[cfg(feature = "vector")]
+#[test]
+fn layout_vector_previews_match_the_independent_pages() {
+    use labelize::{render_png_with_output, Language, OutputMode, OutputOptions, RenderOptions};
+
+    let mut checked = 0;
+    for &(extension, name, limit) in language_goldens::FIXED_REFERENCES {
+        if !name.starts_with("layout_") && !name.contains("_layout_") {
+            continue;
+        }
+        assert_eq!(limit, 0., "{name}");
+        let language = Language::from_name(extension).unwrap();
+        let input = golden::Case::new("unit", language, name, Fixed).input();
+        let reference = image::open(input.with_extension("png"))
+            .unwrap()
+            .into_luma8();
+        let png = render_png_with_output(
+            &std::fs::read(input).unwrap(),
+            RenderOptions {
+                language: Some(language),
+                width_mm: Some(f64::from(reference.width()) / 8.),
+                height_mm: Some(f64::from(reference.height()) / 8.),
+                dpmm: 8,
+                antialias: language == Language::Zpl,
+            },
+            OutputOptions {
+                mode: OutputMode::Vector,
+                scale: 1.,
+                all_pages: false,
+            },
+        )
+        .unwrap();
+        let actual = image::load_from_memory(&png.bytes).unwrap().into_luma8();
+        assert!(actual == reference, "vector layout differs for {name}");
+        checked += 1;
+    }
+    assert!(checked >= 36);
+}
+
 fn check(case: golden::Case) {
     let limit = case.limit.expect("named golden requires a limit");
     let (result, actual) = case.compare();

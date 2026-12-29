@@ -12,6 +12,21 @@ pub(crate) fn resolve_row_height(row_height: i32, total_height: i32, rows: usize
     }
 }
 
+/// Physical extent before rotation, using the same compaction and row
+/// sizing as the encoder. This does not allocate a bitmap.
+pub(crate) fn size(data: &[u8], config: &BarcodePdf417) -> Result<(i32, i32), String> {
+    let (columns, rows) =
+        super::pdf417_encoding::dimensions(data, config).map_err(|e| e.to_string())?;
+    // 17 modules each for start, left indicator and each data column.
+    // The truncated stop is one dot in place of a right indicator and stop.
+    let modules = 17 * (columns + 2) + if config.truncate { 1 } else { 35 };
+    let row = resolve_row_height(config.row_height, config.by_height, rows as usize) as i32;
+    Ok((
+        modules.saturating_mul(config.module_width.max(1)),
+        rows.saturating_mul(row),
+    ))
+}
+
 /// Generate a PDF417 image (ISO/IEC 15438) at one dot per horizontal module.
 pub fn encode(
     content: &str,

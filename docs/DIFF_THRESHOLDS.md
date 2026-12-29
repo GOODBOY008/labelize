@@ -43,7 +43,18 @@ The EPL label `dpduk.epl` uses a reference rendered by the Go-based labelize
 predecessor because Labelary does not support EPL. The `epl2_showcase.epl`
 snippet (Table 1 bar code types, `b` 2-D bar codes, `GW`/`X`/`LS`/`LW`)
 uses a renderer snapshot as its reference, so its tolerance only guards
-against regressions in the covered EPL paths.
+against regressions in the covered EPL paths. Both captures are upright
+image buffers. Only these comparisons disable page inversion. Tests render
+the default printed pages separately and verify a 180° rotation.
+
+### Layout and transforms
+
+The [36 layout jobs](TEST_CORPUS.md#layout-and-transform-fixtures) have a
+zero tolerance. Compare every dot, including whitespace, at native size.
+The ZPL jobs use the 813 × 1626 Labelary canvas with antialiasing. The
+other languages use binary masks. Each reference has a corresponding
+[before and after measurement](../testdata/layout-display/README.md).
+A render error has no pixel count. Decoder detections are reported separately.
 
 ### Labelary FAQ international text
 

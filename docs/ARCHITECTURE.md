@@ -62,6 +62,22 @@ at fractional scene scales. Monochrome PNG uses the printer dot rendering path.
 Both modes store 8-bit grayscale samples. See [Vector output](VECTOR_OUTPUT.md) for
 searchable text, multipage output and fidelity limits.
 
+### Coordinates and transforms
+
+The parser resolves units and persistent settings. A saved ZPL format keeps
+ordered layout steps beside the stored fields. Recall replays these steps on
+the caller's defaults without reparsing counted images or field data.
+A `LabelPosition` identifies which coordinates still depend on preceding
+geometry. The renderer resolves them when the preceding extent is known.
+An explicit zero stays fixed. Translations skip continued axes.
+
+A local transform operates about the field's anchor. The raster and scene
+paths share glyph placement and keep native PDF text where composition
+permits. Width clipping, centering, page inversion and reflection follow
+field placement. The vector PNG backend flips the final samples to keep
+odd margins and fractional scales symmetric. See the
+[low-level position migration](RENDERING_NOTES.md#low-level-rust-positions).
+
 ## The two invariants
 
 ### 1. Calibration lives parser-side

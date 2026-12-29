@@ -1,0 +1,235 @@
+# Label layout, positioning, rotation and mirror
+
+On 36 synthetic jobs, both raster PNG and vector PNG at 1× now match every
+sample of the independent reference pages. For the 33 jobs that already
+rendered, the combined discrepancy falls from **1,600,663 pixels to zero**
+per mode. This includes one unchanged control. Three more jobs now produce
+an image. Their original parse failures have no pixel score.
+
+The left column uses [16abfeb](https://github.com/GOODBOY008/labelize/commit/16abfebd27733116e85c05e05a146c06613643de).
+The right column uses the same bytes, density, antialias setting and paper.
+Each pair shows the same crop. Open the sheet at full size to inspect the dots.
+
+![Seven examples of origin, margin, rotation and reflection fixes](before-after.png)
+
+## Reading the tables
+
+Each score counts unequal grayscale samples across the full page, including
+margins. Ink IoU measures overlap between the original output and the
+reference at a threshold of 128. It reaches 100% for every new output.
+The final links show the full reference and the current rendering side by side.
+The [fixture ledger](../../docs/TEST_CORPUS.md#layout-and-transform-fixtures)
+describes how to recreate the masks. All inputs use 8 dots/mm.
+
+## Command coverage
+
+The [placement tests](../../tests/unit_layout_display.rs) check state,
+coordinates, clipping and transformed bounds in addition to the whole-page
+comparisons below. The following groups also link to earlier checks run with
+this change. Mechanical feed, sensing and calibration are outside the rendered page.
+
+| Group | Commands and settings checked | Additional checks |
+| --- | --- | --- |
+| ZPL page | `^PW`, `^LL`, `^LH`, `^LS`, `^LT`, `^MU`, `^PO`, `^PM`, `^PQ` | [Declared sizes and state](../../tests/unit_zpl_job_options.rs), [mirror and clipping](../../tests/unit_print_mirror.rs) |
+| ZPL field | `^FO` and `^FT` with omitted axes and justification, `^FM`, `^FW`, `^A`, `^FP`, `^FB`, `^TB`, `^GS`, `^BY` and explicit turns | [Field anchors](../../tests/unit_zpl_field_layout.rs), [prior text cases](../text-display/README.md) |
+| ZPL content | `^FR`, `^LR`, `^GF`, `^IM`, `^XG`, `^GB`, `^GC`, `^GD`, `^GE`, `^DF`, `^XF` and `^FN` | [Graphics, reverse and recall](../../tests/unit_graphic_display.rs) |
+| EPL | `q`, `Q`, `R`, `N`, `ZB`, `ZT`, `P`, rotation and reverse on fields | [Parser](../../tests/unit_epl_parser.rs), [rotated cells](../../tests/unit_text_cell_geometry.rs) |
+| TSPL | `SIZE`, `CLS`, `REFERENCE`, `SHIFT`, `DIRECTION`, `REVERSE`, `PRINT`, `TEXT`, `BLOCK`, `BARCODE`, `QRCODE` and `PDF417` | [Parser](../../tests/unit_tspl_parser.rs), [barcode alignment](../../tests/unit_tspl_linear_modes.rs) |
+| CPCL | `PAGE-WIDTH`, `X`, `Y`, `XY`, `MOVE`, `TEMP-MOVE`, `PERSIST`, `ABORT`, `LEFT`, `RIGHT`, `CENTER`, `ROTATE`, vertical fields, font groups, `ML`, `CONCAT`, `EG`, `CG` and `PCX` | [Sessions](../../tests/unit_cpcl_parser.rs), [text](../../tests/unit_text_cell_geometry.rs), [images](../../tests/unit_graphic_display.rs) |
+| DPL | `STX m`, `STX n`, `STX c`, `STX KW`, `STX Kc`, `C`, `R`, `M`, bottom-left anchoring and rotations 1–4 | [Bars, captions and guards](../../tests/unit_linear_printer_modes.rs), [graphics](../../tests/unit_graphic_display.rs) |
+
+## ZPL
+
+The [20 Labelary captures](../unit/zpl-layout-provenance.json) use
+4.005 × 8.01 inches, with antialiasing. Short markers make each endpoint
+visible, including when just one coordinate is omitted. The unchanged
+`layout_recall_page` case checks that explicit page settings still win.
+
+`^FM` selects the first origin for one PDF417 or MicroPDF417 and recognizes
+`e` exclusions. There is no structured append across several positions.
+Other fields ignore `^FM` as specified by the
+[Zebra programming guide, p. 197](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/zpl-zbi2-pg-en.pdf#page=197).
+
+| Source | Behavior | Before (px) | After (px) | Prior ink IoU | Full pair |
+| --- | --- | ---: | ---: | ---: | --- |
+| [`layout_home.zpl`](../unit/layout_home.zpl) | Label home without an explicit origin | 26,999 | 0 | 49.68% | [813 × 1626](../diffs/unit/zpl/layout_home.png) |
+| [`layout_shift.zpl`](../unit/layout_shift.zpl) | Horizontal shifts and label top | 21,456 | 0 | 70.27% | [813 × 1626](../diffs/unit/zpl/layout_shift.png) |
+| [`layout_fractional.zpl`](../unit/layout_fractional.zpl) | Fractional offsets | 136,561 | 0 | 1.62% | [813 × 1626](../diffs/unit/zpl/layout_fractional.png) |
+| [`layout_half_dots.zpl`](../unit/layout_half_dots.zpl) | Negative half dots | 90,950 | 0 | 12.31% | [813 × 1626](../diffs/unit/zpl/layout_half_dots.png) |
+| [`layout_metric.zpl`](../unit/layout_metric.zpl) | Metric and dot units | 8,688 | 0 | 89.70% | [813 × 1626](../diffs/unit/zpl/layout_metric.png) |
+| [`layout_axes.zpl`](../unit/layout_axes.zpl) | Independent X and Y continuation | 71,232 | 0 | 12.00% | [813 × 1626](../diffs/unit/zpl/layout_axes.png) |
+| [`layout_field_turns.zpl`](../unit/layout_field_turns.zpl) | Four field-origin turns | 12,608 | 0 | 71.65% | [813 × 1626](../diffs/unit/zpl/layout_field_turns.png) |
+| [`layout_baseline_turns.zpl`](../unit/layout_baseline_turns.zpl) | Four typeset turns | 12,480 | 0 | 71.90% | [813 × 1626](../diffs/unit/zpl/layout_baseline_turns.png) |
+| [`layout_defaults.zpl`](../unit/layout_defaults.zpl) | Default field orientation | 76,144 | 0 | 19.30% | [813 × 1626](../diffs/unit/zpl/layout_defaults.png) |
+| [`layout_images.zpl`](../unit/layout_images.zpl) | Recalled and inline images | 20,468 | 0 | 50.81% | [813 × 1626](../diffs/unit/zpl/layout_images.png) |
+| [`layout_symbol_edges.zpl`](../unit/layout_symbol_edges.zpl) | Symbol edges and QR quiet zones | 48,182 | 0 | 54.98% | [813 × 1626](../diffs/unit/zpl/layout_symbol_edges.png) |
+| [`layout_multi_origin.zpl`](../unit/layout_multi_origin.zpl) | PDF417 origins and exclusions | 47,136 | 0 | 32.32% | [813 × 1626](../diffs/unit/zpl/layout_multi_origin.png) |
+| [`layout_media.zpl`](../unit/layout_media.zpl) | Late print width | 44,515 | 0 | 23.78% | [813 × 1626](../diffs/unit/zpl/layout_media.png) |
+| [`layout_invert.zpl`](../unit/layout_invert.zpl) | Inversion after clipping | 103,992 | 0 | 0.00% | [813 × 1626](../diffs/unit/zpl/layout_invert.png) |
+| [`layout_mirror.zpl`](../unit/layout_mirror.zpl) | Mirror plus inversion | 147,708 | 0 | 0.00% | [813 × 1626](../diffs/unit/zpl/layout_mirror.png) |
+| [`layout_recall.zpl`](../unit/layout_recall.zpl) | Offsets at recall | 73,984 | 0 | 6.98% | [813 × 1626](../diffs/unit/zpl/layout_recall.png) |
+| [`layout_recall_turn.zpl`](../unit/layout_recall_turn.zpl) | Bound and fixed orientations | 70,914 | 0 | 2.02% | [813 × 1626](../diffs/unit/zpl/layout_recall_turn.png) |
+| [`layout_recall_scale.zpl`](../unit/layout_recall_scale.zpl) | Inherited units and module width | 83,648 | 0 | 1.77% | [813 × 1626](../diffs/unit/zpl/layout_recall_scale.png) |
+| [`layout_recall_nested.zpl`](../unit/layout_recall_nested.zpl) | Nested slots | 41,112 | 0 | 43.26% | [813 × 1626](../diffs/unit/zpl/layout_recall_nested.png) |
+| [`layout_recall_page.zpl`](../unit/layout_recall_page.zpl) | Stored page settings | 0 | 0 | 100.00% | [813 × 1626](../diffs/unit/zpl/layout_recall_page.png) |
+
+## EPL
+
+`ZB` now prints from the opposite edge. `R` clears an earlier `q`
+setting and survives `N`. The three independent monochrome masks test the
+printed sheets. [EPL2 guide, pp. 122, 137, 143 and 170](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/epl2-pm-en.pdf#page=170)
+
+| Source | Behavior | Before (px) | After (px) | Prior ink IoU | Full pair |
+| --- | --- | ---: | ---: | ---: | --- |
+| [`epl_layout_bottom.epl`](../unit/epl_layout_bottom.epl) | Bottom-first feed | 90,126 | 0 | 0.00% | [812 × 1624](../diffs/unit/epl/epl_layout_bottom.png) |
+| [`epl_layout_reference.epl`](../unit/epl_layout_reference.epl) | Margin after width | 114,934 | 0 | 5.35% | [812 × 1624](../diffs/unit/epl/epl_layout_reference.png) |
+| [`epl_layout_width.epl`](../unit/epl_layout_width.epl) | Centered strip | 26,660 | 0 | 45.67% | [812 × 1624](../diffs/unit/epl/epl_layout_width.png) |
+
+## TSPL
+
+`REFERENCE` addresses subsequent fields. `SHIFT` moves the whole buffer,
+including a `REVERSE` region. The QR and PDF417 masks use independent
+encoders. The optional `U` caption uses an approximate 14 × 25 dot font 8
+cell and is checked separately. [TSC manual, pp. 17–20, 83–86, 96 and 101–102](https://fs.tscprinters.com/system/files/31-0000001-00_tspl_tspl2_programming_3_0.pdf#page=119)
+
+| Source | Behavior | Before (px) | After (px) | Prior ink IoU | Full pair |
+| --- | --- | ---: | ---: | ---: | --- |
+| [`tspl_layout_shift.tspl`](../unit/tspl_layout_shift.tspl) | Reference and final shift | 13,036 | 0 | 43.74% | [360 × 240](../diffs/unit/tspl/tspl_layout_shift.png) |
+| [`tspl_layout_mirror.tspl`](../unit/tspl_layout_mirror.tspl) | Odd-page reflection | 18,259 | 0 | 36.19% | [361 × 239](../diffs/unit/tspl/tspl_layout_mirror.png) |
+| [`tspl_layout_qr_grid.tspl`](../unit/tspl_layout_qr_grid.tspl) | Nine QR anchor points | 28,011 | 0 | 10.97% | [480 × 480](../diffs/unit/tspl/tspl_layout_qr_grid.png) |
+| [`tspl_layout_qr_area.tspl`](../unit/tspl_layout_qr_area.tspl) | QR area and whole cells | 23,390 | 0 | 21.17% | [416 × 234](../diffs/unit/tspl/tspl_layout_qr_area.png) |
+| [`tspl_layout_pdf_area.tspl`](../unit/tspl_layout_pdf_area.tspl) | Centered PDF417 turns | 29,824 | 0 | 0.00% | [560 × 560](../diffs/unit/tspl/tspl_layout_pdf_area.png) |
+
+## CPCL
+
+The first two cases previously rejected omitted coordinates, including
+a counted image header with binary data. The other two exercise motion
+and an unshifted retained buffer. Additional tests exercise non-cardinal
+scalable text and heading-dependent alignment. [CPCL for Link-OS, pp. 120–143, 156 and 289](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/cpcl-link-os-pg-en.pdf#page=142)
+
+| Source | Behavior | Before (px) | After (px) | Prior ink IoU | Full pair |
+| --- | --- | ---: | ---: | ---: | --- |
+| [`cpcl_layout_axes.cpcl`](../unit/cpcl_layout_axes.cpcl) | Omitted CPCL coordinates | No image | 0 | — | [360 × 240](../diffs/unit/cpcl/cpcl_layout_axes.png) |
+| [`cpcl_layout_bytes.cpcl`](../unit/cpcl_layout_bytes.cpcl) | Counted graphic data | No image | 0 | — | [208 × 112](../diffs/unit/cpcl/cpcl_layout_bytes.png) |
+| [`cpcl_layout_move.cpcl`](../unit/cpcl_layout_move.cpcl) | Print-time movement | 20,940 | 0 | 34.51% | [360 × 240](../diffs/unit/cpcl/cpcl_layout_move.png) |
+| [`cpcl_layout_persist.cpcl`](../unit/cpcl_layout_persist.cpcl) | Retained buffer | 18,892 | 0 | 19.51% | [360 × 240](../diffs/unit/cpcl/cpcl_layout_persist.png) |
+
+## DPL
+
+The system command sequence in `dpl_layout_page` previously produced no
+label. Reflection about a record column and whole-page rotation are separate
+operations. The two barcode cases use hand-specified Code 39 runs.
+[DPL Class Series 2 programming manual](https://www.id-integration.net/docs/Datamax/Datamax_Programming_CL2_88-2341-01_L.pdf#page=166)
+
+| Source | Behavior | Before (px) | After (px) | Prior ink IoU | Full pair |
+| --- | --- | ---: | ---: | ---: | --- |
+| [`dpl_layout_units.dpl`](../unit/dpl_layout_units.dpl) | Physical offsets | 43,150 | 0 | 12.12% | [812 × 1624](../diffs/unit/dpl/dpl_layout_units.png) |
+| [`dpl_layout_page.dpl`](../unit/dpl_layout_page.dpl) | System-level rotation | No image | 0 | — | [812 × 1624](../diffs/unit/dpl/dpl_layout_page.png) |
+| [`dpl_layout_turns.dpl`](../unit/dpl_layout_turns.dpl) | Bottom-left pivot | 16,128 | 0 | 14.29% | [812 × 1624](../diffs/unit/dpl/dpl_layout_turns.png) |
+| [`dpl_layout_mirror.dpl`](../unit/dpl_layout_mirror.dpl) | Per-record reflection | 18,536 | 0 | 34.92% | [812 × 1624](../diffs/unit/dpl/dpl_layout_mirror.png) |
+
+## Decoded data
+
+ZXing-C++ 2.3.0 found 43 symbols before and 57 after in whole-page scans
+with rotation enabled and downscaling disabled. For every page, new
+formats, raw bytes, orientations and corners match the detections on the
+reference. A decoder can merge duplicates or miss reflected symbols.
+The totals count detections and do not estimate field scan rates.
+
+| Example | Before | After |
+| --- | --- | --- |
+| ZPL `^BC` with implicit home | None | `12345678` |
+| ZPL `^FW` with six Code 128 fields | 3 detected | 6 detected |
+| ZPL `^FM` with `^B7` | None | `HELLO123` |
+| ZPL `^BE` and `^BU` | `4006381333931` and `123456789012` | Same values |
+| TSPL `QRCODE` with nine anchor positions | 4 × `A12` | 9 × `A12` |
+| TSPL `QRCODE` with size constraints | 1 × `A12` | 3 × `A12` |
+| DPL rotation 1–4 | 4 × `A1` | 4 × `A1` |
+
+Each quadrant of the TSPL PDF417 example decodes to `LAYOUT` separately.
+In reading order the angles reported by ZXing change from 0°, 90°, 180°,
+−90° to 0°, −90°, 180°, 90°. Each symbol is centered in its area.
+
+## Broader checks and limits
+
+In a separate sweep of 406 unique synthetic ZPL jobs, 241 had fewer
+pixels differing from Labelary by more than 32 levels and 159 had the
+same count. Six had no comparable image. No comparable job increased.
+Among the 400 comparable outputs, exact matches rose from 131 to 295.
+Residuals include glyph outlines and advances, curve edges, units and
+state across formats. Labelary also moves non-PDF fields with `^FM`,
+unlike the documented scope. Physical printer output was not measured.
+
+## Existing jobs and interfaces
+
+### Fixed-width text
+
+These [tests](../../tests/unit_layout_display.rs) put `H` after 0, 10, 20,
+30 and 40 instances of `I`. The entire final cell must match an isolated
+`H` placed directly at the expected column. The table gives the horizontal
+error of the rightmost ink at column 41. A negative value means left of target.
+
+| Language | Pitch in dots | Old raster | Old vector PNG | Both now |
+| --- | ---: | ---: | ---: | ---: |
+| EPL | 28 | −1 | −1 | 0 |
+| TSPL | 32 | −1 | −2 | 0 |
+| CPCL | 24 | −1 | −1 | 0 |
+| DPL | 24 | −1 | −1 | 0 |
+
+Thirteen local renderer snapshots changed. Twelve include fixed-width text.
+In the [TSPL text snapshot](../unit/tspl_text_styles.tspl) the page also moves
+down 10 dots. Correcting the pitch changes 912 pixels relative to that
+translation. In [DPL artwork](../unit/dpl_2d_graphics.dpl), moving only the
+two QR regions down 64 dots reproduces the new snapshot exactly. The DPL
+homepage example moves its QR down 32 dots. All five homepage previews
+still decode to `000123` for both Code 128 and QR. The [vector snapshots](../vector/README.md)
+cover device pixels and PDFium output, including the reviewed paths in the
+TSPL reverse region and CPCL barcode overlap.
+
+### Previous comparisons
+
+Of 285 existing report rows, 273 keep their scores, five improve and seven
+show a small increase. Correcting the pitch changes the placement of some
+substitute glyphs relative to the older captures. All 12 affected rows
+still pass their original limits. The following changes are in percentage points.
+
+| Job | Before | After | Change | Limit |
+| --- | ---: | ---: | ---: | ---: |
+| [`dpduk`](../diffs/labels/epl/dpduk.png) | 5.290944% | 5.287691% | -0.003253 | 6.50% |
+| [`epl2_showcase`](../diffs/labels/epl/epl2_showcase.png) | 1.329185% | 1.346357% | +0.017172 | 2.00% |
+| [`tspl_real_drybox`](../diffs/unit/tspl/tspl_real_drybox.png) | 6.755000% | 6.732813% | -0.022187 | 8.50% |
+| [`tspl_real_probe_full`](../diffs/unit/tspl/tspl_real_probe_full.png) | 10.908854% | 10.897812% | -0.011042 | 12.50% |
+| [`tspl_real_probe_text`](../diffs/unit/tspl/tspl_real_probe_text.png) | 0.535625% | 0.535000% | -0.000625 | 2.00% |
+| [`tspl_real_sklad`](../diffs/unit/tspl/tspl_real_sklad.png) | 7.291667% | 7.317023% | +0.025356 | 9.00% |
+| [`tspl_real_te210`](../diffs/unit/tspl/tspl_real_te210.png) | 7.147135% | 7.126519% | -0.020616 | 9.00% |
+| [`cpcl_manual_examples`](../diffs/unit/cpcl/cpcl_manual_examples.png) | 13.535880% | 13.540943% | +0.005063 | 15.00% |
+| [`cpcl_real_asset_tag`](../diffs/unit/cpcl/cpcl_real_asset_tag.png) | 18.278750% | 18.295000% | +0.016250 | 18.50% |
+| [`cpcl_real_receipt`](../diffs/unit/cpcl/cpcl_real_receipt.png) | 6.292917% | 6.302083% | +0.009166 | 10.50% |
+| [`cpcl_real_route_label`](../diffs/unit/cpcl/cpcl_real_route_label.png) | 5.788125% | 5.793125% | +0.005000 | 13.00% |
+| [`cpcl_shipping`](../diffs/unit/cpcl/cpcl_shipping.png) | 13.441530% | 13.445561% | +0.004031 | 17.50% |
+
+
+
+The historical `dpduk` and `epl2_showcase` carrier references are upright.
+These two comparisons explicitly disable feed inversion. Separate tests
+verify that each default printed image is the buffer rotated by 180°.
+No existing independent reference or tolerance has changed.
+
+### API compatibility
+
+The CLI, `POST /convert`, Rust, WASM and host JNI tests exercised the same
+raw input files and options as release 1.16.3. The two CPCL errors and
+DPL empty job mentioned above are now accepted. Rust users who create
+or destructure `LabelPosition` exhaustively need the
+[new fields or default tail](../../docs/RENDERING_NOTES.md#low-level-rust-positions).
+
+## Reproduce the checks
+
+```sh
+cargo test --locked --features vector --test unit_layout_display
+cargo test --locked --features vector --test e2e_golden layout_
+cargo test --locked --test e2e_diff_report -- --nocapture
+cargo test --locked --test e2e_golden
+```
+
+[Unit report](../diffs/unit/README.md) · [Reference generator](../unit/generate_layout_references.py) · [Layout notes](../../docs/RENDERING_NOTES.md#page-layout-and-continuation)

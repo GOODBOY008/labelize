@@ -24,6 +24,7 @@ pub(crate) const DETECTION_WORDS: &[&str] = &[
     "BLOCK",
     "BARCODE",
     "QRCODE",
+    "DMATRIX",
     "AZTEC",
     "PDF417",
     "BOX",

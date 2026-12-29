@@ -27,7 +27,7 @@ pub(super) fn resolve_qr_layout(qr: &mut BarcodeQrWithData) {
         && qr.error_correction != H
         && Parser::new(qr.data.as_bytes())
             .all(|run| matches!(run.mode, Mode::Numeric | Mode::Alphanumeric));
-    if !typeset && !boost && !qr.position.right_anchored {
+    if !typeset && !boost {
         return;
     }
     let Some(side) = symbol_modules(&qr.data, qr.error_correction, options) else {
@@ -53,13 +53,6 @@ pub(super) fn resolve_qr_layout(qr: &mut BarcodeQrWithData) {
     let padding = (8 - side % 8) % 8 * qr.barcode.magnification;
     if typeset {
         qr.height = padding;
-    }
-    if qr.position.right_anchored {
-        // The symbol origin reaches the left edge before the extra
-        // byte padding is applied, just as on the typeset height axis.
-        let width = side * qr.barcode.magnification;
-        qr.position.x = qr.position.x.saturating_sub(width).max(0) - padding;
-        qr.position.right_anchored = false;
     }
 }
 

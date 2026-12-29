@@ -110,10 +110,16 @@ impl Case {
                 .expect("DPL reference size");
             return language_goldens::render_evolabel_dpl(source, w, h);
         }
-        if self.suite == "labels" && self.language == Language::Epl {
+        if self.suite == "labels"
+            && self.language == Language::Epl
+            && matches!(self.name, "dpduk" | "epl2_showcase")
+        {
             return render_helpers::render_epl_to_png(
                 source,
                 DrawerOptions {
+                    // Carrier captures show the upright EPL image buffer,
+                    // before feed direction. Unit masks test the printed page.
+                    enable_inverted_labels: false,
                     antialias: false,
                     ..render_helpers::default_options()
                 },

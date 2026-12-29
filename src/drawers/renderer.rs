@@ -12,7 +12,7 @@ use crate::elements::font_face::FontFace;
 use crate::elements::graphic_field::{GraphicField, GraphicFieldMode};
 use crate::elements::label_element::LabelElement;
 use crate::elements::label_info::LabelInfo;
-use crate::elements::label_position::LabelPosition;
+use crate::elements::label_position::{reflected_x, FieldTransform, LabelPosition};
 use crate::elements::line_color::LineColor;
 use crate::elements::text_field::TextField;
 use crate::elements::text_flow::{TextDirection, TextOrigin};
@@ -23,6 +23,7 @@ use super::drawer_state::DrawerState;
 pub(crate) mod barcode_layout;
 mod barcode_raster;
 pub(crate) mod coverage;
+mod glyphs;
 mod saved_images;
 mod shapes;
 use saved_images::RenderContext;
@@ -234,7 +235,10 @@ impl Renderer {
         // before print-width centering / whole-label inversion / mirroring.
         for (x, y, w, h) in invert_regions {
             let (x0, y0) = (x.max(0) as u32, y.max(0) as u32);
-            let (x1, y1) = ((x + w).max(0) as u32, (y + h).max(0) as u32);
+            let (x1, y1) = (
+                x.saturating_add(w).max(0) as u32,
+                y.saturating_add(h).max(0) as u32,
+            );
             let (x1, y1) = (x1.min(canvas.width()), y1.min(canvas.height()));
             for py in y0..y1 {
                 for px in x0..x1 {
@@ -283,7 +287,7 @@ impl Renderer {
         context: &mut RenderContext,
         symbols: &mut barcode_layout::SymbolRegions,
     ) -> Result<(), LabelizeError> {
-        let adjusted = resolve_fixed_origin(element, canvas.height());
+        let adjusted = resolve_field(element, canvas.height(), state);
         let element = adjusted.as_ref().unwrap_or(element);
         if shapes::draw(canvas, element, options.antialias)? {
             return Ok(());
@@ -310,9 +314,16 @@ impl Renderer {
                 } else {
                     0
                 };
-                context
-                    .bitmap(image, options)?
-                    .draw(canvas, image, offset, false);
+                let bitmap = context.bitmap(image, options)?;
+                if !image.page_relative {
+                    bitmap.rows().advance(
+                        &image.position,
+                        (image.magnification_x, image.magnification_y),
+                        canvas.height(),
+                        state,
+                    );
+                }
+                bitmap.draw(canvas, image, offset, false);
                 Ok(())
             }
             LabelElement::Barcode128(_)
@@ -328,9 +339,10 @@ impl Renderer {
             | LabelElement::BarcodeQr(_)
             | LabelElement::Maxicode(_)
             | LabelElement::BarcodeUcpe(_) => {
-                barcode_layout::layout(element, canvas.height(), options)
-                    .map_err(LabelizeError::Render)?
-                    .draw(canvas, symbols);
+                let barcode = barcode_layout::layout(element, canvas.height(), options)
+                    .map_err(LabelizeError::Render)?;
+                barcode.advance(element, state);
+                barcode.draw(canvas, symbols);
                 Ok(())
             }
             _ => Ok(()), // Config/template elements are not drawn
@@ -349,7 +361,17 @@ impl Renderer {
             draw_filled_rect(canvas, x, y, w, h, Rgba([0, 0, 0, 255]));
         }
         for run in field.runs {
-            run.draw(canvas).map_err(LabelizeError::Render)?;
+            if text.position.transform == FieldTransform::None {
+                run.draw(canvas).map_err(LabelizeError::Render)?;
+            } else {
+                glyphs::visit(&run, &text.position, |x, y, color| {
+                    if (0..i64::from(canvas.width())).contains(&x)
+                        && (0..i64::from(canvas.height())).contains(&y)
+                    {
+                        canvas.get_pixel_mut(x as u32, y as u32).blend(&color);
+                    }
+                })?;
+            }
         }
         Ok(())
     }
@@ -457,20 +479,8 @@ impl Renderer {
     }
 
     fn draw_graphic_field(&self, canvas: &mut RgbaImage, gf: &GraphicField) {
-        let data_len = if gf.total_bytes > 0 {
-            (gf.total_bytes as usize).min(gf.data.len())
-        } else {
-            gf.data.len()
-        };
-
-        if gf.row_bytes <= 0 || data_len == 0 {
+        let Some(bitmap) = BitmapRows::of(gf) else {
             return;
-        }
-
-        let bitmap = BitmapRows {
-            data: &gf.data[..data_len],
-            row_bytes: gf.row_bytes as usize,
-            zero_bits_black: gf.zero_bits_black,
         };
         bitmap.draw(
             canvas,
@@ -499,7 +509,32 @@ struct BitmapRows<'a> {
     zero_bits_black: bool,
 }
 
-impl BitmapRows<'_> {
+impl<'a> BitmapRows<'a> {
+    fn of(g: &'a GraphicField) -> Option<Self> {
+        let n = if g.total_bytes > 0 {
+            (g.total_bytes as usize).min(g.data.len())
+        } else {
+            g.data.len()
+        };
+        (g.row_bytes > 0 && n != 0).then_some(Self {
+            data: &g.data[..n],
+            row_bytes: g.row_bytes as usize,
+            zero_bits_black: g.zero_bits_black,
+        })
+    }
+
+    fn advance(
+        &self,
+        position: &LabelPosition,
+        mag: (i32, i32),
+        height: u32,
+        state: &mut DrawerState,
+    ) {
+        let (x, y, w, h, mx, my) = self.placement(position, mag, 0, height);
+        state.auto_pos_x = (x + w * mx) as f64;
+        state.auto_pos_y = (y + h * my) as f64;
+    }
+
     fn placement(
         &self,
         position: &LabelPosition,
@@ -1368,6 +1403,53 @@ fn top_from_bottom(canvas_h: u32, row: i32, height: i32) -> i32 {
     (canvas_h as i32).saturating_sub(row).saturating_sub(height)
 }
 
+/// Resolve omitted axes before converting an anchor to the displayed
+/// top-left corner. Text retains sub-dot advances until glyph placement.
+fn resolve_field(
+    element: &LabelElement,
+    canvas_h: u32,
+    state: &mut DrawerState,
+) -> Option<LabelElement> {
+    use LabelElement::*;
+    let mut placed = None;
+    if !matches!(element, Text(_)) && element.position().is_some_and(|p| p.automatic_position) {
+        let mut field = element.clone();
+        state.resolve(field.position_mut()?);
+        placed = Some(field);
+    }
+    let field = placed.as_ref().unwrap_or(element);
+    let adjusted = resolve_fixed_origin(field, canvas_h).or(placed);
+    let field = adjusted.as_ref().unwrap_or(element);
+    let size = match field {
+        GraphicBox(g) => Some((
+            g.width.max(g.border_thickness),
+            g.height.max(g.border_thickness),
+        )),
+        GraphicCircle(g) => Some((g.circle_diameter, g.circle_diameter)),
+        GraphicEllipse(g) => Some((g.width, g.height)),
+        DiagonalLine(g) => Some((g.width, g.height)),
+        GraphicField(g) => {
+            if let Some(rows) = BitmapRows::of(g) {
+                rows.advance(
+                    &g.position,
+                    (g.magnification_x, g.magnification_y),
+                    canvas_h,
+                    state,
+                );
+            }
+            None
+        }
+        _ => None,
+    };
+    if let Some((w, h)) = size
+        && let Some(pos) = field.position()
+    {
+        state.auto_pos_x = f64::from(pos.x) + f64::from(w);
+        state.auto_pos_y = f64::from(pos.y) + f64::from(h);
+    }
+    adjusted
+}
+
 /// Resolve shapes with known bounds and bottom-of-page text origins once
 /// for raster, vector and coverage. Images and text measure their own fields.
 fn resolve_fixed_origin(element: &LabelElement, canvas_h: u32) -> Option<LabelElement> {
@@ -1485,11 +1567,9 @@ fn adjust_typeset_position(
 ) -> LabelPosition {
     let (width, height) = (dimensions.0 as i32, dimensions.1 as i32);
     let y = if pos.from_bottom {
-        let displayed_height = match ori {
-            FieldOrientation::Rotated90 | FieldOrientation::Rotated270 => width,
-            _ => height,
-        };
-        top_from_bottom(canvas_h, pos.y, displayed_height)
+        // The source bottom-left stays at the requested column and row.
+        // Once turned, this need not be the displayed bottom-left.
+        top_from_bottom(canvas_h, pos.y, 0)
     } else {
         pos.y
     };
@@ -1497,7 +1577,7 @@ fn adjust_typeset_position(
         width,
         height,
         ori,
-        pos.calculate_from_bottom,
+        pos.from_bottom || pos.calculate_from_bottom,
         pos.right_anchored,
     );
     let mut x = pos.x.saturating_sub(dx);

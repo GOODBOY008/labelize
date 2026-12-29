@@ -1,5 +1,6 @@
 use crate::elements::field_alignment::FieldAlignment;
 use crate::elements::field_orientation::FieldOrientation;
+use crate::elements::label_position::LabelPosition;
 use crate::elements::text_field::TextField;
 
 #[derive(Clone)]
@@ -22,39 +23,88 @@ impl DrawerState {
         Self::default()
     }
 
-    pub fn update_automatic_text_position(&mut self, text: &TextField, w: f64) {
-        if !text.position.calculate_from_bottom {
-            return;
-        }
-
-        let x = text.position.x as f64;
-        let y = text.position.y as f64;
-
-        if !text.position.automatic_position {
-            self.auto_pos_x = x;
-            self.auto_pos_y = y;
-        }
-
-        // With the end of the baseline fixed, the continuation point is
-        // at the other end of the field, one advance back along the pen.
-        let w = if text.alignment == FieldAlignment::Right {
-            -w
+    fn anchor(&self, p: &LabelPosition) -> (f64, f64) {
+        let x = if p.follows_x() {
+            self.auto_pos_x
         } else {
-            w
+            f64::from(p.x)
         };
-        match text.font.orientation {
-            FieldOrientation::Rotated90 => self.auto_pos_y += w,
-            FieldOrientation::Rotated180 => self.auto_pos_x -= w,
-            FieldOrientation::Rotated270 => self.auto_pos_y -= w,
-            _ => self.auto_pos_x += w,
+        let y = if p.follows_y() {
+            self.auto_pos_y
+        } else {
+            f64::from(p.y)
+        };
+        (x, y)
+    }
+
+    pub(crate) fn resolve(&self, p: &mut LabelPosition) {
+        let (x, y) = self.anchor(p);
+        p.x = x as i32;
+        p.y = y as i32;
+        p.automatic_position = false;
+    }
+
+    /// Track the other end of the baseline in page coordinates. A typeset
+    /// field gives us one endpoint directly. A page origin gives us a
+    /// corner of the displayed rectangle, even when the pen runs upward.
+    pub(crate) fn advance(
+        &mut self,
+        p: &LabelPosition,
+        orientation: FieldOrientation,
+        right: bool,
+        width: f64,
+        height: f64,
+        ascent: f64,
+    ) {
+        use FieldOrientation::*;
+        let (x, y) = self.anchor(p);
+        let w = if right { -width } else { width };
+        let (dx, dy) = if p.calculate_from_bottom {
+            match orientation {
+                Normal => (w, 0.),
+                Rotated90 => (0., w),
+                Rotated180 => (-w, 0.),
+                Rotated270 => (0., -w),
+            }
+        } else {
+            let (left, end) = if right { (-height, 0.) } else { (0., width) };
+            match orientation {
+                Normal => (w, ascent),
+                Rotated90 => (left + height - ascent, end),
+                Rotated180 => (0., height - ascent),
+                Rotated270 => (left + ascent, width - end),
+            }
+        };
+        self.auto_pos_x = x + dx;
+        self.auto_pos_y = y + dy;
+    }
+
+    pub fn update_automatic_text_position(&mut self, text: &TextField, w: f64) {
+        self.advance_text(text, w, text.font.height);
+    }
+
+    pub(crate) fn advance_text(&mut self, text: &TextField, w: f64, ascent: f64) {
+        self.advance(
+            &text.position,
+            text.font.orientation,
+            text.alignment == FieldAlignment::Right,
+            w,
+            text.font.height,
+            ascent,
+        );
+        // With a left-justified ^FO the pen leaves the cell through
+        // its low edge for I/B. The next dot is just outside the box.
+        // ^FT already names a baseline point in the reading direction.
+        if !text.position.calculate_from_bottom && text.alignment != FieldAlignment::Right {
+            match text.font.orientation {
+                FieldOrientation::Rotated180 => self.auto_pos_x -= 1.,
+                FieldOrientation::Rotated270 => self.auto_pos_y -= 1.,
+                _ => {}
+            }
         }
     }
 
     pub fn get_text_position(&self, text: &TextField) -> (f64, f64) {
-        if text.position.automatic_position {
-            (self.auto_pos_x, self.auto_pos_y)
-        } else {
-            (text.position.x as f64, text.position.y as f64)
-        }
+        self.anchor(&text.position)
     }
 }

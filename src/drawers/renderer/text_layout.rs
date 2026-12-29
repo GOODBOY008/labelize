@@ -609,6 +609,18 @@ impl ResidentMetrics {
             y: font_size,
         };
 
+        // Align the fixed mono matrix to the printer's body width. The
+        // substitute's nominal width ratio can miss the next cell by
+        // several dots on long rows. Field fonts retain their calibrated
+        // advances. Keep the separator in the advance multiplier.
+        if face == FontFace::BitmapMono
+            && face == text.font.face
+            && text.flow.origin != TextOrigin::Field
+        {
+            scale.x = text.font.width as f32 * font.height_unscaled()
+                / font.h_advance_unscaled(font.glyph_id(' '));
+        }
+
         // Compute font ascent for ^FT baseline positioning.
         // Use a ZPL-proportional ascent (~76% of cell height) to match Zebra font metrics,
         // since our substitute TTF fonts have different ascent ratios.
@@ -975,7 +987,17 @@ fn layout(
     // face. The nudge lives in LOCAL text space (pen axis) so it rotates
     // with the field instead of shifting page-space X for R/I/B.
     let pen_x_offset: f32 = face.pen_x_offset() as f32;
-    state.update_automatic_text_position(text, pos_width);
+    state.advance_text(
+        text,
+        pos_width,
+        if f0 {
+            // Quantize the baseline in local dots before reversal. For
+            // example a 22-dot cell has 16 above and 6 below the pen.
+            (f64::from(font_size) * 0.75).floor()
+        } else {
+            f64::from(ascent)
+        },
+    );
 
     let color = Rgba([0, 0, 0, 255]);
 

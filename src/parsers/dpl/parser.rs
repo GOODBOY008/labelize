@@ -2,7 +2,7 @@
 //! shared IR.
 //!
 //! A DPL file is a byte stream of `<STX>` (0x02) system-level commands
-//! (ignored — printer configuration) and `<STX>L` … `E` label formats.
+//! and `<STX>L` … `E` label formats.
 //! Inside a format, configuration lines are a letter plus digits
 //! (`D11`, `Q0002`, `C0050`, …) and print records start with a rotation
 //! digit `1`-`4` followed by the 15-byte header `{a}{b[bb]}{c}{d}{eee}
@@ -18,6 +18,7 @@
 //! frontends.
 
 mod artwork;
+mod placement;
 
 use super::super::linear::LinearField;
 use super::images::{self, ImageBank, StoredImage};
@@ -43,7 +44,7 @@ use crate::elements::font_face::FontFace;
 use crate::elements::graphic_box::GraphicBox;
 use crate::elements::label_element::LabelElement;
 use crate::elements::label_info::LabelInfo;
-use crate::elements::label_position::LabelPosition;
+use crate::elements::label_position::{reflected_x, LabelPosition};
 use crate::elements::line_color::LineColor;
 use crate::elements::maxicode::{Maxicode, MaxicodeWithData};
 use crate::elements::reverse_print::ReversePrint;
@@ -147,13 +148,16 @@ impl DplParser {
                     let first = labels.len();
                     if in_format && !elements.is_empty() {
                         policy.check_count(labels.len() + 1, trace)?;
-                        labels.push(state.to_label(std::mem::take(&mut elements)));
+                        labels.push(
+                            state.take_label(std::mem::take(&mut elements), trace.page(first)),
+                        );
                     }
                     trace.finish(first..labels.len(), start);
                     trace.cursor.opened = Some(start);
                     in_format = true;
                     state.plain_zero = false;
                     state.xor = false;
+                    state.placement.mirror = false;
                     record_no = 0;
                 } else if in_format {
                     // System commands may not appear inside a format; treat
@@ -165,6 +169,8 @@ impl DplParser {
                     state.images.clear();
                 } else if let Some(name) = line.strip_prefix(b"\x02xDG") {
                     state.images.remove(images::image_name(name)?);
+                } else {
+                    state.configure(&line[1..]);
                 }
                 continue;
             }
@@ -191,7 +197,9 @@ impl DplParser {
                     let first = labels.len();
                     if !elements.is_empty() {
                         policy.check_count(labels.len() + 1, trace)?;
-                        labels.push(state.to_label(std::mem::take(&mut elements)));
+                        labels.push(
+                            state.take_label(std::mem::take(&mut elements), trace.page(first)),
+                        );
                     }
                     trace.finish(first..labels.len(), end);
                     in_format = false;
@@ -210,8 +218,8 @@ impl DplParser {
         }
         if in_format && !elements.is_empty() {
             policy.check_count(labels.len() + 1, trace)?;
-            trace.finish(labels.len()..labels.len() + 1, dpl_data.len());
-            labels.push(state.to_label(elements));
+            labels.push(state.take_label(elements, trace.page(labels.len())));
+            trace.finish(labels.len() - 1..labels.len(), dpl_data.len());
         }
         Ok(labels)
     }
@@ -224,9 +232,7 @@ struct DplState {
     metric: bool,
     plain_zero: bool,
     xor: bool,
-    /// Column offset (`Cnnnn`) and row offset (`Rnnnn`), in units.
-    column_offset: f64,
-    row_offset: f64,
+    placement: placement::Placement,
 }
 
 impl DplState {
@@ -238,8 +244,7 @@ impl DplState {
             metric: false,
             plain_zero: false,
             xor: false,
-            column_offset: 0.0,
-            row_offset: 0.0,
+            placement: placement::Placement::default(),
         }
     }
 
@@ -255,18 +260,6 @@ impl DplState {
 
     fn dots(&self, units: f64) -> i32 {
         (self.mm(units) * self.dpmm).round() as i32
-    }
-
-    fn to_label(&self, elements: Vec<LabelElement>) -> LabelInfo {
-        LabelInfo {
-            mirrored: false,
-            print_width: 0,
-            inverted: false,
-            // DPL declares no in-band label size (the printer config does).
-            label_width_mm: None,
-            label_height_mm: None,
-            elements,
-        }
     }
 }
 
@@ -307,8 +300,8 @@ fn parse_record(
     let row = parse_units(&line[7 + shift..11 + shift])?;
     let col = parse_units(&line[11 + shift..15 + shift])?;
     let position = LabelPosition {
-        x: state.dots(col + state.column_offset),
-        y: state.dots(row + state.row_offset),
+        x: state.column(col),
+        y: state.row(row),
         from_bottom: true,
         ..Default::default()
     };
@@ -317,17 +310,37 @@ fn parse_record(
         orientation,
         c: line[2 + shift],
         d: line[3 + shift],
-        eee: eee.clone(),
-        position: position.clone(),
+        eee,
+        position,
         rest: line
             .get(data_start..)
             .ok_or("DPL record missing byte count")?,
     };
-    let rest = ctx.rest;
+    let start = elements.len();
+    parse_field(state, elements, ctx, line)?;
+    if state.placement.mirror {
+        placement::mirror(&mut elements[start..], state.column(col));
+    }
+    Ok(())
+}
 
+fn parse_field(
+    state: &mut DplState,
+    elements: &mut Vec<LabelElement>,
+    ctx: RecordCtx<'_>,
+    line: &[u8],
+) -> Result<(), String> {
+    let b = line[1];
+    let RecordCtx {
+        orientation,
+        ref eee,
+        rest,
+        ..
+    } = ctx;
+    let position = ctx.position.clone();
     // Scalable fonts carry two optional 4-char size fields before data.
-    if b == b'9' && starts_with_scalable_id(&eee) {
-        let mut font = scalable_size_fields(state, &eee, rest)?;
+    if b == b'9' && starts_with_scalable_id(eee) {
+        let mut font = scalable_size_fields(state, eee, rest)?;
         font.orientation = orientation;
         font.width *= super::fonts::text_multiplier(ctx.c);
         font.height *= super::fonts::text_multiplier(ctx.d);
@@ -401,7 +414,7 @@ fn parse_record(
             Ok(())
         }
         b'9' => {
-            let font = smooth_text_font(state, &eee, ctx.c, ctx.d, orientation);
+            let font = smooth_text_font(state, eee, ctx.c, ctx.d, orientation);
             let data = record_data(rest);
             if data.is_empty() {
                 return Ok(());
@@ -1154,22 +1167,23 @@ fn parse_config(state: &mut DplState, line: &[u8]) -> Result<(), String> {
     match line[0] {
         b'A' => state.xor = arg == "1",
         b'z' => state.plain_zero = true,
+        b'M' if arg.is_empty() => state.placement.mirror = !state.placement.mirror,
         b'm' => state.metric = true,
         b'n' => state.metric = false,
         b'C' => {
             if let Ok(v) = arg.parse::<f64>() {
-                state.column_offset = v;
+                state.placement.column_mm = state.mm(v);
             }
         }
         b'R' => {
             if let Ok(v) = arg.parse::<f64>() {
-                state.row_offset = v;
+                state.placement.row_mm = state.mm(v);
             }
         }
         // Tnn is handled by the shared byte cursor.
         // Device behaviour / printer state with no drawable effect:
         // D (dot size), Q (quantity), speeds P/S/f/p, heat H, cut :/c,
-        // per-field mirror M, font attributes F, symbol set y,
+        // font attributes F, symbol set y,
         // counters + - ^, registers G, replacements U.
         _ => {}
     }
@@ -1255,7 +1269,15 @@ impl<'a> DplCursor<'a> {
         let terminator = if field { self.field_terminator } else { b'\r' };
         // These commands have fixed lengths and can directly precede a download.
         let fixed = match remaining {
-            [0x01, b'D', ..] | [0x02, b'Q', ..] if !self.in_format => Some(2),
+            [0x01, b'D', ..] | [0x02, b'Q' | b'm' | b'n' | b'L', ..] if !self.in_format => Some(2),
+            [0x02, b'c' | b'M', digits @ ..]
+                if !self.in_format
+                    && digits
+                        .get(..4)
+                        .is_some_and(|n| n.iter().all(u8::is_ascii_digit)) =>
+            {
+                Some(6)
+            }
             [0x02, b'q', bank, ..] if !self.in_format && bank.is_ascii_alphabetic() => Some(3),
             _ => None,
         };

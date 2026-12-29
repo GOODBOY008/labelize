@@ -26,14 +26,23 @@ pub(super) fn encode(
     let mut pixmap = Pixmap::new(w, h)
         .ok_or_else(|| LabelizeError::Render("could not allocate output canvas".into()))?;
     pixmap.fill(tiny_skia::Color::WHITE);
-    draw_ops(
-        &scene.ops,
-        &mut pixmap,
-        Transform::from_scale(scale as f32, scale as f32),
-        None,
-        options.antialias,
-    )?;
-    let samples: Vec<u8> = pixmap
+    // Where the far page edge lands on a device pixel, cancel the
+    // group's reflection during scan conversion and flip the finished
+    // samples. Opposite winding or traversal can otherwise round coverage
+    // differently. Fractional edge pixels stay in the scene transform.
+    let flip_x = scene.page_flip.0 && f64::from(scene.width) * scale == f64::from(w);
+    let flip_y = scene.page_flip.1 && f64::from(scene.height) * scale == f64::from(h);
+    let factor = scale as f32;
+    let transform = Transform::from_row(
+        if flip_x { -factor } else { factor },
+        0.,
+        0.,
+        if flip_y { -factor } else { factor },
+        if flip_x { w as f32 } else { 0. },
+        if flip_y { h as f32 } else { 0. },
+    );
+    draw_ops(&scene.ops, &mut pixmap, transform, None, options.antialias)?;
+    let mut samples: Vec<u8> = pixmap
         .pixels()
         .iter()
         .map(|p| {
@@ -47,6 +56,14 @@ pub(super) fn encode(
             }
         })
         .collect();
+    if flip_y {
+        samples.reverse();
+    }
+    if flip_x != flip_y {
+        for row in samples.chunks_exact_mut(w as usize) {
+            row.reverse();
+        }
+    }
     let mut out = Vec::new();
     {
         let mut encoder = png::Encoder::new(&mut out, w, h);
@@ -174,14 +191,7 @@ fn draw_ops(
                                 ..Default::default()
                             };
                             paint.set_color_rgba8(g.color[0], g.color[1], g.color[2], g.color[3]);
-                            let local = Transform::from_row(
-                                g.glyph.scale.x / font.height_unscaled(),
-                                0.0,
-                                0.0,
-                                -g.glyph.scale.y / font.height_unscaled(),
-                                g.glyph.position.x + g.x as f32,
-                                g.glyph.position.y + g.y as f32,
-                            );
+                            let local = glyphs::placement(&font, g);
                             pixmap.fill_path(
                                 &path,
                                 &paint,

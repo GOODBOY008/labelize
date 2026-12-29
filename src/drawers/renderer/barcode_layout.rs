@@ -48,10 +48,50 @@ impl BarcodePart {
 pub(crate) struct BarcodeLayout {
     height: u32,
     dpmm: i32,
+    /// Retail guards extend past the baseline without moving it.
+    data_height: Option<u32>,
     pub parts: Vec<BarcodePart>,
 }
 
 impl BarcodeLayout {
+    /// Use the encoded bar dimensions for continuation. Captions can be
+    /// wider or taller than the symbol and do not extend its baseline.
+    pub(super) fn advance(&self, element: &LabelElement, state: &mut DrawerState) {
+        if let Some(p) = element.position()
+            && let Some(BarcodePart::Symbol {
+                image,
+                position,
+                orientation,
+            }) = self
+                .parts
+                .iter()
+                .find(|part| matches!(part, BarcodePart::Symbol { .. }))
+        {
+            let (w, h) = image.dimensions();
+            if let LabelElement::BarcodeQr(qr) = element {
+                let border = 4 * qr.barcode.magnification;
+                // Advance to the symbol edge, not the transparent quiet zone.
+                let dx = if p.right_anchored {
+                    border
+                } else {
+                    w as i32 - border
+                };
+                state.auto_pos_x = f64::from(position.x) + f64::from(dx);
+                state.auto_pos_y = f64::from(position.y) + f64::from(h as i32 - border);
+                return;
+            }
+            let h = self.data_height.unwrap_or(h);
+            state.advance(
+                p,
+                *orientation,
+                p.right_anchored,
+                w.into(),
+                h.into(),
+                h.into(),
+            );
+        }
+    }
+
     fn height(&self) -> u32 {
         self.height
     }
@@ -107,6 +147,7 @@ pub(crate) fn layout(
     let mut canvas = BarcodeLayout {
         height,
         dpmm: options.dpmm,
+        data_height: None,
         parts: Vec::new(),
     };
     match element {
@@ -139,6 +180,37 @@ pub(crate) fn layout(
         LabelElement::BarcodeQr(b) => draw_barcode_qr(&mut canvas, b, options)?,
         LabelElement::Maxicode(b) => draw_maxicode(&mut canvas, b, options.dpmm)?,
         _ => return Err("expected a barcode element".into()),
+    }
+    if let Some(p) = element.position()
+        && p.transform == FieldTransform::MirrorX
+    {
+        // Symbols are stored in encoder orientation, captions in page
+        // orientation. Their left edges must move around the same axis.
+        for part in &mut canvas.parts {
+            match part {
+                BarcodePart::Symbol {
+                    image,
+                    position,
+                    orientation,
+                } => {
+                    let width = match orientation {
+                        FieldOrientation::Rotated90 | FieldOrientation::Rotated270 => {
+                            image::imageops::flip_vertical_in_place(image);
+                            image.height()
+                        }
+                        _ => {
+                            image::imageops::flip_horizontal_in_place(image);
+                            image.width()
+                        }
+                    };
+                    position.x = reflected_x(p.x, position.x, width as i32);
+                }
+                BarcodePart::Text { raster, x, .. } => {
+                    image::imageops::flip_horizontal_in_place(raster);
+                    *x = reflected_x(p.x, *x, raster.width() as i32);
+                }
+            }
+        }
     }
     Ok(canvas)
 }
@@ -404,6 +476,7 @@ fn place_retail_bars(
     position: &LabelPosition,
     orientation: FieldOrientation,
 ) -> LabelPosition {
+    canvas.data_height = Some(data_height);
     let height = if position.from_bottom {
         img.height()
     } else {
@@ -979,21 +1052,24 @@ fn draw_barcode_qr(
 
     let orientation = bc.barcode.orientation;
     let side = img.width() - 2 * quiet_zone_px as u32;
-    let mut origin = if bc.position.from_bottom {
-        // Bottom-of-page origins include the transparent border.
-        adjust_image_typeset_position(&img, &bc.position, orientation, canvas.height())
-    } else {
-        adjust_typeset_position((side, side), &bc.position, orientation, canvas.height())
-    };
+    let mut origin =
+        adjust_typeset_position((side, side), &bc.position, orientation, canvas.height());
+    if bc.position.right_anchored {
+        // Apply the byte padding after clamping the module area. Waiting
+        // until here preserves a continued X coordinate and its direction.
+        let module = bc.barcode.magnification.max(1);
+        let padding = (8 - (side as i32 / module) % 8) % 8 * module;
+        origin.x = origin.x.saturating_sub(padding);
+    }
     if bc.position.calculate_from_bottom {
-        origin.y -= bc.height;
+        origin.y = origin.y.saturating_sub(bc.height);
     } else {
-        origin.y += bc.height;
+        origin.y = origin.y.saturating_add(bc.height);
     }
     // The field origin locates the symbol modules. The transparent border
     // extends four modules beyond them on every side in every orientation.
-    origin.x -= quiet_zone_px;
-    origin.y -= quiet_zone_px;
+    origin.x = origin.x.saturating_sub(quiet_zone_px);
+    origin.y = origin.y.saturating_sub(quiet_zone_px);
     overlay_with_rotation(canvas, &img, &origin, orientation);
     Ok(())
 }

@@ -71,8 +71,8 @@ pub(super) fn shape(
         let (mut left, mut right, mut bottom, mut top) =
             (position.x, position.x, position.y, position.y);
         for point in data.as_chunks::<8>().0 {
-            let x = state.dots(decimal(&point[4..])? + state.column_offset);
-            let y = state.dots(decimal(&point[..4])? + state.row_offset);
+            let x = state.column(decimal(&point[4..])?);
+            let y = state.row(decimal(&point[..4])?);
             left = left.min(x);
             right = right.max(x);
             top = top.max(y);
