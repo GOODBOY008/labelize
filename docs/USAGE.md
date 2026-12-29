@@ -311,7 +311,8 @@ It includes the page number, format, copy, geometry, output pixels, findings
 and counts. A whole barcode outside the printable area increments
 `analysis.summary.outside_barcodes`, even when other ink is visible.
 Read the counts as well as the examples. Each page has at most 64 examples
-and `omitted` counts findings beyond the detail budget. The older `warnings`
+and `omitted` counts findings beyond the detail budget. Capture rejects
+a job with `limit.exceeded` if a warning cannot be retained. The older `warnings`
 list excludes informational messages. When available, `error_bytes` gives the
 zero-based, end-exclusive source range of a rejected job.
 
@@ -329,6 +330,18 @@ counts distinct source fields, while `capacity_barcodes` counts all affected
 instances including copies. If visible content remains on each affected
 page, the printer shows an approximate preview and adds a warning. A preview
 is not evidence that all requested barcodes were printed.
+
+Inspect `quality` for the same [barcode checks](tutorials/rust-library.md#check-printed-barcode-dots)
+as the Rust SDK. Version 1 includes the current `page` and totals for
+`warnings`, `damaged_barcodes`, `missing_barcodes` and `uncertain_barcodes`.
+A job total can include earlier pages no longer in history. For example,
+`barcode.occluded` identifies actual changed dots in a symbol.
+`barcode.quiet_zone_intrusion` identifies ink in its scanning margin.
+`barcode.caption_occluded` concerns human-readable text, and
+`barcode.uncertain` calls for a closer look at a grayscale conflict.
+`command.approximate` gives the affected command and original byte range.
+Check `analysis` for clipping, including a partially cut barcode.
+The capture service only provides previews and diagnostics.
 
 When capacity loss leaves a page blank, the printer rejects the whole job.
 The entry keeps `error_code: "job.invalid"` for existing readers and adds
