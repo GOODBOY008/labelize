@@ -13,7 +13,7 @@
 //! questions listed in the PR description; unknown or ambiguous syntax
 use super::super::retail::Retail;
 /// errors out instead of silently misrendering.
-use super::{aztec, quoted};
+use super::{aztec, download, quoted};
 use crate::elements::barcode_128::{Barcode128, Barcode128WithData};
 use crate::elements::barcode_2of5::{Barcode2of5, Barcode2of5WithData};
 use crate::elements::barcode_39::{Barcode39, Barcode39WithData};
@@ -38,6 +38,7 @@ use crate::elements::reverse_print::ReversePrint;
 use crate::elements::text_alignment::TextAlignment;
 use crate::elements::text_field::TextField;
 use crate::elements::text_flow::{TextFit, TextFlow, TextOrigin};
+use crate::parsers::graphics;
 use crate::parsers::text_encoding::TextEncoding;
 
 pub struct TsplParser {
@@ -97,6 +98,9 @@ impl TsplParser {
             trace.cursor.at(Some(labels.len() + 1), start..end);
             offset = end;
             match command {
+                TsplCommand::Download(file) => file
+                    .store(tspl_data, &mut state.images)
+                    .map_err(|e| trace.cursor.command_error(e))?,
                 TsplCommand::Line(line) => {
                     let before = labels.len();
                     self.parse_line(&line, &mut state, &mut labels, policy, trace, end)?;
@@ -176,13 +180,34 @@ impl TsplParser {
             "TEXT" | "BLOCK" => parse_text(line, &name, state, self.dpmm),
             "BAR" => parse_bar(line, state),
             "BOX" => parse_box(line, state),
+            "DIAGONAL" => parse_diagonal(line, state),
             "CIRCLE" => parse_circle(line, state),
             "ELLIPSE" => parse_ellipse(line, state),
             "ERASE" => parse_region_box(line, state, LineColor::White, false),
             "REVERSE" => parse_reverse_region(line, state),
             "BARCODE" => parse_barcode(line, state),
             "DMATRIX" => parse_dmatrix(line, state),
-            "PUTPCX" | "PUTBMP" => Err(format!("unsupported TSPL command {}", name)),
+            "PUTPCX" | "PUTBMP" | "PUTPNG" => {
+                let args = command_args(line, &name);
+                let [x, y, file, ..] = args.as_slice() else {
+                    return Err(format!("TSPL {name} requires x, y and filename"));
+                };
+                if name == "PUTBMP" && args.get(3).is_some_and(|v| !v.is_empty() && v != "1") {
+                    return Err("TSPL PUTBMP supports monochrome output only".into());
+                }
+                let position = state.position(
+                    parse_i32_arg(x).ok_or("Invalid image x")?,
+                    parse_i32_arg(y).ok_or("Invalid image y")?,
+                );
+                let image = download::recall(&mut state.images, file)
+                    .map_err(|e| trace.cursor.command_error(e))?;
+                state
+                    .elements
+                    .push(LabelElement::GraphicField(graphics::field(image, position)));
+                Ok(())
+            }
+            "KILL" => download::kill(&mut state.images, &command_args(line, &name))
+                .map_err(|e| trace.cursor.command_error(e)),
             _ => Ok(()),
         }
     }
@@ -234,6 +259,7 @@ impl TsplParser {
 }
 
 struct TsplState {
+    images: graphics::ImageStore,
     encoding: TextEncoding,
     elements: Vec<LabelElement>,
     reference_x: i32,
@@ -244,6 +270,7 @@ struct TsplState {
     label_width_mm: Option<f64>,
     label_height_mm: Option<f64>,
     inverted: bool,
+    mirrored: bool,
 }
 
 impl TsplState {
@@ -251,6 +278,7 @@ impl TsplState {
         Self {
             elements: Vec::new(),
             encoding: TextEncoding::default(),
+            images: graphics::ImageStore::default(),
             reference_x: 0,
             reference_y: 0,
             shift_x: 0,
@@ -259,13 +287,16 @@ impl TsplState {
             label_width_mm: None,
             label_height_mm: None,
             inverted: false,
+            mirrored: false,
         }
     }
 
     fn position(&self, x: i32, y: i32) -> LabelPosition {
         LabelPosition {
-            x: x + self.reference_x + self.shift_x,
-            y: y + self.reference_y + self.shift_y,
+            x: x.saturating_add(self.reference_x)
+                .saturating_add(self.shift_x),
+            y: y.saturating_add(self.reference_y)
+                .saturating_add(self.shift_y),
             ..Default::default()
         }
     }
@@ -278,7 +309,7 @@ impl TsplState {
 
     fn to_label(&self) -> LabelInfo {
         LabelInfo {
-            mirrored: false,
+            mirrored: self.mirrored,
             print_width: 0,
             inverted: self.inverted,
             label_width_mm: self.label_width_mm,
@@ -289,6 +320,7 @@ impl TsplState {
 }
 
 enum TsplCommand {
+    Download(download::Download),
     Line(String),
     Aztec { args: Vec<i32>, data: Vec<u8> },
     Bitmap { header: String, data: Vec<u8> },
@@ -306,6 +338,11 @@ fn read_command(
     let token_end = first_token_end(data, line_start);
     let token = String::from_utf8_lossy(&data[line_start..token_end]).to_uppercase();
 
+    if token == "DOWNLOAD" {
+        let file = download::layout(data, token_end)?;
+        let end = file.payload.end;
+        return Ok((TsplCommand::Download(file), end));
+    }
     if token == "AZTEC" {
         let input = aztec::split(data, token_end)?;
         return Ok((
@@ -680,6 +717,7 @@ fn parse_direction(line: &str, state: &mut TsplState) -> Result<(), String> {
     let args = command_args(line, "DIRECTION");
     if let Some(v) = args.first().and_then(|arg| parse_i32_arg(arg)) {
         state.inverted = v == 0;
+        state.mirrored = args.get(1).and_then(|arg| parse_i32_arg(arg)) == Some(1);
     }
     Ok(())
 }
@@ -840,31 +878,38 @@ fn parse_box(line: &str, state: &mut TsplState) -> Result<(), String> {
     let x_end = parse_i32_arg(&args[2]).unwrap_or(x);
     let y_end = parse_i32_arg(&args[3]).unwrap_or(y);
     let thickness = parse_i32_arg(&args[4]).unwrap_or(1).max(1);
-    // TSPL's corner radius is a dot radius; the IR's corner_rounding is the
-    // Zebra-style 1-8 fraction of half the shorter side. Convert, clamping
-    // like ^GB does.
     let radius = args
         .get(5)
         .and_then(|arg| parse_i32_arg(arg))
         .unwrap_or(0)
         .max(0);
-    let width = (x_end - x).abs().max(thickness);
-    let height = (y_end - y).abs().max(thickness);
-    let corner_rounding = if radius > 0 {
-        ((radius as f64 * 16.0) / width.min(height) as f64).round() as i32
-    } else {
-        0
-    }
-    .clamp(0, 8);
+    let (left, top) = (x.min(x_end), y.min(y_end));
     state.elements.push(LabelElement::GraphicBox(GraphicBox {
         reverse_print: ReversePrint::default(),
-        position: state.position(x, y),
-        width,
-        height,
+        position: state.position(left, top),
+        width: x.max(x_end).saturating_sub(left).max(thickness),
+        height: y.max(y_end).saturating_sub(top).max(thickness),
         border_thickness: thickness,
-        corner_rounding,
+        corner_rounding: -radius,
         line_color: LineColor::Black,
     }));
+    Ok(())
+}
+
+fn parse_diagonal(line: &str, state: &mut TsplState) -> Result<(), String> {
+    let args = command_args(line, "DIAGONAL");
+    let [x1, y1, x2, y2, thickness] = args.as_slice() else {
+        return Err("TSPL DIAGONAL requires two endpoints and a thickness".into());
+    };
+    let number = |arg: &str| parse_i32_arg(arg).ok_or("Invalid TSPL DIAGONAL coordinate");
+    let (x1, y1, x2, y2) = (number(x1)?, number(y1)?, number(x2)?, number(y2)?);
+    let position = state.position(x1.min(x2), y1.min(y2));
+    state.elements.push(super::super::graphics::segment(
+        position,
+        (x1, y1),
+        (x2, y2),
+        number(thickness)?.max(1),
+    ));
     Ok(())
 }
 

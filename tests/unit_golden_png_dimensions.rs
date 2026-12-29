@@ -19,21 +19,14 @@ const UNIT_HEIGHT_RENDERER: u32 = 1626;
 /// 8 dpmm, rounding up like the renderer's mm→px conversion. TSPL goldens
 /// are SIZE-driven rather than the fixed Labelary canvas.
 fn tspl_fixture_dims(path: &std::path::Path) -> Option<(u32, u32)> {
-    let content = std::fs::read_to_string(path).ok()?;
-    for line in content.lines() {
-        let line = line.trim();
-        if !line.to_ascii_uppercase().starts_with("SIZE") {
-            continue;
-        }
-        let labels = render_helpers::parse_tspl(content.as_bytes());
-        let label = labels.first()?;
-        let dpmm = 8.0_f64;
-        let w = label.label_width_mm? * dpmm;
-        let h = label.label_height_mm? * dpmm;
-        // Renderer conversion: canvas = ceil(mm × dpmm).
-        return Some((w.ceil() as u32, h.ceil() as u32));
-    }
-    None
+    // BITMAP and DOWNLOAD carry binary data, including possible newlines
+    // and bytes that are not UTF-8. Let the counted parser find SIZE.
+    let content = std::fs::read(path).ok()?;
+    let labels = render_helpers::parse_tspl(&content);
+    let label = labels.first()?;
+    let w = label.label_width_mm? * 8.;
+    let h = label.label_height_mm? * 8.;
+    Some((w.ceil() as u32, h.ceil() as u32))
 }
 
 /// Compute the canvas a `.cpcl` fixture implies from its header height and

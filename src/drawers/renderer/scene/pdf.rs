@@ -97,6 +97,25 @@ fn first_text_line(op: &Op) -> Option<usize> {
     }
 }
 
+// PDFium can round a solid rectangle outward by one device pixel. Use
+// the same bias on a painted field and its opaque mask. Otherwise a
+// floating-point translation can leave a hairline outside an erased edge.
+fn solid_rect(surface: &mut Surface<'_>, r: Rect, color: u8) -> Result<(), LabelizeError> {
+    let inner = Rect::from_ltrb(
+        r.left() + EDGE_GUARD,
+        r.top() + EDGE_GUARD,
+        r.right() - EDGE_GUARD,
+        r.bottom() - EDGE_GUARD,
+    )
+    .unwrap_or(r);
+    surface.set_fill(Some(Fill {
+        paint: krilla::color::rgb::Color::new(color, color, color).into(),
+        ..Fill::default()
+    }));
+    surface.draw_path(&pdf_path(&PathBuilder::from_rect(inner))?);
+    Ok(())
+}
+
 fn draw_ops(
     ops: &[Op],
     surface: &mut Surface<'_>,
@@ -120,18 +139,8 @@ fn draw_ops(
                 }));
                 surface.draw_path(&pdf_path(path)?);
             }
-            Op::TextBackground(r) => {
-                // PDFium can round a solid backing outward by a device
-                // pixel, leaving a black hairline beyond the white glyphs.
-                let inner = Rect::from_ltrb(
-                    r.left() + EDGE_GUARD,
-                    r.top() + EDGE_GUARD,
-                    r.right() - EDGE_GUARD,
-                    r.bottom() - EDGE_GUARD,
-                )
-                .unwrap_or(*r);
-                surface.set_fill(Some(Fill::default()));
-                surface.draw_path(&pdf_path(&PathBuilder::from_rect(inner))?);
+            Op::SolidRect { bounds, color } => {
+                solid_rect(surface, *bounds, *color)?;
             }
             Op::Image { image, x, y } => {
                 surface.push_transform(&PdfTransform::from_translate(*x, *y));
@@ -139,14 +148,10 @@ fn draw_ops(
                     // Local image resampling can change entire rows/columns
                     // even with Interpolate=false. Bilevel pixels have exact
                     // geometry: paint their background once, then their ink.
-                    surface.set_fill(Some(Fill {
-                        paint: krilla::color::rgb::Color::new(255, 255, 255).into(),
-                        ..Fill::default()
-                    }));
-                    surface.draw_path(&pdf_path(&PathBuilder::from_rect(
+                    let bounds =
                         Rect::from_xywh(0.0, 0.0, image.width() as f32, image.height() as f32)
-                            .ok_or_else(|| LabelizeError::Render("empty image".into()))?,
-                    ))?);
+                            .ok_or_else(|| LabelizeError::Render("empty image".into()))?;
+                    solid_rect(surface, bounds, 255)?;
                     surface.set_fill(Some(Fill::default()));
                     for path in paths {
                         surface.draw_path(&path);

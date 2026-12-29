@@ -11,6 +11,7 @@
 pub mod cpcl;
 pub mod dpl;
 pub mod epl;
+mod graphics;
 mod linear;
 mod qr_segments;
 mod retail;

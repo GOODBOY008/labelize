@@ -5,6 +5,7 @@
 # The ZPL capture manifest hashes the exact bytes sent to Labelary.
 /testdata/unit/zpl_spec_*.zpl text eol=lf
 /testdata/unit/text_*.zpl text eol=lf
+/testdata/unit/graphic_*.zpl text eol=lf
 
 # Trailing spaces in CONCAT runs advance the next span in the preceding font.
 /testdata/unit/cpcl_text_groups.cpcl text eol=lf whitespace=-blank-at-eol
@@ -13,6 +14,11 @@
 /testdata/unit/zpl_binary_graphics.zpl binary
 /testdata/unit/cpcl_spec_cg.cpcl binary
 /testdata/unit/epl_spec_gw.epl binary
+/testdata/unit/*_graphic_files.* binary
+/testdata/unit/tspl_graphic_modes.tspl binary
+/testdata/unit/cpcl_graphic_vertical.cpcl binary
+/testdata/unit/cpcl_graphic_pcx.cpcl binary
+/testdata/unit/dpl_graphic_*.dpl binary
 /testdata/invalid/usps_apo_truncated.zpl binary
 
 # This DPL fixture uses literal CR record separators and a final CRLF.

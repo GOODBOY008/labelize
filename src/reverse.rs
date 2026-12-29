@@ -234,15 +234,14 @@ pub fn tspl_from_image_bytes(
 }
 
 /// Pack an encoded image for frontends that store monochrome graphics.
-pub(crate) fn packed_image(bytes: &[u8]) -> Result<(usize, Vec<u8>), crate::job::ScanError> {
+pub(crate) fn packed_image(bytes: &[u8]) -> Result<InkBitmap, crate::job::ScanError> {
     let image = read_image(bytes).map_err(|error| match error {
         ImageFailure::Limit(_) => {
             crate::job::ScanError::Limit("Downloaded image exceeds decoding limits")
         }
         ImageFailure::Invalid(e) => crate::job::ScanError::Invalid(e.to_string()),
     })?;
-    let bitmap = ink_bitmap(&image, &ReverseOptions::default()).map_err(|e| e.to_string())?;
-    Ok((bitmap.row_bytes, bitmap.bits))
+    ink_bitmap(&image, &ReverseOptions::default()).map_err(|e| e.to_string().into())
 }
 
 enum ImageFailure {
@@ -298,11 +297,12 @@ fn read_image(bytes: &[u8]) -> Result<RgbaImage, ImageFailure> {
 
 /// The binarized image: rows packed MSB-first with a set bit = ink, each row
 /// zero-padded (paper) to a byte boundary.
-struct InkBitmap {
-    width: u32,
-    height: u32,
-    row_bytes: usize,
-    bits: Vec<u8>,
+#[derive(Clone)]
+pub(crate) struct InkBitmap {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) row_bytes: usize,
+    pub(crate) bits: Vec<u8>,
 }
 
 fn ink_bitmap(image: &RgbaImage, options: &ReverseOptions) -> Result<InkBitmap, LabelizeError> {

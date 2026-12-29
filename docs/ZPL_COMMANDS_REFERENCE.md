@@ -475,16 +475,16 @@ for digit-only byte input, legacy separators and correction-level selection.
 - `^GC` - Graphic circle
 - `^GD` - Graphic diagonal
 - `^GE` - Graphic ellipse
-- `^GF` - Graphic field: ASCII/hex and counted binary (`B`) payloads
+- `^GF` accepts ASCII hex, repeated rows, `:B64:`, `:Z64:` and counted binary (`B`) data
 - `^GS` - Graphic symbol
 
 ### Storage
-- `~DG` - Download graphic
+- `~DG` downloads a bitmap as hex, compressed ASCII rows, `:B64:` or `:Z64:`
 - `~DY` downloads raster graphics or fonts by object name. Uncompressed binary, hexadecimal, B64 and Z64 transfers are supported for renderable objects.
 - `~DB` downloads bitmap glyph records. `~DT` and `~DU` accept TrueType data in hexadecimal, B64 or Z64. Each B64/Z64 transfer validates its CRC. Downloaded OpenType and TrueType glyphs are embedded in vector PDFs.
 - `^IL` - Image load
-- `^XG` - Recall graphic
-- `^ID` - Delete stored object (graphic or format)
+- `^XG` recalls a graphic with independent horizontal and vertical factors of 1–10
+- `^ID` deletes named images, fonts or formats. `*` matches groups within the selected device. The default device and extension are `R:` and `.GRF`.
 - `^IM` - Draw a stored image at the field origin, without magnification
 - `^IS` - Save the completed label bitmap; `,N` suppresses printing
 - `~EG` - Erase graphics (blank name erases all)
@@ -502,6 +502,10 @@ for digit-only byte input, legacy separators and correction-level selection.
 - For `^B9` comparisons with Labelary, use a ten-digit manufacturer and
   product pair. Labelary handles eleven- and twelve-digit input differently.
 - Missing named fonts use the `^CF` fallback. Downloaded objects have a 16 MiB limit. Legacy ZTools font containers (including Intellifont outlines from `~DS`) and the BAR-ONE AR compression used by `~DY` format C require separate decoders.
+- Shape color and diagonal direction use the first nonblank character,
+  ignoring case. A following `^FR` or `^LR` can still affect an open
+  shape, `^IM` or `^XG`. Set inversion before `^GF` to invert inline ink.
+  See [graphic placement and composition](RENDERING_NOTES.md#graphics-and-image-composition).
 - **`^GFC`**: compressed binary graphics are unsupported and return an error.
   `^GFB` preserves raw bytes, including embedded command prefixes and CR/LF/TAB;
   its byte counts must be in 1–99999 and the payload must be complete.

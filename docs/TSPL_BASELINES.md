@@ -121,6 +121,15 @@ Verification and reference provenance:
   expected pixel rows, exercising both binary and hex paths.
 - Both new fixtures require **0.00%** pixel difference. They are analytical
   references, not renderer-generated or labelixa-derived goldens.
+- The [graphics and image masks](TEST_CORPUS.md#graphics-and-image-fixtures)
+  check all three `BITMAP` modes over preprinted ink. For `FF00FF00` over
+  two black bytes the four output bytes of ink are `00FF00FF` in overwrite,
+  `FFFF00FF` in OR and `FF0000FF` in XOR. The fixture uses the opposite
+  printer polarity, so a set output ink bit here denotes black.
+- `tspl_graphics` and `tspl_graphics_doc_style` each change by 707 dots
+  compared with `151cbbc`. The changes are confined to rounded corners
+  (83 dots), the circle (221) and the ellipse (403). The data in the
+  bitmap and all dots outside the three shapes are unchanged.
 - `tspl_graphics*` remain renderer-baseline integration fixtures. Their
   old hex data contained 62 and 61 bytes respectively despite `4,16`
   headers; the missing trailing `00` bytes are now explicit in the input.

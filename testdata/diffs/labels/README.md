@@ -24,7 +24,7 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [colissimo.zpl](../../labels/colissimo.zpl) | PASS | 1.897139% | 4.50% | 813x1626 | [813x1626](../../labels/colissimo.png) | [Pair](zpl/colissimo.png) · [Mask](zpl/colissimo_diff.png) |
 | [correiosbr.zpl](../../labels/correiosbr.zpl) | PASS | 3.468166% | 3.70% | 813x1626 | [813x1626](../../labels/correiosbr.png) | [Pair](zpl/correiosbr.png) · [Mask](zpl/correiosbr_diff.png) |
 | [correos.zpl](../../labels/correos.zpl) | PASS | 1.607942% | 5.00% | 813x1626 | [813x1626](../../labels/correos.png) | [Pair](zpl/correos.png) · [Mask](zpl/correos_diff.png) |
-| [dbs.zpl](../../labels/dbs.zpl) | PASS | 1.794184% | 5.00% | 813x1626 | [813x1626](../../labels/dbs.png) | [Pair](zpl/dbs.png) · [Mask](zpl/dbs_diff.png) |
+| [dbs.zpl](../../labels/dbs.zpl) | PASS | 1.793579% | 5.00% | 813x1626 | [813x1626](../../labels/dbs.png) | [Pair](zpl/dbs.png) · [Mask](zpl/dbs_diff.png) |
 | [dbschenker.zpl](../../labels/dbschenker.zpl) | PASS | 1.862568% | 5.50% | 813x1626 | [813x1626](../../labels/dbschenker.png) | [Pair](zpl/dbschenker.png) · [Mask](zpl/dbschenker_diff.png) |
 | [dhl_express.zpl](../../labels/dhl_express.zpl) | REPORT ONLY | 2.101611% | — | 813x1626 | [813x1626](../../labels/dhl_express.png) | [Pair](zpl/dhl_express.png) · [Mask](zpl/dhl_express_diff.png) |
 | [dhl_home_delivery.zpl](../../labels/dhl_home_delivery.zpl) | REPORT ONLY | 1.852961% | — | 813x1626 | [813x1626](../../labels/dhl_home_delivery.png) | [Pair](zpl/dhl_home_delivery.png) · [Mask](zpl/dhl_home_delivery_diff.png) |

@@ -7,6 +7,7 @@ fixtures, external reference images and renderer baselines. Test execution and
 reference-update rules live in [Testing](TESTING.md).
 
 - [Independent page and drawing references](#independent-page-and-drawing-references) cover all five languages.
+- [Graphics and image fixtures](#graphics-and-image-fixtures) cover drawing commands, binary framing, composition and repeated artwork.
 - [Text and font fixtures](#text-and-font-fixtures) cover field geometry, text bytes and search order.
 - [ZPL and EPL](#zpl-and-epl): carrier captures, production templates and demos.
 - [TSPL](#tspl): real input sources and reference capture provenance.
@@ -65,6 +66,42 @@ curl --fail --silent --show-error -H 'Accept: image/png' \
   https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/ \
   -o "/tmp/${name}.png"
 ```
+
+## Graphics and image fixtures
+
+The [comparison](../testdata/graphic-display/README.md) includes before
+and after crops and links to full-size pairs for the 22 synthetic cases.
+All jobs use 8 dots/mm. No production images or fonts are required.
+
+- The eight `graphic_*.zpl` pages are independent
+  [Labelary captures](https://labelary.com/service.html) at 4.005 × 8.01
+  inches, or 813 × 1626 dots. The [manifest](../testdata/unit/zpl-graphic-provenance.json)
+  pins both the input and the returned PNG by SHA-256. The test in
+  [unit_graphic_display](../tests/unit_graphic_display.rs) checks both files.
+  Keep the originals when tuning the renderer.
+- The other 14 jobs use independent monochrome masks from
+  [generate_graphic_references.py](../testdata/unit/generate_graphic_references.py).
+  The script builds a price tag from literal rows, uses Pillow for packing
+  image files and lays out the expected ink from dot coordinates. It calls
+  neither a label renderer nor a network service. For an intentional fixture
+  change run `python testdata/unit/generate_graphic_references.py` and review
+  both the printer bytes and masks. All 14 compare every pixel. Their geometry
+  is a test of the stated interpretation of the manuals. It has not been
+  measured on physical printers.
+
+| Family | Sources and scope |
+| --- | --- |
+| EPL | `epl_graphic_axes` and `epl_graphic_files` run on 812 × 1624. `GM` carries two PCX files, one with reversed palette entries and one without a palette. `GG` reuses them with the same reference point and clips both margins. [Zebra EPL guide, pp. 105–109](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/epl2-pm-en.pdf#page=105) |
+| TSPL | `tspl_graphic_modes`, `tspl_graphic_mirror` and `tspl_graphic_files` use their own `SIZE`, an opaque, transparent or XOR bitmap, a mirrored page and three file formats. [TSC manual, pp. 67–72 and 90–93](https://fs.tscprinters.com/system/files/31-0000001-00_tspl_tspl2_programming_3_0.pdf#page=67) |
+| CPCL | Five `cpcl_graphic_*` jobs use a 240 × 128 canvas. They exercise both justification axes, inverse strokes, fill tiles, upright and vertical binary or hexadecimal data and PCX rotations. [Zebra CPCL guide, pp. 89, 110, 114–119, 130–136](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/cpcl-link-os-pg-en.pdf#page=89) |
+| DPL | `dpl_graphic_paths`, `dpl_graphic_circles`, `dpl_graphic_files` and `dpl_graphic_xor` use 812 × 1624 and metric records. Fill masks use the documented densities and hatch directions, with a deterministic local phase. [Class Series 2 manual, tables 6-1 and 8-13–8-15](https://www.id-integration.net/docs/Datamax/Datamax_Programming_CL2_88-2341-01_L.pdf#page=126) |
+
+The two existing TSPL shape snapshots are local baselines. Their
+[change log](TSPL_BASELINES.md) distinguishes them from the new masks.
+For `cpcl_real_route_label` and `cpcl_shipping` the extra `BOX` border
+dot increases the difference from Labelixa. The guide specifies both
+the extra thickness dot and the excluded final Y. The existing references
+and tolerances are unchanged.
 
 ## Text and font fixtures
 

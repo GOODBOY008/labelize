@@ -56,7 +56,7 @@ fn line_word(line: &[u8]) -> &[u8] {
 fn starts_opaque_record(line: &[u8]) -> bool {
     let line = trim_horizontal(line);
     let word = line_word(line);
-    if word.eq_ignore_ascii_case(b"REM") {
+    if word.eq_ignore_ascii_case(b"REM") || word.eq_ignore_ascii_case(b"DOWNLOAD") {
         return true;
     }
     // Data commands have a comma-separated header. A plain-text line

@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Graphics and images
+
+Recheck labels with overlaid logos, negative space or tight borders.
+Existing CLI, HTTP, Rust, WASM and Android rendering calls take the
+same arguments. Send binary downloads as bytes. The [comparison](testdata/graphic-display/README.md)
+shows what changed on identical jobs.
+
+- ZPL preserves the requested footprint of rounded boxes, circles and
+  ellipses. Shape flags accept lowercase and surrounding spaces. A trailing
+  `^FR` or `^LR` can affect a shape or recalled image before `^FS`.
+  `^GF` and `~DG` read `:B64:` as well as `:Z64:`. `^ID` supports grouped deletes.
+- TSPL `BITMAP` mode 0 now paints paper as well as ink. Use mode 1 to keep
+  existing ink visible through white dots. The mirror flag on `DIRECTION`
+  applies to the finished page. `BOX` uses an absolute radius. `DIAGONAL`
+  and EPL `LS` accept reversed endpoints and axis-aligned strokes.
+- EPL `GM`/`GG`/`GK` store, print and delete PCX files in a job. TSPL
+  `DOWNLOAD`, `KILL`, `PUTPCX`, `PUTPNG` and monochrome `PUTBMP` use
+  job-local images. Missing images now produce an error on recall.
+- CPCL supports vertical bitmaps, inline PCX, graphic justification,
+  `PATTERN` on boxes and straight lines, and `IMAGE XOR` on lines and
+  prescaled text. `BOX` thickness 2 now draws three dots at native density.
+- DPL `X` handles polygons and circles. `Y` recalls PCX and BMP graphics.
+  `A1` toggles overlapping ink and `A2` restores transparent drawing.
+- Rust code constructing elements directly can continue to use the same
+  fields and variants. `GraphicFieldMode::Overwrite` now clears white dots.
+  `GraphicBox::corner_rounding` values below zero encode an absolute outer
+  radius. Values 0 through 8 keep the existing proportional scale.
+
 ### Text and font rendering
 
 Preview tight labels again, especially text near a paper edge. The same

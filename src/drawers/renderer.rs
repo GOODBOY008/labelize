@@ -285,21 +285,13 @@ impl Renderer {
     ) -> Result<(), LabelizeError> {
         let adjusted = resolve_fixed_origin(element, canvas.height());
         let element = adjusted.as_ref().unwrap_or(element);
-        if options.antialias && shapes::draw(canvas, element)? {
+        if shapes::draw(canvas, element, options.antialias)? {
             return Ok(());
         }
         match element {
             LabelElement::Text(text) => self.draw_text(canvas, text, state, &context.text),
             LabelElement::GraphicBox(gb) => {
                 self.draw_graphic_box(canvas, gb);
-                Ok(())
-            }
-            LabelElement::GraphicCircle(gc) => {
-                self.draw_graphic_circle(canvas, gc);
-                Ok(())
-            }
-            LabelElement::GraphicEllipse(ge) => {
-                self.draw_graphic_ellipse(canvas, ge);
                 Ok(())
             }
             LabelElement::DiagonalLine(dl) => {
@@ -374,104 +366,13 @@ impl Renderer {
         let h = gb.height.max(gb.border_thickness);
         let border = gb.border_thickness;
 
-        if gb.corner_rounding > 0 {
-            // ZPL corner_rounding 1-8: radius = (shorter_side / 2) * (rounding / 8)
-            let shorter = w.min(h);
-            let radius =
-                ((shorter as f64 / 2.0) * (gb.corner_rounding as f64 / 8.0)).round() as i32;
-            draw_rounded_rect(canvas, x, y, w, h, border, radius, color);
+        if border >= w || border >= h {
+            draw_filled_rect(canvas, x, y, w, h, color);
         } else {
-            // Draw box with border
-            if border >= w || border >= h {
-                // Filled box
-                draw_filled_rect(canvas, x, y, w, h, color);
-            } else {
-                // Top
-                draw_filled_rect(canvas, x, y, w, border, color);
-                // Bottom
-                draw_filled_rect(canvas, x, y + h - border, w, border, color);
-                // Left
-                draw_filled_rect(canvas, x, y, border, h, color);
-                // Right
-                draw_filled_rect(canvas, x + w - border, y, border, h, color);
-            }
-        }
-    }
-
-    fn draw_graphic_circle(
-        &self,
-        canvas: &mut RgbaImage,
-        gc: &crate::elements::graphic_circle::GraphicCircle,
-    ) {
-        let color = line_color_to_rgba(gc.line_color);
-        let cx = gc.position.x as f32 + gc.circle_diameter as f32 / 2.0;
-        let cy = gc.position.y as f32 + gc.circle_diameter as f32 / 2.0;
-        let outer_r = gc.circle_diameter as f32 / 2.0;
-        let thickness = gc.border_thickness.max(1) as f32;
-
-        if thickness >= outer_r {
-            // Filled circle
-            drawing::draw_filled_circle_mut(canvas, (cx as i32, cy as i32), outer_r as i32, color);
-        } else {
-            // Ring: draw filled outer, then erase inner with opposite pass
-            // Use per-pixel distance check for accurate ring rendering
-            let inner_r = outer_r - thickness;
-            let outer_r_sq = outer_r * outer_r;
-            let inner_r_sq = inner_r * inner_r;
-            let (w, h) = canvas.dimensions();
-            let min_x = ((cx - outer_r - 1.0).max(0.0)) as u32;
-            let max_x = ((cx + outer_r + 1.0).min(w as f32 - 1.0)) as u32;
-            let min_y = ((cy - outer_r - 1.0).max(0.0)) as u32;
-            let max_y = ((cy + outer_r + 1.0).min(h as f32 - 1.0)) as u32;
-            for py in min_y..=max_y {
-                for px in min_x..=max_x {
-                    let dx = px as f32 - cx;
-                    let dy = py as f32 - cy;
-                    let dist_sq = dx * dx + dy * dy;
-                    if dist_sq <= outer_r_sq && dist_sq >= inner_r_sq {
-                        canvas.put_pixel(px, py, color);
-                    }
-                }
-            }
-        }
-    }
-
-    fn draw_graphic_ellipse(
-        &self,
-        canvas: &mut RgbaImage,
-        ge: &crate::elements::graphic_ellipse::GraphicEllipse,
-    ) {
-        let color = line_color_to_rgba(ge.line_color);
-        let rx = (ge.width.max(1) as f32) / 2.0;
-        let ry = (ge.height.max(1) as f32) / 2.0;
-        let cx = ge.position.x as f32 + rx;
-        let cy = ge.position.y as f32 + ry;
-        let thickness = ge.border_thickness.max(1) as f32;
-
-        // Fill when the border reaches the minor axis (like the circle rule).
-        let min_r = rx.min(ry);
-        let (w, h) = canvas.dimensions();
-        let min_x = ((cx - rx - 1.0).max(0.0)) as u32;
-        let max_x = ((cx + rx + 1.0).min(w as f32 - 1.0)) as u32;
-        let min_y = ((cy - ry - 1.0).max(0.0)) as u32;
-        let max_y = ((cy + ry + 1.0).min(h as f32 - 1.0)) as u32;
-        for py in min_y..=max_y {
-            for px in min_x..=max_x {
-                let dx = px as f32 - cx;
-                let dy = py as f32 - cy;
-                let d = (dx / rx) * (dx / rx) + (dy / ry) * (dy / ry);
-                if d <= 1.0
-                    && (thickness >= min_r || {
-                        let inner_rx = rx - thickness;
-                        let inner_ry = ry - thickness;
-                        let d2 =
-                            (dx / inner_rx) * (dx / inner_rx) + (dy / inner_ry) * (dy / inner_ry);
-                        d2 >= 1.0
-                    })
-                {
-                    canvas.put_pixel(px, py, color);
-                }
-            }
+            draw_filled_rect(canvas, x, y, w, border, color);
+            draw_filled_rect(canvas, x, y.saturating_add(h - border), w, border, color);
+            draw_filled_rect(canvas, x, y, border, h, color);
+            draw_filled_rect(canvas, x.saturating_add(w - border), y, border, h, color);
         }
     }
 
@@ -481,11 +382,44 @@ impl Renderer {
         dl: &crate::elements::graphic_diagonal_line::GraphicDiagonalLine,
     ) {
         let color = line_color_to_rgba(dl.line_color);
+        let (left, top) = (dl.position.x, dl.position.y);
+        let thickness = dl.border_thickness.max(1);
+        if left >= canvas.width() as i32
+            || top >= canvas.height() as i32
+            || left.saturating_add(dl.width).saturating_add(thickness) <= 0
+            || top.saturating_add(dl.height) < 0
+        {
+            return;
+        }
+        if shapes::distant_endpoints(dl) {
+            // Polygon outline iteration scales with the *unclipped* endpoints.
+            // Bound work for distant endpoints to the visible scanlines. Round
+            // each source step to its nearest row, including both end dots.
+            let h = i64::from(dl.height.max(1));
+            let w = i64::from(dl.width.max(0));
+            for row in top.max(0)
+                ..=top
+                    .saturating_add(dl.height)
+                    .min(canvas.height() as i32 - 1)
+            {
+                let y = i64::from(row) - i64::from(top);
+                let step = if dl.top_to_bottom { y } else { h - y };
+                let center = (step * w + h / 2) / h;
+                let first = (((2 * step - 1).max(0) * w + 2 * h - 1) / (2 * h)).min(center);
+                let last = (((2 * step + 1) * w - 1) / (2 * h)).clamp(center, w);
+                let start = (i64::from(left) + first).max(0);
+                let end =
+                    (i64::from(left) + last + i64::from(thickness)).min(i64::from(canvas.width()));
+                for col in start..end {
+                    canvas.put_pixel(col as u32, row as u32, color);
+                }
+            }
+            return;
+        }
         let x = dl.position.x as f32;
         let y = dl.position.y as f32;
         let w = dl.width as f32;
         let h = dl.height as f32;
-        let thickness = dl.border_thickness.max(1);
 
         if thickness <= 1 {
             if dl.top_to_bottom {
@@ -543,7 +477,7 @@ impl Renderer {
             &gf.position,
             (gf.magnification_x, gf.magnification_y),
             0,
-            gf.mode == GraphicFieldMode::Xor,
+            gf.mode,
         );
     }
 }
@@ -558,6 +492,7 @@ pub(crate) fn canvas_dots(mm: f64, dpmm: i32) -> f64 {
     }
 }
 
+#[derive(Clone, Copy)]
 struct BitmapRows<'a> {
     data: &'a [u8],
     row_bytes: usize,
@@ -600,7 +535,7 @@ impl BitmapRows<'_> {
         position: &LabelPosition,
         magnification: (i32, i32),
         offset_x: i64,
-        xor: bool,
+        mode: GraphicFieldMode,
     ) {
         let (cw, ch) = (i64::from(canvas.width()), i64::from(canvas.height()));
         let (x, y, width, height, mx, my) =
@@ -616,7 +551,8 @@ impl BitmapRows<'_> {
             let row = &self.data[sy as usize * self.row_bytes..];
             for sx in start_x..end_x {
                 let set = row[sx as usize / 8] & (0x80 >> (sx % 8)) != 0;
-                if set == self.zero_bits_black {
+                let ink = set != self.zero_bits_black;
+                if !ink && mode != GraphicFieldMode::Overwrite {
                     continue;
                 }
                 let px = x + sx * mx;
@@ -624,8 +560,10 @@ impl BitmapRows<'_> {
                 for dy in py.max(0)..(py + my).min(ch) {
                     for dx in px.max(0)..(px + mx).min(cw) {
                         let pixel = canvas.get_pixel_mut(dx as u32, dy as u32);
-                        *pixel = if xor && *pixel == Rgba([0, 0, 0, 255]) {
+                        *pixel = if !ink {
                             Rgba([255; 4])
+                        } else if mode == GraphicFieldMode::Xor && pixel[3] != 0 {
+                            Rgba([255 - pixel[0], 255 - pixel[1], 255 - pixel[2], pixel[3]])
                         } else {
                             Rgba([0, 0, 0, 255])
                         };
@@ -1663,85 +1601,4 @@ fn rotate_270(img: &RgbaImage) -> RgbaImage {
         }
     }
     out
-}
-
-/// Draw a rounded rectangle with border. ZPL corner rounding uses radius
-/// computed as (shorter_side/2) * (rounding/8).
-#[allow(clippy::too_many_arguments)]
-fn draw_rounded_rect(
-    canvas: &mut RgbaImage,
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
-    border: i32,
-    radius: i32,
-    color: Rgba<u8>,
-) {
-    let r = radius.min(w / 2).min(h / 2).max(0);
-
-    if border >= w || border >= h {
-        // Filled rounded rect
-        draw_filled_rounded_rect_region(canvas, x, y, w, h, r, color);
-    } else {
-        // Draw outer rounded rect, then carve out inner
-        draw_filled_rounded_rect_region(canvas, x, y, w, h, r, color);
-        let inner_r = (r - border).max(0);
-        let bg = Rgba([255, 255, 255, 255]);
-        draw_filled_rounded_rect_region(
-            canvas,
-            x + border,
-            y + border,
-            w - 2 * border,
-            h - 2 * border,
-            inner_r,
-            bg,
-        );
-    }
-}
-
-/// Fill a rounded rectangle region pixel-by-pixel.
-fn draw_filled_rounded_rect_region(
-    canvas: &mut RgbaImage,
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
-    r: i32,
-    color: Rgba<u8>,
-) {
-    let r_sq = (r as i64) * (r as i64);
-    for py in y.max(0)..(y + h).min(canvas.height() as i32) {
-        for px in x.max(0)..(x + w).min(canvas.width() as i32) {
-            let lx = px - x;
-            let ly = py - y;
-            // Check if pixel is in a corner region that should be rounded
-            let in_corner = if lx < r && ly < r {
-                // Top-left corner
-                let dx = (r - 1 - lx) as i64;
-                let dy = (r - 1 - ly) as i64;
-                dx * dx + dy * dy > r_sq
-            } else if lx >= w - r && ly < r {
-                // Top-right corner
-                let dx = (lx - (w - r)) as i64;
-                let dy = (r - 1 - ly) as i64;
-                dx * dx + dy * dy > r_sq
-            } else if lx < r && ly >= h - r {
-                // Bottom-left corner
-                let dx = (r - 1 - lx) as i64;
-                let dy = (ly - (h - r)) as i64;
-                dx * dx + dy * dy > r_sq
-            } else if lx >= w - r && ly >= h - r {
-                // Bottom-right corner
-                let dx = (lx - (w - r)) as i64;
-                let dy = (ly - (h - r)) as i64;
-                dx * dx + dy * dy > r_sq
-            } else {
-                false
-            };
-            if !in_corner {
-                canvas.put_pixel(px as u32, py as u32, color);
-            }
-        }
-    }
 }

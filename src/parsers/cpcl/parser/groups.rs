@@ -59,7 +59,13 @@ fn choices(
     Ok(faces)
 }
 
-fn field(font: FontInfo, data: String, position: LabelPosition, bold: u16) -> TextField {
+fn field(
+    font: FontInfo,
+    data: String,
+    position: LabelPosition,
+    bold: u16,
+    reverse: bool,
+) -> TextField {
     let mut flow = text_flow(0);
     flow.overstrike = bold;
     TextField {
@@ -67,7 +73,7 @@ fn field(font: FontInfo, data: String, position: LabelPosition, bold: u16) -> Te
         position,
         text: data,
         flow,
-        reverse_print: Default::default(),
+        reverse_print: super::ReversePrint { value: reverse },
         block: None,
         alignment: Default::default(),
     }
@@ -102,6 +108,7 @@ pub(super) fn text(
                 s.encoding.display(value),
                 position,
                 s.bold,
+                s.settings.xor,
             )
         })
         .collect();
@@ -197,6 +204,7 @@ impl Part {
             data,
             LabelPosition::default(),
             if scaled { 0 } else { s.bold },
+            s.settings.xor && !scaled,
         );
         // Only pre-scaled runs can surrender extra spacing to make a
         // concatenation fit. Keep a scalable run's measured gap fixed.

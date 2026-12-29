@@ -345,3 +345,26 @@ fn compatible_framing_only_certifies_languages_it_parses_strictly() {
             .complete
     );
 }
+
+#[test]
+fn bitmap_paper_can_erase_but_a_white_inversion_mask_cannot() {
+    let job = |mode| {
+        report(
+            &[
+                format!("SIZE 60 mm,40 mm\nCLS\nBITMAP 479,5,1,1,{mode},").as_bytes(),
+                b"\x7f\nPRINT 1\n",
+            ]
+            .concat(),
+        )
+    };
+    let erase = job(0);
+    let clipped = &erase.pages[0].findings[0];
+    assert_eq!(clipped.kind, Some(ElementKind::Bitmap));
+    assert_eq!(clipped.bounds_dots, Some([479, 5, 487, 6]));
+    assert_eq!(clipped.visibility, Some(Visibility::Unknown));
+    for mode in [1, 2] {
+        assert_eq!(job(mode).summary.warnings, 0);
+    }
+    let no_ink = report(b"^XA^FO0,0^GB1,1,1^FS^FO478,318^FR^GC40,5,W^FS^XZ");
+    assert_eq!(no_ink.summary.warnings, 0);
+}

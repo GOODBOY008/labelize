@@ -126,8 +126,18 @@ fn compress_counts() -> &'static std::collections::HashMap<u8, usize> {
 }
 
 pub fn decode_graphic_field_data(data: &str, row_bytes: i32) -> Result<Vec<u8>, String> {
-    if z64_encoded(data) {
-        return decode_z64(data);
+    let data = data.trim();
+    if data.starts_with(":B64:") || data.starts_with(":Z64:") {
+        // Inline graphics historically allow an absent or placeholder CRC.
+        // Downloaded objects check the checksum before calling the decoder.
+        let body = data[5..].split(':').next().unwrap_or_default();
+        let bytes = decode_base64_body(
+            body.as_bytes(),
+            data.as_bytes()[1] == b'Z',
+            MAX_EMBEDDED_IMAGE_SIZE_MB,
+        )?;
+        validate_embedded_image_size(0, bytes.len() * 2)?;
+        return Ok(bytes);
     }
 
     let counts = compress_counts();
@@ -135,7 +145,7 @@ pub fn decode_graphic_field_data(data: &str, row_bytes: i32) -> Result<Vec<u8>, 
     let mut line = String::new();
     let mut prev_line = String::new();
     let mut compress_count: usize = 0;
-    let row_hex = (row_bytes * 2) as usize;
+    let row_hex = row_bytes.max(0) as usize * 2;
 
     for ch in data.bytes() {
         // ASCII-hex graphics can contain literal backslashes, including
@@ -198,28 +208,40 @@ fn validate_embedded_image_size(current: usize, additional: usize) -> Result<(),
     }
 }
 
-const Z64_PREFIX: &str = ":Z64:";
-
-fn z64_encoded(value: &str) -> bool {
-    value.starts_with(Z64_PREFIX)
-}
-
-fn decode_z64(value: &str) -> Result<Vec<u8>, String> {
-    let value = value.strip_prefix(Z64_PREFIX).unwrap_or(value);
-    let value = if let Some(idx) = value.rfind(':') {
-        &value[..idx]
+pub(crate) fn decode_base64_body(
+    body: &[u8],
+    compressed: bool,
+    limit: usize,
+) -> Result<Vec<u8>, String> {
+    use base64::Engine;
+    // Allow for base64 expansion, compression overhead and line wrapping.
+    if body.len() > limit.saturating_mul(2).saturating_add(1024) {
+        return Err("Encoded graphic exceeds input limit".into());
+    }
+    let compact: Vec<_> = body
+        .iter()
+        .copied()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(compact)
+        .map_err(|e| format!("base64 decode error: {e}"))?;
+    if !compressed {
+        return Ok(bytes);
+    }
+    // Older downloads use gzip, current generators generally emit zlib.
+    let reader: Box<dyn Read> = if bytes.starts_with(&[0x1f, 0x8b]) {
+        Box::new(flate2::read::GzDecoder::new(bytes.as_slice()))
     } else {
-        value
+        Box::new(flate2::read::ZlibDecoder::new(bytes.as_slice()))
     };
-
-    let dec = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, value)
-        .map_err(|e| format!("base64 decode error: {}", e))?;
-
-    let mut z = flate2::read::ZlibDecoder::new(&dec[..]);
     let mut result = Vec::new();
-    z.read_to_end(&mut result)
-        .map_err(|e| format!("zlib decompress error: {}", e))?;
-
+    // One extra byte lets the caller detect oversize output without
+    // expanding an untrusted stream to completion.
+    reader
+        .take(limit as u64 + 1)
+        .read_to_end(&mut result)
+        .map_err(|e| format!("zlib decompress error: {e}"))?;
     Ok(result)
 }
 

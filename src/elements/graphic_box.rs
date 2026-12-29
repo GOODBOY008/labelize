@@ -9,6 +9,8 @@ pub struct GraphicBox {
     pub width: i32,
     pub height: i32,
     pub border_thickness: i32,
+    /// 0 for square corners, 1..=8 for a fraction of the shorter side.
+    /// A negative value stores an absolute outer radius in dots.
     pub corner_rounding: i32,
     pub line_color: LineColor,
 }

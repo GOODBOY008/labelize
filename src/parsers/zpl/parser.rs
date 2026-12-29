@@ -37,6 +37,15 @@ use super::stored_formats::{self, ImplicitFields};
 use super::virtual_printer::VirtualPrinter;
 use std::collections::HashMap;
 
+fn graphic_flag(parts: &[&str], index: usize) -> Option<u8> {
+    parts
+        .get(index)?
+        .trim_start()
+        .as_bytes()
+        .first()
+        .map(u8::to_ascii_uppercase)
+}
+
 /// Opt-in controls for consumers that receive complete printer jobs.
 /// The default preserves the canvas and framing behavior of [`ZplParser::parse`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -150,6 +159,9 @@ impl ZplParser {
         let mut mirror_at_format_start = self.printer.label_mirrored;
 
         let mut commands = super::stream::Stream::new(zpl_data, self.syntax);
+        // Shapes and bitmaps emit immediately, but their reverse flag can
+        // still change until the field is closed.
+        let mut graphic_open = false;
         let mut current_recalled_format: Option<crate::elements::stored_format::RecalledFormat> =
             None;
 
@@ -202,6 +214,7 @@ impl ZplParser {
                 self.printer.reset_label_state();
                 self.printer.clock.start_format();
                 current_recalled_format = None;
+                graphic_open = false;
                 continue;
             }
 
@@ -240,6 +253,15 @@ impl ZplParser {
                 height_at_first_field = Some(self.printer.label_length);
             }
 
+            if end_field
+                || end_format
+                || matches!(
+                    upper.as_bytes().get(..3),
+                    Some(b"^FO" | b"^FT" | b"^XF" | b"^IM" | b"^XG")
+                )
+            {
+                graphic_open = false;
+            }
             if upper.starts_with("^XF") {
                 if let Some((key, rf)) = self.parse_recall_format(command)? {
                     if let Some(previous) = current_recalled_format.take() {
@@ -290,6 +312,9 @@ impl ZplParser {
             let mut pdf_source = None;
             let parsed = if upper.starts_with("^GF") {
                 self.parse_graphic_field(&bytes)?
+            } else if upper.starts_with("^ID") || upper.starts_with("~EG") {
+                self.delete_objects(command, &mut fields);
+                None
             } else if end_field {
                 if let Some(begin) = fields.start.take() {
                     // The format terminator is outside the field's byte range.
@@ -309,7 +334,21 @@ impl ZplParser {
             if !self.printer.keep_bitmap {
                 fields.retained.clear();
             }
+            if graphic_open && (upper.starts_with("^FR") || upper.starts_with("^LR")) {
+                let elements = current_recalled_format
+                    .as_mut()
+                    .map_or(&mut result_elements, |format| &mut format.elements);
+                if let Some(element) = elements.last_mut() {
+                    element.set_reverse_print(self.printer.get_reverse_print().value);
+                }
+            }
             if let Some(el) = parsed {
+                // Inline bitmap data is painted immediately with the
+                // current flags. A shape or recalled image stays open.
+                graphic_open = matches!(
+                    upper.as_bytes().get(..3),
+                    Some(b"^GB" | b"^GC" | b"^GD" | b"^GE" | b"^IM" | b"^XG")
+                );
                 if matches!(&el, LabelElement::RasterLabel(_)) && !fields.images.is_empty() {
                     let key = image_key(self.parameters(command, &command[..3])[0]);
                     if let Some(loss) = fields.images.get(&key) {
@@ -638,7 +677,7 @@ impl ZplParser {
         // Label reverse print
         if upper.starts_with("^LR") {
             let text = command_text(command, "^LR");
-            self.printer.label_reverse = text == "Y";
+            self.printer.label_reverse = text.trim().eq_ignore_ascii_case("Y");
             return Ok(None);
         }
         // Print mirror is persistent printer state. Missing/invalid parameters
@@ -923,19 +962,11 @@ impl ZplParser {
             self.parse_download_graphics(command)?;
             return Ok(None);
         }
-        if upper.starts_with("^ID") {
-            self.parse_image_delete(command);
-            return Ok(None);
-        }
         if upper.starts_with("^IM") {
             return self.parse_image_move(command);
         }
         if upper.starts_with("^IS") {
             self.parse_image_save(command)?;
-            return Ok(None);
-        }
-        if upper.starts_with("~EG") {
-            self.parse_erase_graphic(command);
             return Ok(None);
         }
         if upper.starts_with("^IL") {
@@ -1811,19 +1842,21 @@ impl ZplParser {
         if let Some(v) = parts.get(2).and_then(|s| to_positive_int_scaled(s, scale))
             && v > 0
         {
-            gb.border_thickness = v;
+            gb.border_thickness = v.min(32000);
+            gb.width = gb.border_thickness;
+            gb.height = gb.border_thickness;
         }
         if let Some(v) = parts.first().and_then(|s| to_positive_int_scaled(s, scale))
             && v > 0
         {
-            gb.width = v.max(gb.border_thickness);
+            gb.width = v.clamp(gb.border_thickness, 32000);
         }
         if let Some(v) = parts.get(1).and_then(|s| to_positive_int_scaled(s, scale))
             && v > 0
         {
-            gb.height = v.max(gb.border_thickness);
+            gb.height = v.clamp(gb.border_thickness, 32000);
         }
-        if parts.get(3).is_some_and(|s| *s == "W") {
+        if graphic_flag(&parts, 3) == Some(b'W') {
             gb.line_color = LineColor::White;
         }
         if let Some(v) = parts.get(4).and_then(|s| parse_int(s))
@@ -1846,12 +1879,12 @@ impl ZplParser {
             reverse_print: self.printer.get_reverse_print(),
         };
         if let Some(v) = parts.first().and_then(|s| parse_int_scaled(s, scale)) {
-            gc.circle_diameter = v;
+            gc.circle_diameter = v.clamp(3, 4095);
         }
         if let Some(v) = parts.get(1).and_then(|s| parse_int_scaled(s, scale)) {
-            gc.border_thickness = v;
+            gc.border_thickness = v.clamp(1, 4095);
         }
-        if parts.get(2).is_some_and(|s| *s == "W") {
+        if graphic_flag(&parts, 2) == Some(b'W') {
             gc.line_color = LineColor::White;
         }
         Ok(Some(LabelElement::GraphicCircle(gc)))
@@ -1871,19 +1904,19 @@ impl ZplParser {
         if let Some(v) = parts.first().and_then(|s| to_positive_int_scaled(s, scale))
             && v > 0
         {
-            ge.width = v;
+            ge.width = v.clamp(3, 4095);
         }
         if let Some(v) = parts.get(1).and_then(|s| to_positive_int_scaled(s, scale))
             && v > 0
         {
-            ge.height = v;
+            ge.height = v.clamp(3, 4095);
         }
         if let Some(v) = parts.get(2).and_then(|s| to_positive_int_scaled(s, scale))
             && v > 0
         {
-            ge.border_thickness = v;
+            ge.border_thickness = v.clamp(1, 4095);
         }
-        if parts.get(3).is_some_and(|s| *s == "W") {
+        if graphic_flag(&parts, 3) == Some(b'W') {
             ge.line_color = LineColor::White;
         }
         Ok(Some(LabelElement::GraphicEllipse(ge)))
@@ -1903,23 +1936,23 @@ impl ZplParser {
         };
         // Parse thickness first — w and h default to max(t, 3) per spec
         if let Some(v) = parts.get(2).and_then(|s| parse_int_scaled(s, scale)) {
-            gd.border_thickness = v.max(1);
+            gd.border_thickness = v.clamp(1, 32000);
         }
         let default_wh = gd.border_thickness.max(3);
         gd.width = default_wh;
         gd.height = default_wh;
         if let Some(v) = parts.first().and_then(|s| parse_int_scaled(s, scale)) {
-            gd.width = v.max(3);
+            gd.width = v.clamp(3, 32000);
         }
         if let Some(v) = parts.get(1).and_then(|s| parse_int_scaled(s, scale)) {
-            gd.height = v.max(3);
+            gd.height = v.clamp(3, 32000);
         }
-        if parts.get(3).is_some_and(|s| *s == "W") {
+        if graphic_flag(&parts, 3) == Some(b'W') {
             gd.line_color = LineColor::White;
         }
         // R (default) = right-leaning / = top_to_bottom false
         // L = left-leaning \ = top_to_bottom true
-        if parts.get(4).is_some_and(|s| *s == "L" || *s == "\\") {
+        if matches!(graphic_flag(&parts, 4), Some(b'L' | b'\\')) {
             gd.top_to_bottom = true;
         }
         Ok(Some(LabelElement::DiagonalLine(gd)))
@@ -1943,7 +1976,7 @@ impl ZplParser {
             total_bytes: 0,
             row_bytes: 0,
             data: Vec::new(),
-            mode: GraphicFieldMode::default(),
+            mode: GraphicFieldMode::Or,
             zero_bits_black: false,
         };
         if let Some(s) = parts.first()
@@ -2121,27 +2154,39 @@ impl ZplParser {
         }
     }
 
-    /// Delete images using the same device, case and extension defaults as
-    /// download and recall. Formats keep their existing name resolution.
-    fn parse_image_delete(&mut self, command: &str) {
-        let name = command_text(command, "^ID").trim();
-        if name.is_empty() {
+    /// Delete from the active device, including the source metadata for saved
+    /// images and formats. An omitted extension selects graphics only.
+    fn delete_objects(&mut self, command: &str, fields: &mut super::field_sources::JobFields) {
+        let graphics_only = command.starts_with('~');
+        let name = command[3..].trim();
+        if graphics_only && name.is_empty() {
+            self.printer.stored_graphics.clear();
+            self.printer.saved_images.clear();
+            fields.images.clear();
             return;
         }
         let key = image_key(name);
-        self.printer.fonts.remove(name);
-        self.printer.saved_images.remove(&key);
-        self.printer.stored_graphics.remove(&key);
-        // An omitted extension identifies a graphic. Only a format name may
-        // delete a format with the same stem.
-        if name
-            .rsplit_once('.')
-            .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("ZPL"))
-        {
-            let key = ensure_extension(name, "ZPL");
-            self.printer.stored_formats.remove(&key);
-            self.format_decoding.remove(&key);
-            self.printer.format_saves.remove(&key);
+        delete_matching(&mut self.printer.saved_images, &key);
+        delete_matching(&mut self.printer.stored_graphics, &key);
+        delete_matching(&mut fields.images, &key);
+        if !graphics_only {
+            self.printer.fonts.remove(name);
+            if key
+                .rsplit_once('.')
+                .is_some_and(|(_, ext)| super::objects::wildcard(ext, "ZPL"))
+            {
+                // Format stems retain the spelling used by ^DF and ^XF.
+                let path = if name.contains(':') {
+                    name.to_owned()
+                } else {
+                    format!("R:{name}")
+                };
+                let key = ensure_extension(&path, "ZPL");
+                delete_matching(&mut self.printer.stored_formats, &key);
+                delete_matching(&mut self.format_decoding, &key);
+                delete_matching(&mut self.printer.format_saves, &key);
+                delete_matching(&mut fields.formats, &key);
+            }
         }
     }
 
@@ -2200,23 +2245,10 @@ impl ZplParser {
                 total_bytes: g.total_bytes,
                 row_bytes: g.row_bytes,
                 data: g.data.clone(),
-                mode: GraphicFieldMode::default(),
+                mode: GraphicFieldMode::Or,
                 zero_bits_black: false,
             })
         }))
-    }
-
-    /// `~EGname` -- erase stored graphics; a blank name erases all of them.
-    fn parse_erase_graphic(&mut self, command: &str) {
-        let name = command_text(command, "~EG").trim();
-        if name.is_empty() {
-            self.printer.stored_graphics.clear();
-            self.printer.saved_images.clear();
-        } else {
-            let key = image_key(name);
-            self.printer.stored_graphics.remove(&key);
-            self.printer.saved_images.remove(&key);
-        }
     }
 
     /// `^PQa,b,c,d` -- labels to print (a) and copies of the same label (c).
@@ -2236,6 +2268,14 @@ impl ZplParser {
     }
 }
 
+fn delete_matching<V>(objects: &mut HashMap<String, V>, key: &str) {
+    if key.contains('*') {
+        objects.retain(|name, _| !super::objects::wildcard(key, name));
+    } else {
+        objects.remove(key);
+    }
+}
+
 /// Graphics default to DRAM and the GRF extension. Keep explicit PNG names.
 fn image_key(name: &str) -> String {
     let name = name.trim();
@@ -2247,11 +2287,9 @@ fn image_key(name: &str) -> String {
     } else {
         format!("R:{name}")
     };
-    if name.contains('.') {
-        name.to_ascii_uppercase()
-    } else {
-        format!("{}.GRF", name.to_ascii_uppercase())
-    }
+    let (path, ext) = name.rsplit_once('.').unwrap_or((&name, "GRF"));
+    let default_name = if path.ends_with(':') { "UNKNOWN" } else { "" };
+    format!("{path}{default_name}.{ext}").to_ascii_uppercase()
 }
 
 /// Apply `^LS`/`^LT` offsets to every positioned element at label emission time:

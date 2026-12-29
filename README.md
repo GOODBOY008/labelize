@@ -482,7 +482,7 @@ attribution. No independent overall validation is claimed.
 
 ### EPL
 
-`N` (new label) · `A` (text) · `B` (1D barcodes — Code 128, Code 39, EAN-13/8, UPC-A/E, 2-of-5, Codabar, …) · `b` (2D: QR, DataMatrix, Aztec, PDF417, MaxiCode) · `LO`/`LE`/`LW` (black, exclusive-OR and white lines) · `LS` (diagonal) · `X` (box) · `GW` (counted bitmap, zero bits print black) · `R` (reference point) · `P` (print)
+`N` (new label) · `A` (text) · `B` (1D barcodes — Code 128, Code 39, EAN-13/8, UPC-A/E, 2-of-5, Codabar, …) · `b` (2D: QR, DataMatrix, Aztec, PDF417, MaxiCode) · `LO`/`LE`/`LW` (black, exclusive-OR and white lines) · `LS` (diagonal) · `X` (box) · `GW` (counted bitmap, zero bits print black) · `GM`/`GG`/`GK` (store, recall and delete PCX images within a job) · `R` (reference point) · `P` (print)
 
 ### TSPL / TSC
 
@@ -491,10 +491,10 @@ attribution. No independent overall validation is claimed.
 | **Setup** | `SIZE` (mm/dot/inch — sets the label canvas) · `DIRECTION` · `REFERENCE` · `SHIFT` · `CLS` · `CODEPAGE 936` (GBK) / `CODEPAGE UTF-8` for text · `GAP`/`DENSITY`/`SPEED`/`OFFSET` (accepted, no render effect) |
 | **Text** | `TEXT` (resident fonts 1–5, xmul/ymul magnification) |
 | **Barcodes** | `BARCODE` (Code 128/128M/EAN128/EAN128M, Code 39/39C, EAN-13/8, UPC-A, Interleaved 2 of 5 (`25`), ITF14) · `QRCODE` (ECC defaults to M) · `PDF417` (raw `L<len>`, incl. compound option tokens) · `DMATRIX` · `AZTEC` (quoted or byte-counted data) |
-| **Graphics** | `BAR` · `BOX` · `CIRCLE` · `ELLIPSE` · `ERASE` · `REVERSE` (print-time region inversion) · `BITMAP` (binary cursor; modes 0/1/2 = overwrite/OR/XOR) |
+| **Graphics** | `BAR` · `BOX` · `CIRCLE` · `ELLIPSE` · `ERASE` · `REVERSE` (print-time region inversion) · `DIAGONAL` · `BITMAP` (0 overwrite, 1 OR, 2 XOR) · `DOWNLOAD`, `KILL`, `PUTBMP`, `PUTPCX` and `PUTPNG` |
 | **Output** | `PRINT` |
 
-Unsupported TSPL commands (`MPDF417`, `PUTPCX`, `PUTBMP`, …) fail loudly with an explicit error rather than rendering wrong output. TSPL calibration baselines and open questions: [docs/TSPL_BASELINES.md](docs/TSPL_BASELINES.md).
+Supply the original bytes for bitmap and file downloads. `PUTBMP` supports monochrome output. `MPDF417` remains unsupported. See [TSPL baselines](docs/TSPL_BASELINES.md) and the [graphics comparison](testdata/graphic-display/README.md).
 
 ### CPCL (Zebra mobile)
 
@@ -504,7 +504,8 @@ magnification, `SCALE-TEXT` point sizing with `ROTATE`, `ML` multiline blocks,
 `LEFT`/`CENTER`/`RIGHT` justification, Code 128 / UCCEAN128 / 39 (+C, full
 ASCII) / UPC-A / UPC-E / EAN-13 / EAN-8 / I2of5 (+C) with `BARCODE-TEXT` HRI,
 QR / PDF-417 / ECC 200 Data Matrix / MaxiCode (mode 2 tags) / Aztec, `BOX`, `LINE`,
-`INVERSE-LINE`, and counted `EG`/`CG` graphics. Canvas comes from the header
+`INVERSE-LINE`, `PATTERN`, `IMAGE`, inline PCX and counted `EG`/`CG` or
+`VEG`/`VCG` graphics. Canvas comes from the header
 height and `PAGE-WIDTH`. Real-provenance corpus and reference-renderer
 details: [CPCL/DPL corpus](docs/TEST_CORPUS.md#cpcl-and-dpl).
 
@@ -515,8 +516,8 @@ details: [CPCL/DPL corpus](docs/TEST_CORPUS.md#cpcl-and-dpl).
 multipliers, the smooth font 9 point table, scalable `S`/`U` IDs, Code 128 /
 39 (+HIBC) / UCC-EAN 128 / UPC-A/E / EAN-13/8 / I2of5 (+mod-10) with the
 uppercase-HRI convention, QR (auto + manual payload forms), PDF-417,
-DataMatrix, MaxiCode (fixed-field form), Aztec, `X` line/box records, and
-`Y` image recalls from in-job RAM downloads (native F/AF and binary BMP).
+DataMatrix, MaxiCode (fixed-field form), Aztec, `X` lines, boxes, polygons
+and circles, and `Y` image recalls from RAM (native F/AF, BMP and PCX).
 Positions use the bottom-left home in hundredths of an inch (`m` = metric);
 DPL declares no in-band label size, so the canvas comes from the caller.
 Real-provenance corpus (manual Appendix B samples) and reference-renderer
