@@ -145,6 +145,7 @@ impl DplParser {
                 }
                 if line.len() >= 2 && (line[1] == b'L' || line[1] == b'l') {
                     // A stray open without E flushes (lenient tail flush).
+                    trace.check_barcodes(labels.len() + 1)?;
                     let first = labels.len();
                     if in_format && !elements.is_empty() {
                         policy.check_count(labels.len() + 1, trace)?;
@@ -186,6 +187,11 @@ impl DplParser {
                     let start = elements.len();
                     parse_record(&mut state, &mut elements, line)
                         .map_err(|e| format!("DPL record {record_no}: {e}"))?;
+                    // The remaining record types are barcodes, including
+                    // W extensions, counted fields and PDF417.
+                    if !matches!(line[1], b'0'..=b'9' | b'X' | b'Y') {
+                        trace.barcode_result(elements.len() > start);
+                    }
                     if state.xor {
                         for element in &mut elements[start..] {
                             element.set_reverse_print(true);
@@ -194,6 +200,7 @@ impl DplParser {
                 }
                 // X terminates without printing. The image is the same.
                 b'E' | b'e' | b'X' | b'x' => {
+                    trace.check_barcodes(labels.len() + 1)?;
                     let first = labels.len();
                     if !elements.is_empty() {
                         policy.check_count(labels.len() + 1, trace)?;
@@ -210,6 +217,7 @@ impl DplParser {
             }
         }
 
+        trace.check_barcodes(labels.len() + 1)?;
         if in_format && policy.require_complete {
             trace
                 .cursor

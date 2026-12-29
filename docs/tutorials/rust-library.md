@@ -267,6 +267,13 @@ assert_eq!(checked.layout().summary.outside_barcodes, 0);
 # Ok::<(), labelize::job::IntegrityError>(())
 ```
 
+A barcode that the printer would skip can disappear before layout. For
+example, a CPCL Code 128 command with ratio 5 produces no bars. The job
+APIs reject that print buffer with `job.invalid`, including the page and
+original command range. No earlier page is returned, even when the damaged
+label also contains text. Discarded buffers do not count. Ordinary file
+conversion keeps its existing behavior.
+
 Only offer an approximate preview if you can explain the missing barcodes.
 Use both reports before deciding whether to proceed. `details_complete`
 can be false when ordinary layout examples were summarized. The limits

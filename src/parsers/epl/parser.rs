@@ -289,6 +289,7 @@ impl EplParser {
             if line == "N" {
                 trace.cursor.opened = Some(start);
                 current_elements.clear();
+                trace.omitted_barcode = None;
                 resized_after_drawing = false;
                 // N clears the buffer. The margins and feed direction
                 // are printer settings (EPL guide pp. 122, 143, 170).
@@ -398,7 +399,9 @@ impl EplParser {
             }
 
             if line.starts_with('B') {
-                current_elements.extend(parse_epl_barcode(line, raw_line, ref_x, ref_y)?);
+                let fields = parse_epl_barcode(line, raw_line, ref_x, ref_y)?;
+                trace.barcode_result(!fields.is_empty());
+                current_elements.extend(fields);
                 cursor = next_cursor;
                 continue;
             }
@@ -408,6 +411,8 @@ impl EplParser {
                     .map_err(|e| trace.cursor.command_error(e))?
                 {
                     current_elements.push(el);
+                } else {
+                    trace.barcode_result(false);
                 }
                 cursor = next_cursor;
                 continue;
@@ -451,9 +456,10 @@ impl EplParser {
                 continue;
             }
 
-            if !current_elements.is_empty()
+            if (!current_elements.is_empty() || trace.omitted_barcode.is_some())
                 && is_epl_print_command(line, policy.require_complete || trace.detailed_preview)
             {
+                trace.check_barcodes(results.len() + 1)?;
                 policy.check_count(results.len() + 1, trace)?;
                 media.record(trace, results.len(), epl_data, resized_after_drawing)?;
                 resized_after_drawing = false;
@@ -474,6 +480,7 @@ impl EplParser {
             cursor = next_cursor;
         }
 
+        trace.check_barcodes(results.len() + 1)?;
         // Handle labels without trailing P
         if !current_elements.is_empty() {
             let end = epl_data.len();

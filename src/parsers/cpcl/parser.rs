@@ -386,6 +386,8 @@ impl CpclParser {
             };
             match parse_line(s, &line, &expanded, &mut lines) {
                 Ok(Flow::Continue) => {}
+                Ok(Flow::OmittedBarcode) => trace.barcode_result(false),
+                Ok(Flow::Clear) => trace.omitted_barcode = None,
                 Ok(action @ (Flow::Flush | Flow::Discard)) => {
                     let s = session.take().unwrap();
                     settings = flush(
@@ -419,6 +421,8 @@ impl CpclParser {
 
 enum Flow {
     Continue,
+    OmittedBarcode,
+    Clear,
     Flush,
     Discard,
 }
@@ -480,6 +484,11 @@ fn flush(
     emit: bool,
 ) -> Result<Persistent, String> {
     let mut settings = s.settings;
+    if emit && s.height_raw.is_some() {
+        trace.check_barcodes(labels.len() + 1)?;
+    } else if !settings.persist {
+        trace.omitted_barcode = None;
+    }
     if s.height_raw.is_none() && s.elements.is_empty() {
         trace.cursor.opened = None;
         return Ok(settings);
@@ -596,7 +605,13 @@ fn parse_line(
         "CONCAT" | "VCONCAT" => groups::concat(s, &args, lines, cmd == "VCONCAT"),
         "MULTILINE" | "ML" => parse_multiline(s, rest, lines),
         "BARCODE" | "B" | "VBARCODE" | "VB" => {
-            parse_barcode(s, rest, raw, cmd == "VBARCODE" || cmd == "VB", lines)
+            let before = s.elements.len();
+            let flow = parse_barcode(s, rest, raw, cmd == "VBARCODE" || cmd == "VB", lines)?;
+            if s.elements.len() == before {
+                Ok(Flow::OmittedBarcode)
+            } else {
+                Ok(flow)
+            }
         }
         "BARCODE-TEXT" | "BT" => {
             s.settings.hri_text = linear::Annotation::parse(s, &args)?;
@@ -662,10 +677,7 @@ fn parse_line(
             s.vertical_end_mm = s.y_mm(range);
             Ok(Flow::Continue)
         }
-        "PAGE-WIDTH" | "PW" | "MOVE" | "TEMP-MOVE" | "PERSIST" => {
-            s.layout_setting(&cmd, &args)?;
-            Ok(Flow::Continue)
-        }
+        "PAGE-WIDTH" | "PW" | "MOVE" | "TEMP-MOVE" | "PERSIST" => s.layout_setting(&cmd, &args),
         "PRINT" | "END" => Ok(Flow::Flush),
         "ABORT" => Ok(Flow::Discard),
         // Explicitly unsupported constructs — error rather than misrender.

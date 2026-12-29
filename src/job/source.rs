@@ -51,6 +51,26 @@ impl Cursor {
 }
 
 impl Trace {
+    /// Called by the language parser at the original command boundary,
+    /// before a missing field could disappear from the layout entirely.
+    pub fn barcode_result(&mut self, rendered: bool) {
+        if self.enabled && !rendered && self.omitted_barcode.is_none() {
+            self.omitted_barcode = self.cursor.bytes.clone();
+        }
+    }
+
+    /// Resolve the pending field only when the buffer is actually used.
+    /// Clearing or aborting a format can legitimately discard its contents.
+    pub fn check_barcodes(&mut self, page: usize) -> Result<(), String> {
+        if let Some(span) = self.omitted_barcode.take() {
+            self.cursor.fail("job.invalid", page, span);
+            return Err(format!(
+                "Barcode on page {page} would not print. Check the data and command parameters."
+            ));
+        }
+        Ok(())
+    }
+
     /// Closing, clearing and storing are not necessarily printing. Count
     /// printable formats only, after the parser has decided how many pages.
     pub fn finish(&mut self, pages: Range<usize>, end: usize) {
