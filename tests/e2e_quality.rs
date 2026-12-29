@@ -291,3 +291,95 @@ fn reverse_video_is_the_exact_module_complement_even_over_existing_ink() {
         }
     }
 }
+
+fn verify_ink(raw: &[u8], language: Language, mark: bool, right: usize) {
+    use labelize::job::{prepare_with_quality, CopyPolicy, QualityFinding};
+    for mode in [labelize::OutputMode::Raster, labelize::OutputMode::Vector] {
+        if !cfg!(feature = "vector") && mode == labelize::OutputMode::Vector {
+            continue;
+        }
+        for pdf in [false, true] {
+            let target = AnalysisTarget {
+                output: OutputOptions {
+                    mode,
+                    ..Default::default()
+                },
+                pdf,
+                ..Default::default()
+            };
+            let checked =
+                prepare_with_quality(raw, &stock(language), &target, CopyPolicy::Compatible)
+                    .unwrap();
+            let q = checked.quality();
+            let p = &q.pages[0];
+            assert_eq!(q.missing_barcodes, 0);
+            assert_eq!(p.checked_barcodes, 1);
+            assert_eq!(
+                q.damaged_barcodes,
+                usize::from(mark),
+                "{language:?} {target:?} {q:?}"
+            );
+            let losses = p
+                .findings
+                .iter()
+                .filter_map(|f| match f {
+                    QualityFinding::BarcodeOccluded(loss) => Some(loss),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            if !mark {
+                assert!(p.findings.is_empty(), "{language:?} {q:?}");
+                continue;
+            }
+            let [loss] = losses[..] else {
+                panic!("{language:?} {q:?}")
+            };
+            assert_eq!(loss.symbology, "code128");
+            let bytes = loss
+                .bytes
+                .clone()
+                .unwrap_or_else(|| panic!("missing origin {language:?} {q:?}"));
+            let command = &raw[bytes];
+            assert!(
+                command.windows(6).any(|w| w == b"ABC123" || w == b"ABCDEF") && command.len() < 160,
+                "{language:?}: {command:?}"
+            );
+            assert_eq!(
+                loss.bounds_dots,
+                [79, 80, right as i64, 160],
+                "{language:?} {q:?}"
+            );
+            assert_eq!(
+                loss.intersection_dots,
+                Some([336, 80, right as i64, 160]),
+                "{language:?} {q:?}"
+            );
+            assert!(loss.changed_dots > 0 && loss.changed_dots < (right as u64 - 336) * 80);
+            assert!(loss.other_element.is_some());
+        }
+    }
+}
+
+#[test]
+fn compare_actual_ink_on_the_original_cpcl_jobs_and_both_export_generations() {
+    for shape in ["mark", "blank"] {
+        let raw = fixture(&format!("bytes/cpcl-legacy-{shape}.job"));
+        verify_ink(&raw, Language::Cpcl, shape == "mark", 382);
+    }
+    for lang in [
+        Language::Zpl,
+        Language::Epl,
+        Language::Tspl,
+        Language::Cpcl,
+        Language::Dpl,
+    ] {
+        for (value, shape, risk) in [
+            ("ABC123", "mark", false),
+            ("ABCDEFGHIJKL", "mark", true),
+            ("ABCDEFGHIJKL", "blank", false),
+        ] {
+            let job = filled(lang, &format!("{}-{shape}", lang.name()), value);
+            verify_ink(&job, lang, risk, 413);
+        }
+    }
+}

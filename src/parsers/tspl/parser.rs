@@ -133,6 +133,7 @@ impl TsplParser {
                 TsplCommand::Qr { header, data } => parse_qrcode(&header, data, &mut state)?,
             }
             if barcode {
+                trace.remember(labels.len(), before_fields..state.elements.len());
                 trace.barcode_result(state.elements.len() > before_fields);
             }
         }
@@ -185,6 +186,7 @@ impl TsplParser {
                 // CLS clears the drawing buffer. SET COUNTER can legally
                 // precede it and applies to later PRINT commands.
                 state.elements.clear();
+                trace.discard_commands(labels.len());
                 trace.omitted_barcode = None;
                 Ok(())
             }
@@ -223,6 +225,7 @@ impl TsplParser {
                 } else {
                     parse_dmatrix(line, state)?;
                 }
+                trace.remember(labels.len(), before..state.elements.len());
                 trace.barcode_result(state.elements.len() > before);
                 Ok(())
             }

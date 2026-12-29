@@ -33,6 +33,7 @@ use super::charsets::TextDecoding;
 pub use super::qr_payload::parse_qr_fd_payload;
 use super::{charsets, variable_fields};
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::sync::Arc;
 
 // Labelary extends the guards by 13 dots even when the caption is hidden.
@@ -151,14 +152,22 @@ impl Assignments {
 }
 
 pub fn resolve_elements(rf: &RecalledFormat) -> Result<Vec<LabelElement>, String> {
-    let mut elements =
-        resolve_copy(&rf.elements, 0, &Default::default(), &Default::default())?.elements;
+    let mut elements = resolve_copy(
+        &rf.elements,
+        0,
+        &Default::default(),
+        &Default::default(),
+        &[],
+    )?
+    .elements;
     super::parser::finalize_field_positions(&mut elements, 0);
     Ok(elements)
 }
 
 pub(super) struct ResolvedCopy {
     pub elements: Vec<LabelElement>,
+    /// Barcode slots in the drawable list, excluding unbound and omitted fields.
+    pub symbols: Vec<(usize, Range<usize>)>,
     /// Element slots before binding. Keep one extra to detect excess evidence.
     pub omitted_pdf417: Vec<(usize, &'static str)>,
 }
@@ -168,12 +177,19 @@ pub(super) fn resolve_copy(
     index: usize,
     clock: &super::field_clock::FieldClock,
     implicit: &ImplicitFields,
+    sources: &[(usize, Range<usize>)],
 ) -> Result<ResolvedCopy, String> {
     let mut omitted_pdf417 = Vec::new();
+    let mut sources = sources.iter().peekable();
+    let mut symbols = Vec::new();
     let references = std::cell::OnceCell::new();
     let mut remaining = crate::parsers::graphics::MAX_JOB_BYTES;
     let mut result = Vec::with_capacity(elements.len());
     for (slot, el) in elements.iter().enumerate() {
+        // Consume the slot even when its value is absent. Subsequent fields
+        // then keep their own definition ranges after a ^FN or ^XF expansion.
+        let source = sources.next_if(|(index, _)| *index == slot);
+        let before = result.len();
         if let LabelElement::RecalledField(f) = el {
             if f.stored.number >= 0 && f.data_bytes.is_none() && f.data.is_empty() {
                 continue;
@@ -225,9 +241,15 @@ pub(super) fn resolve_copy(
         } else if !matches!(el, LabelElement::RecalledFieldData(_)) {
             result.push(el.clone());
         }
+        if let Some((_, bytes)) = source
+            && result.len() > before
+        {
+            symbols.push((before, bytes.clone()));
+        }
     }
     Ok(ResolvedCopy {
         elements: result,
+        symbols,
         omitted_pdf417,
     })
 }

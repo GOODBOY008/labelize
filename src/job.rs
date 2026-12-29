@@ -28,7 +28,9 @@ mod integrity;
 mod quality;
 mod quantity;
 pub(crate) use integrity::PrintPlan;
-pub use quality::{prepare_with_quality, CheckedJob, QualityFinding, QualityPage, QualityReport};
+pub use quality::{
+    prepare_with_quality, BarcodeImpact, CheckedJob, QualityFinding, QualityPage, QualityReport,
+};
 pub use quantity::{Batch, CopyPolicy};
 use std::sync::Arc;
 mod report;
@@ -219,6 +221,7 @@ pub struct PreparedPage {
     source_bytes: Option<Range<usize>>,
     omissions: Vec<BarcodeOmission>,
     quality: Arc<[QualityFinding]>,
+    commands: Arc<[(usize, Range<usize>)]>,
     geometry: PageGeometry,
     label: Arc<LabelInfo>,
     batch: Batch,
@@ -306,6 +309,7 @@ pub(crate) struct PageTrace {
     pub format: usize,
     pub omitted_pdf417: Vec<BarcodeOmission>,
     pub quality: Vec<QualityFinding>,
+    pub commands: Vec<(usize, Range<usize>)>,
     pub width_inherited: bool,
     pub height_inherited: bool,
     pub copy: usize,
@@ -587,6 +591,7 @@ fn prepare_traced(
             source_bytes: meta.source_bytes,
             omissions: meta.omitted_pdf417,
             quality: meta.quality.into(),
+            commands: meta.commands.into(),
             diagnostics: meta.diagnostics,
             geometry,
             label: Arc::new(label),

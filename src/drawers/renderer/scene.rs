@@ -10,6 +10,7 @@ use tiny_skia::{FillRule, Path, PathBuilder, Rect, Transform};
 
 mod pdf;
 mod raster;
+pub(super) use raster::{caption_mask, samples};
 
 pub use pdf::encode_scenes_pdf;
 #[cfg(test)]

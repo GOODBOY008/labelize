@@ -148,6 +148,7 @@ impl ZplParser {
     ) -> Result<Vec<LabelInfo>, String> {
         let mut results = Vec::new();
         let mut fields = super::field_sources::JobFields::default();
+        let mut symbol_start = None;
         let mut offset = 0;
         let mut plan = crate::job::PrintPlan::default();
         let mut format_start = 0;
@@ -213,6 +214,7 @@ impl ZplParser {
                 before_download = None;
                 layout = FormatLayout::default();
                 mirror_at_format_start = self.printer.label_mirrored;
+                symbol_start = None;
                 self.printer.reset_label_state();
                 self.printer.clock.start_format();
                 positioned = false;
@@ -314,6 +316,9 @@ impl ZplParser {
                         _ => tracking_warning,
                     };
                 }
+                if trace.verify_quality && upper.starts_with("^B") && !upper.starts_with("^BY") {
+                    symbol_start = Some(start);
+                }
                 if upper.starts_with("^B7") {
                     fields.start = Some(start);
                 }
@@ -326,6 +331,13 @@ impl ZplParser {
                 continue;
             }
             positioned |= matches!(upper.as_bytes().get(..3), Some(b"^FO" | b"^FT" | b"^FM"));
+            let symbol = if end_field {
+                symbol_start
+                    .take()
+                    .map(|begin| begin..if end_format { start } else { end })
+            } else {
+                None
+            };
             let mut pdf_source = None;
             let parsed = if upper.starts_with("^GF") {
                 self.parse_graphic_field(&bytes)?
@@ -419,7 +431,13 @@ impl ZplParser {
                         _ => {}
                     }
                 }
+                let slot = buffer.elements.len();
                 buffer.add_element(el);
+                if let Some(span) = symbol
+                    && buffer.elements.len() > slot
+                {
+                    fields.current.symbols.push((slot, span));
+                }
                 let source = FieldSource::from_command(upper.as_bytes());
                 self.printer.last_inline = source == FieldSource::InlineGraphic;
                 if downloading {
@@ -495,7 +513,9 @@ impl ZplParser {
                         0,
                         &self.printer.clock,
                         &implicit,
+                        &fields.current.symbols,
                     )?;
+                    let mut symbols = resolved.symbols;
                     fields.current.load_image(&fields.retained);
                     let mut loss = fields
                         .current
@@ -557,7 +577,9 @@ impl ZplParser {
                                 copy / replicas,
                                 &self.printer.clock,
                                 &implicit,
+                                &fields.current.symbols,
                             )?;
+                            symbols = resolved.symbols;
                             loss = fields
                                 .current
                                 .loss(resolved.omitted_pdf417, trace.enabled)?;
@@ -566,7 +588,15 @@ impl ZplParser {
                             label.elements.splice(0..0, previous.iter().cloned());
                         }
                         if trace.enabled {
+                            // Quality diagnostics use one-based element numbers,
+                            // including the retained image at the front of the page.
+                            let offset = usize::from(previous.is_some());
                             let meta = trace.page(results.len());
+                            meta.commands.extend(
+                                symbols
+                                    .iter()
+                                    .map(|(slot, bytes)| (slot + offset + 1, bytes.clone())),
+                            );
                             meta.format = format;
                             meta.omitted_pdf417 = loss.clone();
                             meta.width_inherited = media.width.selected.is_none();
@@ -607,6 +637,7 @@ impl ZplParser {
                             quantity.saturating_sub(1) / replicas,
                             &self.printer.clock,
                             &retained,
+                            &[],
                         )?;
                         fields.retained =
                             static_sources.loss(resolved.omitted_pdf417, trace.enabled)?;
@@ -653,6 +684,7 @@ impl ZplParser {
 
                 trace.finish(first..results.len(), end);
                 fields.current = Default::default();
+                symbol_start = None;
                 implicit.clear();
             }
         }

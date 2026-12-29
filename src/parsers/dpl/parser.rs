@@ -170,6 +170,7 @@ impl DplParser {
                     trace.cursor.opened = None;
                     trace.omitted_barcode = None;
                     elements.clear();
+                    trace.discard_commands(labels.len());
                 } else if line == b"\x02qD" || line == b"\x02Q" {
                     state.images.clear();
                 } else if let Some(name) = line.strip_prefix(b"\x02xDG") {
@@ -196,6 +197,7 @@ impl DplParser {
                     // The remaining record types are barcodes, including
                     // W extensions, counted fields and PDF417.
                     if !matches!(line[1], b'0'..=b'9' | b'X' | b'Y') {
+                        trace.remember(labels.len(), start..elements.len());
                         trace.barcode_result(elements.len() > start);
                     }
                     if state.xor {
@@ -214,6 +216,7 @@ impl DplParser {
                 // X terminates without printing. Compatible previews retain the image.
                 b'X' | b'x' if trace.declared() => {
                     elements.clear();
+                    trace.discard_commands(labels.len());
                     trace.omitted_barcode = None;
                     trace.clear_quantity();
                     trace.cursor.opened = None;

@@ -1,6 +1,7 @@
 //! Content on the original dot grid, before destination clipping. This pass
 //! consumes the same text runs, symbols and packed rows as the drawing code.
 use super::*;
+pub(crate) mod composition;
 use crate::elements::field_orientation::FieldOrientation as Rotation;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,6 +196,7 @@ pub(crate) fn inspect(
     options: &DrawerOptions,
     text: &crate::TextOptions,
     vector: bool,
+    mut review: Option<&mut composition::Review<'_>>,
     mut emit: impl FnMut(Loss),
 ) -> Result<(), LabelizeError> {
     let paper = canvas_dots(options.label_width_mm, options.dpmm) as i64;
@@ -218,6 +220,7 @@ pub(crate) fn inspect(
         let adjusted = resolve_field(raw, height, &mut state);
         let item = adjusted.as_ref().unwrap_or(raw);
         let mut ink = Ink::new(page);
+        let mut bitmap_extent = None;
         if item.is_reverse_print() {
             let color = match item {
                 LabelElement::GraphicBox(g) => g.line_color,
@@ -233,7 +236,13 @@ pub(crate) fn inspect(
         }
         let kind = match item {
             LabelElement::Text(t) => {
-                for run in text_layout::layouts(t, &mut state, text)?.runs {
+                let layout = text_layout::layouts(t, &mut state, text)?;
+                // A reverse field paints its backing even when every glyph
+                // is a space. The shared layout has already rotated it.
+                if let Some((x, y, w, h)) = layout.backing {
+                    ink.rect(x.into(), y.into(), w.into(), h.into());
+                }
+                for run in layout.runs {
                     glyphs::visit(&run, &t.position, |x, y, color| {
                         if color[3] > 0 && (options.antialias || vector || color[3] >= 127) {
                             ink.rect(x, y, 1, 1);
@@ -304,6 +313,15 @@ pub(crate) fn inspect(
                     continue;
                 };
                 let mag = (g.magnification_x, g.magnification_y);
+                if let Some(ref mut check) = review {
+                    bitmap_extent = Some(check.bitmap(
+                        page,
+                        rows,
+                        &g.position,
+                        mag,
+                        g.mode == GraphicFieldMode::Overwrite,
+                    )?);
+                }
                 ink.bitmap(rows, &g.position, mag, 0);
                 if g.mode == GraphicFieldMode::Overwrite && !ink.outside {
                     // White bits also paint. If only paper would be clipped,
@@ -327,6 +345,15 @@ pub(crate) fn inspect(
                         height,
                         &mut state,
                     );
+                }
+                if let Some(ref mut check) = review {
+                    bitmap_extent = Some(check.bitmap(
+                        ink.page,
+                        bitmap.rows(),
+                        &g.position,
+                        (g.magnification_x, g.magnification_y),
+                        false,
+                    )?);
                 }
                 ink.bitmap(
                     bitmap.rows(),
@@ -360,6 +387,16 @@ pub(crate) fn inspect(
                             position,
                             orientation,
                         } => {
+                            if let Some(ref mut check) = review {
+                                check.symbol(
+                                    page,
+                                    element,
+                                    item,
+                                    &image,
+                                    &position,
+                                    orientation,
+                                )?;
+                            }
                             ink.image(&image, position.x, position.y, orientation);
                         }
                         barcode_layout::BarcodePart::Text {
@@ -368,6 +405,32 @@ pub(crate) fn inspect(
                             y,
                             layout,
                         } => {
+                            if let Some(ref mut check) = review {
+                                #[cfg(feature = "vector")]
+                                // Reversed glyphs use the pixel compositor
+                                // in both output backends.
+                                let mask = if vector && !needs_inversion(item) {
+                                    Some(scene::caption_mask(
+                                        &layout,
+                                        item,
+                                        (x, y),
+                                        raster.dimensions(),
+                                        options.antialias,
+                                    )?)
+                                } else {
+                                    None
+                                };
+                                #[cfg(not(feature = "vector"))]
+                                let mask: Option<RgbaImage> = None;
+                                check.caption(
+                                    page,
+                                    element,
+                                    item,
+                                    mask.as_ref().unwrap_or(&raster),
+                                    x,
+                                    y,
+                                )?;
+                            }
                             if vector {
                                 if let Some(position) = item.position() {
                                     glyphs::visit(&layout, position, |x, y, _| {
@@ -380,6 +443,9 @@ pub(crate) fn inspect(
                         }
                     }
                 }
+                if let Some(ref mut check) = review {
+                    check.extent(element, &caption, None, false)?;
+                }
                 // A visible caption is not evidence that its symbol is visible.
                 if let Some(loss) = caption.loss(element, ElementKind::Caption) {
                     emit(loss)
@@ -388,6 +454,14 @@ pub(crate) fn inspect(
             }
             _ => continue,
         };
+        if let Some(ref mut check) = review {
+            check.extent(
+                element,
+                &ink,
+                bitmap_extent,
+                matches!(item, LabelElement::InvertRegion(_)),
+            )?;
+        }
         if raw.is_reverse_print() && kind != ElementKind::Barcode {
             ink.uncertain = true;
         }

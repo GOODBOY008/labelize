@@ -297,9 +297,7 @@ impl EplParser {
                 trace.cursor.opened = Some(start);
                 current_elements.clear();
                 counters.clear();
-                if let Some(page) = trace.pages.get_mut(results.len()) {
-                    page.quality.clear();
-                }
+                trace.discard_commands(results.len());
                 trace.clear_quantity();
                 trace.omitted_barcode = None;
                 resized_after_drawing = false;
@@ -552,6 +550,10 @@ impl FieldContext {
             output.push(el);
         }
         trace.barcode_result(output.len() > before);
+        if let Some(index) = format {
+            // Counter sets replay this field with the same slots and source.
+            trace.remember(index, before..output.len());
+        }
         Ok(())
     }
 }

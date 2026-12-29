@@ -178,6 +178,7 @@ pub struct JobReportV2 {
 #[derive(Debug)]
 pub struct AnalyzedJob {
     pub(super) detail_left: usize,
+    pub(super) proofs: Vec<coverage::composition::Proof>,
     job: PreparedJob,
     report: JobReportV2,
 }
@@ -287,6 +288,8 @@ pub(super) fn analyze(
         remaining: target.detail_bytes.min(DETAIL_BUDGET),
         require_all_missing: trace.verify_integrity,
     };
+    let mut proofs = Vec::new();
+    let mut work = coverage::composition::Work::default();
     for (source, (width, height)) in job.pages().iter().zip(sizes) {
         let g = *source.geometry();
         let mut page = PageReport {
@@ -326,19 +329,45 @@ pub(super) fn analyze(
             }
         }
         let before = page.summary.warnings;
+        let drawer = g.drawer_options(target.antialias);
+        let vector = target.output.mode == OutputMode::Vector;
+        let mut review = trace
+            .verify_quality
+            .then(|| coverage::composition::Review::new(&mut work));
         coverage::inspect(
             source.label(),
-            &g.drawer_options(target.antialias),
+            &drawer,
             &options.text,
-            target.output.mode == OutputMode::Vector,
+            vector,
+            review.as_mut(),
             |loss| {
                 budget.push(&mut page, Finding::loss(source.number, loss));
             },
         )
+        .and_then(|()| {
+            if let Some(check) = review {
+                proofs.push(check.finish(
+                    source.label(),
+                    &drawer,
+                    &options.text,
+                    vector,
+                    MAX_DETAILS,
+                )?);
+            }
+            Ok(())
+        })
         .map_err(|source_error| JobError {
-            code: "layout.invalid",
+            code: if work.exhausted {
+                "limit.exceeded"
+            } else {
+                "layout.invalid"
+            },
             page: Some(source.number),
-            bytes: None,
+            bytes: if trace.verify_quality {
+                source.source_bytes()
+            } else {
+                None
+            },
             source: source_error,
         })?;
         if trace.verify_integrity
@@ -373,6 +402,7 @@ pub(super) fn analyze(
         job,
         report,
         detail_left: budget.remaining,
+        proofs,
     })
 }
 
