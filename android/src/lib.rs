@@ -48,8 +48,14 @@ fn render_payload_lang(
     want_pdf: bool,
     language: labelize::Language,
 ) -> Result<Vec<u8>, (jint, String)> {
-    let labels =
-        labelize::parse_labels(language, bytes, dpmm).map_err(|e| (STAGE_PARSE, e.to_string()))?;
+    let labels = labelize::parse_labels_with_origin(
+        language,
+        bytes,
+        dpmm,
+        labelize::TextOptions::default(),
+        labelize::EplOrigin::Legacy,
+    )
+    .map_err(|e| (STAGE_PARSE, e.to_string()))?;
 
     let label = labels
         .into_iter()
@@ -563,6 +569,38 @@ mod tests {
         let out = render_payload(SAMPLE_EPL.as_bytes(), 102.0, 152.0, 8, false, false, true)
             .expect("render ok");
         assert!(png(&out), "expected PNG magic");
+    }
+
+    #[test]
+    fn every_android_entry_keeps_the_file_origin_on_wider_paper() {
+        let job = b"N\nq384\nQ256,24\nLO10,10,80,24\nP1\n";
+        for png in [
+            render_payload(job, 60.0, 40.0, 8, false, false, true),
+            render_payload_lang(job, 60.0, 40.0, 8, false, false, labelize::Language::Epl),
+            render_output_payload(
+                job,
+                60.0,
+                40.0,
+                8,
+                false,
+                false,
+                "epl",
+                "raster",
+                1.0,
+                false,
+                Default::default(),
+            ),
+        ] {
+            let image = image::load_from_memory(&png.unwrap()).unwrap().to_luma8();
+            assert_eq!(image.dimensions(), (480, 320));
+            assert_eq!(
+                image
+                    .enumerate_pixels()
+                    .find(|(_, _, p)| p[0] < 128)
+                    .map(|(x, y, _)| (x, y)),
+                Some((10, 10))
+            );
+        }
     }
 
     #[test]
