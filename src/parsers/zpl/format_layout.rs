@@ -6,8 +6,11 @@ use super::{
     measurement_unit::MeasurementUnit, parser::ZplParser, virtual_printer::VirtualPrinter,
 };
 use crate::elements::{
-    barcode_info::BarcodeDimensions, field_alignment::FieldAlignment,
-    field_orientation::FieldOrientation, font::FontInfo, label_element::LabelElement,
+    barcode_info::BarcodeDimensions,
+    field_alignment::FieldAlignment,
+    field_orientation::FieldOrientation,
+    font::{FontInfo, TextProperties},
+    label_element::LabelElement,
     label_position::LabelPosition,
 };
 use std::sync::Arc;
@@ -72,6 +75,7 @@ pub(super) struct Defaults {
     configured: bool,
     font: FontInfo,
     last_font: FontInfo,
+    text_properties: Option<TextProperties>,
     bars: BarcodeDimensions,
     bar_height: bool,
     media: Media,
@@ -94,6 +98,7 @@ impl Defaults {
             configured: p.alignment_configured,
             font: p.default_font.clone(),
             last_font: p.last_field_font.clone(),
+            text_properties: p.fonts.properties.clone(),
             bars: p.default_barcode_dimensions.clone(),
             bar_height: p.barcode_height_explicit,
             media: std::mem::take(&mut p.media),
@@ -113,6 +118,7 @@ impl Defaults {
         p.alignment_configured = self.configured;
         p.default_font = self.font;
         p.last_field_font = self.last_font;
+        p.fonts.properties = self.text_properties;
         p.default_barcode_dimensions = self.bars;
         p.barcode_height_explicit = self.bar_height;
         p.media = self.media;
@@ -165,6 +171,9 @@ impl FormatLayout {
                     | b"^MU"
                     | b"^LR"
                     | b"^CF"
+                    // Rebind shaping and bidi settings with the font at
+                    // each field, including resets inside nested formats.
+                    | b"^PA"
                     | b"^FO"
                     | b"^FM"
                     | b"^FT"

@@ -397,6 +397,40 @@ fn zpl_format_replay_uses_local_delimiters_and_caller_defaults() {
     }
 }
 
+#[test]
+fn zpl_stored_text_properties_apply_in_order_at_recall_only() {
+    let on = "^PA0,1,1,1";
+    let off = "^PA0,0,0,0";
+    let first = "^FO15,18^ALN,40,40^FDسلام 123^FS";
+    let second = "^FO15,118^ALN,40,40^FDسلام 123^FS";
+    let recall = "^XFR:TEXT.ZPL^FS";
+    let save = |body: &str| format!("^XA^CI28^DFR:TEXT.ZPL^FS{body}^XZ");
+    for &mode in MODES {
+        let render = |prefix: &str, body: &str| {
+            page(Language::Zpl, &format!("{prefix}^XA^CI28{body}^XZ"), mode)
+        };
+        let shaped = render("", &format!("{on}{first}"));
+        let plain = render("", &format!("{off}{first}"));
+        assert!(shaped != plain);
+
+        // Downloading must not change the caller's defaults. An omitted
+        // setting inherits them, and an explicit reset overrides them.
+        let stored = save(&format!("{on}{first}"));
+        assert!(render(&stored, first) == plain);
+        assert!(render(&stored, &format!("{off}{recall}")) == shaped);
+        assert!(render(&save(first), &format!("{on}{recall}")) == shaped);
+        assert!(render(&save(&format!("{off}{first}")), &format!("{on}{recall}")) == plain);
+
+        let mixed = format!("{on}{first}{off}{second}");
+        assert!(render(&save(&mixed), &format!("{off}{recall}")) == render("", &mixed));
+        let nested = format!("{stored}^XA^CI28^DFR:OUT.ZPL^FS{recall}{second}^XZ");
+        assert!(
+            render(&nested, &format!("{off}^XFR:OUT.ZPL^FS"))
+                == render("", &format!("{on}{first}{second}"))
+        );
+    }
+}
+
 fn finding(data: &[u8], mode: OutputMode) -> labelize::job::Finding {
     let opts = JobOptions {
         width_mm: 60.,

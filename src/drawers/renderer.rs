@@ -49,6 +49,8 @@ struct SubstMetrics {
     ocr_body: f32,
     proportional_unit: f32,
     adv_mult: f32,
+    /// Scaled substitute advance and exact printer pitch for fixed cells.
+    fixed_pitch: Option<(f32, f32)>,
     dedot_zero: bool,
     character_spacing: f32,
     wrap_spacing: f32,
@@ -67,8 +69,19 @@ impl SubstMetrics {
             let width = crate::tuning::RESIDENT_ADVANCES[ch as usize - 32];
             f32::from(width) * self.proportional_unit
         } else {
-            native * self.adv_mult
+            self.cell_advance(native)
         }
+    }
+
+    fn cell_advance(self, native: f32) -> f32 {
+        // Only replace the ordinary mono advance. Combining marks and
+        // superscripts can use different advances in the same run.
+        if let Some((cell, pitch)) = self.fixed_pitch
+            && native == cell
+        {
+            return pitch;
+        }
+        native * self.adv_mult
     }
 
     fn width_ratio(self, scale: PxScale) -> f32 {
@@ -98,6 +111,7 @@ impl SubstMetrics {
         ocr_body: 0.,
         proportional_unit: 0.,
         adv_mult: 1.0,
+        fixed_pitch: None,
         dedot_zero: false,
         character_spacing: 0.0,
         wrap_spacing: 0.0,
@@ -720,7 +734,7 @@ fn missing_glyph_advance(font: &FontRef, m: SubstMetrics, scale: PxScale, width_
     if m.f0 {
         crate::tuning::FONT0_MISSING_GLYPH_ADVANCE_EM as f32 * scale.y * width_ratio
     } else {
-        font.as_scaled(scale).h_advance(ab_glyph::GlyphId(0)) * m.adv_mult
+        m.cell_advance(font.as_scaled(scale).h_advance(ab_glyph::GlyphId(0)))
     }
 }
 

@@ -17,7 +17,8 @@ for page images, decoded values and reference sources.
 - ZPL applies label home and shifts in order. `^FT` continues each missing
   axis from the actual field endpoint. Chained bitmap fields and `^GS`
   symbols use the last dot of each cell. `^PO` persists across formats.
-  Saved formats reuse caller defaults at recall. `^FM` honors the first
+  Saved formats reuse caller defaults at recall and apply `^PA` text
+  settings in order, including Arabic shaping. `^FM` honors the first
   PDF417 or MicroPDF417 location, including exclusion.
 - EPL `ZB` now turns the printed sheet 180°. Use `ZT` for an upright job.
   `N` retains the reference point and `R` resets the previous print width.

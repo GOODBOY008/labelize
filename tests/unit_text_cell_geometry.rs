@@ -448,7 +448,16 @@ fn cpcl_alignment_preserves_the_entire_line_and_falls_back_on_invalid_ranges() {
 #[test]
 fn epl_tall_latin_cells_keep_mixed_case_and_advance_in_each_direction() {
     for &mode in MODES {
-        for (font, sx, sy, pitch) in [(1, 1, 3, 10), (2, 2, 6, 24), (3, 1, 4, 14), (4, 3, 9, 48)] {
+        for (font, sx, sy, pitch) in [
+            (1, 1, 3, 10),
+            (2, 2, 6, 24),
+            (3, 1, 4, 14),
+            // Even a tiny rounding error in a 16- or 32-dot advance
+            // can change edge coverage after three leading spaces.
+            (4, 1, 9, 16),
+            (4, 2, 6, 32),
+            (4, 3, 9, 48),
+        ] {
             for (turn, dx, dy) in [(0, 1, 0), (1, 0, 1), (2, -1, 0), (3, 0, -1)] {
                 let print = |x, y, text: &str| {
                     let sample = format!("N\nA{x},{y},{turn},{font},{sx},{sy},N,\"{text}\"\nP1\n");

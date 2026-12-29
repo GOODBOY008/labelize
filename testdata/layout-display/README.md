@@ -233,6 +233,16 @@ mirror and inversion. Across both PNG modes, the matching pairs went
 from 8/48 to 48/48. At 1× and 3× in PDFium and Poppler, the matching
 PDF pairs went from 16/96 to 96/96. These are equivalence checks.
 
+### Text properties in stored formats
+
+The [Arabic text test](../../tests/unit_layout_display.rs) compares a
+recalled `^ALN` field containing `سلام 123` to the same field printed
+inline. `^PA0,1,1,1` in the format must enable shaping after the caller
+selects `^PA0,0,0,0`. It also checks explicit resets, inherited settings,
+multiple fields and nested formats. Before the fix, the first comparison
+differed at 1,947 raster pixels and 1,992 vector PNG pixels. Both now
+match exactly at 8 dots/mm.
+
 ## Existing jobs and interfaces
 
 ### Fixed-width text
@@ -351,7 +361,9 @@ The [golden check](../../tests/e2e_golden.rs) measures the two codes
 separately, excluding the Service heading. It allows 10% variation from
 the reference ink count in each field. This catches thin text even when
 all the characters fit. [Rotation tests](../../tests/unit_text_cell_geometry.rs)
-also verify the pitch and mixed case at all four turns.
+also verify the pitch and mixed case at all four turns. The pen uses the
+printer's nominal pitch so three spaces match an explicit three-cell shift
+even at antialiased edges.
 
 ### Previous comparisons
 

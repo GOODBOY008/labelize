@@ -609,13 +609,22 @@ impl ResidentMetrics {
         // substitute's nominal width ratio can miss the next cell by
         // several dots on long rows. Field fonts retain their calibrated
         // advances. Keep the separator in the advance multiplier.
-        if matches!(face, FontFace::BitmapMono | FontFace::BitmapBoldWide)
+        let fixed_pitch = if matches!(face, FontFace::BitmapMono | FontFace::BitmapBoldWide)
             && face == text.font.face
             && text.flow.origin != TextOrigin::Field
         {
-            scale.x = text.font.width as f32 * font.height_unscaled()
-                / font.h_advance_unscaled(font.glyph_id(' '));
-        }
+            let space = font.glyph_id(' ');
+            scale.x =
+                text.font.width as f32 * font.height_unscaled() / font.h_advance_unscaled(space);
+            // The scale round trip can turn a 16-dot step into 15.999999.
+            // Lay out whole cells using the printer's original pitch.
+            Some((
+                font.as_scaled(scale).h_advance(space),
+                (text.font.width * text.font.advance_mult) as f32,
+            ))
+        } else {
+            None
+        };
 
         // Compute font ascent for ^FT baseline positioning.
         // Use a ZPL-proportional ascent (~76% of cell height) to match Zebra font metrics,
@@ -637,6 +646,7 @@ impl ResidentMetrics {
         // it remains correct for any font size or magnification.
         let subst = SubstMetrics {
             f0,
+            fixed_pitch,
             left_align_ink: face == FontFace::BitmapBold,
             ocr_body: if face == text.font.face && text.flow.cell.is_some_and(|c| c.uppercase_ocr) {
                 text.font.width as f32

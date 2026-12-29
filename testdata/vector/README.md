@@ -27,6 +27,13 @@ In the EPL showcase, the PDF draws ten plain zeros as outlines. Of the
 Viewer tests search for `2026-0906-0417` and `010-0100` across the
 corrected digits. All seven barcode payloads still decode at both scales.
 
+The pitch check places each character of `SCAN QR FOR PROOF OF DELIVERY`
+at its explicit 10-dot column. For the TSPL probe it places the two font 3
+lines at 16- and 32-dot intervals. After removing the fractional advance
+error, those controls match the entire lines exactly. This accounts for
+three changed 3× scene pixels in EPL and two in TSPL, plus the 1× PDFium
+snapshots of those lines and the 3× PDFium snapshot in TSPL.
+
 The remaining two PDFium images cover `100200` in `unicode-text`. Its
 `1` and `2` now use native painted text beside the four corrected zeros.
 The field keeps all six searchable characters and both scene PNGs.

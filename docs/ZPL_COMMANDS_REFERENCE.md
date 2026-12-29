@@ -489,8 +489,9 @@ for digit-only byte input, legacy separators and correction-level selection.
 - `^IM` - Draw a stored image at the field origin, without magnification
 - `^IS` - Save the completed label bitmap; `,N` suppresses printing
 - `~EG` - Erase graphics (blank name erases all)
-- `^DF` - Download format
-- `^XF` - Recall format
+- `^DF` stores a format without applying its `^PA` settings to the next label.
+- `^XF` recalls a format using the caller's text properties until a stored
+  `^PA` changes them. This includes resets and nested recalls.
 
 ## Known Limitations
 
