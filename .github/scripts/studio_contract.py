@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Build the Studio adapter with this checkout and test the real host.
+
+Usage: python3 .github/scripts/studio_contract.py ../labelize-studio
+The second repository's dependency pin and lockfile remain untouched.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[2]
+ENGINE = "labelize-studio-engine"
+DAEMON = "labelize-printer-daemon"
+EXE = ".exe" if os.name == "nt" else ""
+
+
+def adapter_copy(studio, dest, version):
+    # Include current sources for local runs, but never copy an existing
+    # build, Git metadata, cargo overrides or a user profile into the test.
+    dest.mkdir()
+    for name in ("Cargo.toml", "Cargo.lock"):
+        shutil.copyfile(studio / name, dest / name)
+    for name in ("crates", "vendor", "examples", "scripts"):
+        shutil.copytree(studio / name, dest / name, ignore=shutil.ignore_patterns(
+            ".git", "target", "__pycache__", ".codegraph"))
+    path = dest / "crates/engine/Cargo.toml"
+    manifest = path.read_text(encoding="utf8")
+    pin = tomllib.loads(manifest)["dependencies"]["labelize"]["version"]
+    if not re.fullmatch(r"=\d+\.\d+\.\d+", pin):
+        raise ValueError(f"Expected an exact Studio SDK pin, found {pin!r}")
+    manifest, count = re.subn(
+        r'(?m)^(labelize = \{ version = ")' + re.escape(pin) + '"',
+        lambda match: match[1] + "=" + version + '"', manifest)
+    if count != 1:
+        raise ValueError("Unexpected Studio engine manifest layout")
+    path.write_text(manifest, encoding="utf8")
+    print(f"Isolated Studio adapter: {pin} -> local {version}", flush=True)
+
+
+def run(studio):
+    version = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf8"))["package"]["version"]
+    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target/studio-contract")).resolve()
+    env = dict(os.environ, CARGO_TARGET_DIR=str(target))
+    env.pop("LABELIZE_ENGINE_REVISION", None)
+    subprocess.run(["cargo", "build", "--locked", "--features", "serve,vector", "--bin", "labelize"],
+                   cwd=ROOT, env=env, check=True)
+    binary = target / "debug"
+    cli = binary / ("labelize" + EXE)
+    env["LABELIZE_CLI"] = str(cli)
+    with tempfile.TemporaryDirectory(prefix="studio-contract-") as tmp:
+        project = Path(tmp) / "studio"
+        adapter_copy(studio, project, version)
+        patch = "patch.crates-io.labelize.path=" + json.dumps(str(ROOT), ensure_ascii=False)
+
+        def cargo(*args, capture=False):
+            return subprocess.run(["cargo", "--config", patch, *args], cwd=project, env=env,
+                                  check=True, text=True, stdout=subprocess.PIPE if capture else None).stdout
+
+        # Let Cargo replace the registry package in the temporary lockfile.
+        # Check the actual edge before locking the remainder of the build.
+        tree = cargo("tree", "-p", ENGINE, "--depth", "1", "--prefix", "none",
+                     "--edges", "normal", capture=True)
+        if f"labelize v{version} ({ROOT})" not in tree.splitlines():
+            raise RuntimeError(f"Studio did not select the candidate SDK:\n{tree}")
+        lock = tomllib.loads((project / "Cargo.lock").read_text(encoding="utf8"))
+        sdk = [pkg for pkg in lock["package"] if pkg["name"] == "labelize"]
+        if len(sdk) != 1 or "source" in sdk[0] or sdk[0]["version"] != version:
+            raise RuntimeError("Unexpected registry or duplicate SDK in the test graph")
+        host = cargo("tree", "--locked", "-p", DAEMON, "--edges", "normal", "--prefix",
+                     "none", capture=True)
+        if any(line.startswith("labelize v") for line in host.splitlines()):
+            raise RuntimeError("The desktop host must use the isolated engine")
+        cargo("build", "--locked", "-p", ENGINE, "-p", DAEMON)
+        cargo("test", "--locked", "-p", ENGINE, "--lib", "--tests")
+        subprocess.run([sys.executable, "scripts/test/native-contract.py", "--decode",
+                        "--bin-dir", binary, "--labelize", cli], cwd=project, env=env, check=True)
+        print(f"Studio verified against {ROOT} ({version})", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("studio", type=Path)
+    run(parser.parse_args().studio.resolve())

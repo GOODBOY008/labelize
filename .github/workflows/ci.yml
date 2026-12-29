@@ -41,7 +41,9 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    permissions:
+      contents: read
+    timeout-minutes: 55
     # Skip debug symbols for the many test binaries. Keep debug assertions
     # enabled and reuse the same dependencies for the embedded job client.
     env:
@@ -49,6 +51,9 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       # Each cargo test step includes compilation as well as execution.
@@ -79,6 +84,39 @@ jobs:
             printf '%s\n' "$dirty"
             exit 1
           fi
+      # Keep this in the required Test job. A separate optional status can
+      # leave the release branch green with a broken downstream adapter.
+      - name: Select changes affecting Studio
+        id: studio
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet HEAD^1 HEAD -- \
+            src tests Cargo.toml Cargo.lock build.rs .cargo e2e/vector/requirements.txt \
+            .github/scripts/studio_contract.py .github/workflows/ci.yml; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check out the tested Studio adapter
+        if: steps.studio.outputs.required == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: GOODBOY008/labelize-studio
+          # Pin the reviewed adapter independently of the candidate SDK.
+          ref: da00ba71079a77d24f40da5a10c321d396eee11a
+          path: studio-source
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        if: steps.studio.outputs.required == 'true'
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: e2e/vector/requirements.txt
+      - name: Verify Studio native templates, scans and delivery
+        if: steps.studio.outputs.required == 'true'
+        timeout-minutes: 20
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: |
+          python -m pip install --only-binary=:all: -r e2e/vector/requirements.txt
+          python .github/scripts/studio_contract.py studio-source
 
   vector-output:
     name: Vector PDF structure and visual regression
