@@ -75,8 +75,10 @@ enum Op {
         glyphs: Vec<text_layout::PlacedGlyph>,
         native_run: bool,
     },
+    TextBackground(Rect),
     TextBlock {
         logical_text: String,
+        reverse_lines: bool,
         ops: Vec<Op>,
     },
     Image {
@@ -136,7 +138,7 @@ impl LabelScene {
         let mut barcode_regions = Vec::new();
         let mut source_text_bounds = Vec::new();
         let needs_compositing = label.elements.iter().any(|element| {
-            element.is_reverse_print()
+            needs_inversion(element)
                 || subpixel_diagonal(element)
                 || matches!(
                     element,
@@ -160,7 +162,7 @@ impl LabelScene {
                 continue;
             }
             if let Some(background) = &mut background {
-                if element.is_reverse_print() {
+                if needs_inversion(element) {
                     let mut mask = RgbaImage::new(content_width, height);
                     renderer.draw_element(
                         &mut mask,
@@ -215,6 +217,11 @@ impl LabelScene {
             match element {
                 LabelElement::Text(text) => {
                     let field = text_layout::layouts(text, &mut state, &context.text)?;
+                    if let Some((x, y, w, h)) = field.backing
+                        && let Some(rect) = Rect::from_xywh(x as f32, y as f32, w as f32, h as f32)
+                    {
+                        ops.push(Op::TextBackground(rect));
+                    }
                     let start = ops.len();
                     let logical_text = field
                         .logical_text
@@ -229,6 +236,8 @@ impl LabelScene {
                         .map(|layout| text_op(layout, native_run, false));
                     if let Some(logical_text) = logical_text {
                         ops.push(Op::TextBlock {
+                            reverse_lines: text.flow.direction == TextDirection::Reverse
+                                && !logical_text.contains('\n'),
                             logical_text,
                             ops: runs.collect(),
                         });
@@ -670,7 +679,7 @@ fn rotation(orientation: FieldOrientation, w: u32, h: u32, x: f32, y: f32) -> Tr
 fn count_ops(ops: &[Op], stats: &mut SceneStats) {
     for op in ops {
         match op {
-            Op::Path { .. } => stats.paths += 1,
+            Op::Path { .. } | Op::TextBackground(_) => stats.paths += 1,
             Op::Text { glyphs, .. } => stats.glyphs += glyphs.len(),
             Op::Image { .. } => stats.images += 1,
             Op::Group { ops, .. } | Op::TextBlock { ops, .. } => count_ops(ops, stats),

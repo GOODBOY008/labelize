@@ -1,11 +1,6 @@
-//! CPCL resident font metrics (fonts 0-7, size identifiers 0-7).
-//!
-//! Values are the Appendix D tables of the Zebra CPCL Programming Manual
-//! (cell width × height in dots at the printer's resolution). Fonts 1
-//! (Script), 4 (Unison), 5 (Manhattan) and 7 (Warwick) have per-glyph
-//! proportional advance tables; they map onto the proportional resident
-//! substitute face, while the fixed-cell fonts (0 Standard, 2 OCR-A, 6 MICR)
-//! map onto the monospace cell model. Nothing imports the Zebra matrices.
+//! Link-OS built-in bitmap metrics (section 8.2) and SETMAG overrides
+//! (section 6.31). For proportional faces the nominal width is the em
+//! used to scale the substitute, not the advance of every character.
 
 use crate::elements::font_face::FontFace;
 
@@ -21,65 +16,65 @@ pub struct CpclFont {
 /// (and unrecognized font names) falls back to the
 /// Standard font 0 size 0 cell — the manual's default face.
 pub fn resident_font(font: &str, size: usize) -> CpclFont {
-    let cell = |w: f64, h: f64, face| CpclFont {
-        width: w,
-        height: h,
-        face,
-    };
-    let mono = FontFace::BitmapMono;
-    let prop = FontFace::ResidentBitmap;
+    magnified_font(font, size, 0., 0.)
+}
 
-    match font.trim().to_ascii_uppercase().as_str() {
-        // ZQ310 Plus / ZQ320 Plus User Guide, “Printing in Chinese Fonts”.
-        "GBUNSG16.CPF" => cell(16.0, 16.0, FontFace::BitmapSquare),
-        "GBUNSG24.CPF" => cell(24.0, 24.0, FontFace::BitmapSquare),
-        // Standard: fixed 5-dot advance, 9-36 dot heights.
-        "0" => match size {
-            2 => cell(10.0, 18.0, mono),
-            3 | 4 => cell(10.0, 18.0, mono),
-            5 | 6 => cell(20.0, 36.0, mono),
-            _ => cell(5.0, 9.0, mono),
-        },
-        // Script: proportional, 48-dot height (the per-glyph advance table
-        // is approximated by a half-height cell).
-        "1" => cell(24.0, 48.0, prop),
-        // OCR-A: square cells.
-        "2" => {
-            if size == 0 {
-                cell(12.0, 12.0, mono)
-            } else {
-                cell(24.0, 24.0, mono)
-            }
+/// Use the native bitmap of the selected size, then apply nonzero
+/// magnification overrides **instead of** the size's multipliers.
+pub(super) fn magnified_font(font: &str, size: usize, mag_w: f64, mag_h: f64) -> CpclFont {
+    let (mut base, w, h) = font_definition(font, size);
+    base.width *= if mag_w > 0. { mag_w } else { w };
+    base.height *= if mag_h > 0. { mag_h } else { h };
+    base
+}
+
+// Link-OS SETMAG tables, pp. 151–152. Sizes 2–7 of font 4
+// select a separate numeric bitmap, with a half-height size 2.
+fn font_definition(font: &str, size: usize) -> (CpclFont, f64, f64) {
+    let fixed = FontFace::BitmapMono;
+    let prop = FontFace::ResidentBitmap;
+    let (width, height, face, w, h) = match font.trim().to_ascii_uppercase().as_str() {
+        "GBUNSG16.CPF" => (16., 16., FontFace::BitmapSquare, 1., 1.),
+        "GBUNSG24.CPF" => (24., 24., FontFace::BitmapSquare, 1., 1.),
+        "0" => {
+            // The published cell sizes for 4–6 jump to 32 by 36.
+            let (w, h) = [
+                (1., 1.),
+                (2., 1.),
+                (1., 2.),
+                (2., 2.),
+                (4., 2.),
+                (2., 4.),
+                (4., 4.),
+            ]
+            .get(size)
+            .copied()
+            .unwrap_or((1., 1.));
+            (8., 9., fixed, w, h)
         }
-        // Unison: square em cells; sizes 2-7 grow past 2x.
-        "4" => match size {
-            1 => cell(94.0, 94.0, prop),
-            2 => cell(45.0, 45.0, prop),
-            3 => cell(90.0, 90.0, prop),
-            4 => cell(180.0, 180.0, prop),
-            5 => cell(270.0, 270.0, prop),
-            6 => cell(360.0, 360.0, prop),
-            7 => cell(450.0, 450.0, prop),
-            _ => cell(47.0, 47.0, prop),
+        "1" => (24., 48., prop, 1., 1.),
+        "2" => (20., 12., fixed, 1., if size == 1 { 2. } else { 1. }),
+        "4" if (2..=7).contains(&size) => (
+            90.,
+            90.,
+            prop,
+            1.,
+            if size == 2 { 0.5 } else { (size - 2) as f64 },
+        ),
+        "4" => (47., 47., prop, 1., if size == 1 { 2. } else { 1. }),
+        "5" if matches!(size, 2 | 3) => (23., 23., prop, 2., if size == 2 { 2. } else { 4. }),
+        "5" => (24., 24., prop, 1., if size == 1 { 2. } else { 1. }),
+        "6" => (28., 27., fixed, 1., 1.),
+        "7" => (12., 24., fixed, 1., if size == 1 { 2. } else { 1. }),
+        _ => (8., 9., fixed, 1., 1.),
+    };
+    (
+        CpclFont {
+            width,
+            height,
+            face,
         },
-        // Manhattan.
-        "5" => match size {
-            1 => cell(48.0, 48.0, prop),
-            2 => cell(46.0, 46.0, prop),
-            3 => cell(92.0, 92.0, prop),
-            _ => cell(24.0, 24.0, prop),
-        },
-        // MICR: fixed 27-dot cell.
-        "6" => cell(27.0, 27.0, mono),
-        // Warwick.
-        "7" => {
-            if size == 0 {
-                cell(24.0, 24.0, prop)
-            } else {
-                cell(48.0, 48.0, prop)
-            }
-        }
-        // Named/downloaded fonts and unknown designators: Standard 0-0.
-        _ => cell(5.0, 9.0, mono),
-    }
+        w,
+        h,
+    )
 }

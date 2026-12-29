@@ -7,6 +7,7 @@ fixtures, external reference images and renderer baselines. Test execution and
 reference-update rules live in [Testing](TESTING.md).
 
 - [Independent page and drawing references](#independent-page-and-drawing-references) cover all five languages.
+- [Text and font fixtures](#text-and-font-fixtures) cover field geometry, text bytes and search order.
 - [ZPL and EPL](#zpl-and-epl): carrier captures, production templates and demos.
 - [TSPL](#tspl): real input sources and reference capture provenance.
 - [CPCL and DPL](#cpcl-and-dpl): vendor examples, manual samples and payload tests.
@@ -64,6 +65,47 @@ curl --fail --silent --show-error -H 'Accept: image/png' \
   https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/ \
   -o "/tmp/${name}.png"
 ```
+
+## Text and font fixtures
+
+The [before and after comparison](../testdata/text-display/README.md)
+shows the same regions of six jobs across all five languages and lists
+the pixel and ink measurements for the new ZPL samples.
+
+The [text capture manifest](../testdata/unit/zpl-text-provenance.json)
+identifies the 12 synthetic ZPL jobs and their original Labelary PNGs.
+Each capture uses the adjacent file, 8 dots/mm and 4.005 × 8.01 inches.
+The [display tests](../tests/unit_zpl_text_display.rs) verify both SHA-256
+digests and check individual fields independently of a page's blank area.
+The probes use retail descriptions, weights, prices, multilingual
+strings and explicit breaks. External previews do not establish
+hardware font identity.
+
+The other ten fixtures below are **local renderer snapshots** at
+8 dots/mm with antialiasing disabled. They pin every pixel after
+review of the new behavior. [Cell and pivot checks](../tests/unit_text_cell_geometry.rs)
+assert advances, origins, alignment and bounds using printer units.
+[Encoding tests](../tests/unit_printer_text_encoding.rs) check actual bytes,
+including multibyte characters whose last byte can look like a separator.
+
+| Sample names in [unit](../testdata/unit/) | Canvas in dots | Primary coverage |
+| --- | --- | --- |
+| `epl_text_cells`, `epl_text_columns`, `epl_text_pages` | 812 × 1624 | Fixed pitch, reverse plates, rotated Asian columns, national characters |
+| `tspl_text_blocks`, `tspl_text_pages` | 800 × 1040 | Named files, line gaps, shrink to fit, code pages |
+| `cpcl_text_cells`, `cpcl_text_fit`, `cpcl_text_pages` | 800 × 1030, 800 × 990, 800 × 780 | Resident sizes, magnification, multiline, scalable and fitted text |
+| `cpcl_text_groups` | 800 × 1190 | Group selection, common multiline size and mixed-size pricing runs |
+| `dpl_text_cells` | 812 × 1624 | Bitmap bodies, pitch, bottom-origin turns, scalable text |
+
+Three existing implementation snapshots were refreshed after comparing
+their old and new images. `cpcl_2d_graphics` changes the
+multiline text, price and rotated fields. The upward `VTEXT` at
+y = 20 extends above the page and the wider price crosses the end of
+its inverse line. In the two other stress samples,
+`dpl_text_styles` covers the native separator and rotation, and
+`tspl_text_styles` uses the corrected pivot. These layouts deliberately exercise clipping and overlap. Their input, canvas and
+limits stay fixed. The external EPL, Labelixa, Evolabel and existing
+Labelary images stay fixed as well. See [vector fixture provenance](../testdata/vector/README.md)
+for the separate PDF and scene snapshots.
 
 ## ZPL and EPL
 

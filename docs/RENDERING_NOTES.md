@@ -98,6 +98,40 @@ The [field layout tests](../tests/unit_zpl_field_layout.rs) check raster
 and vector output against measurements from synthetic Labelary jobs.
 These measurements have not been verified on a physical printer.
 
+## Text blocks and font selection
+
+For `^CF0,56,28^FO30,40^A0N,38` the resolved size is 38 dots high
+and 28 wide. With `^A@N,38,,Z:0.FNT` it is 38 by 38. Setting only
+the width on `^CF` derives a fresh height. With both dimensions
+omitted, the previous dimensions remain available. A downloaded file
+or explicit font link takes priority over a built-in alias.
+[Zebra `^A`](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-a.html)
+[Zebra `^CF`](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-cf.html)
+
+The [sample blocks](../testdata/unit/text_indented_wrap.zpl) show all
+four paragraph alignments. For `^FB660,5,10,L,145`, the first line
+can use 660 dots. Subsequent lines have 515 dots and start 145 dots
+in. Center and right still align to the whole field. Clockwise and
+inverted blocks reserve the declared line slots even if only one line
+is used. `^FPR` reverses characters within paragraphs and preserves
+the order of hard breaks. Plain `^FD` leaves `\&` literal.
+
+| Control | [`^FB`](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-fb.html) | [`^TB`](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-tb.html) |
+| --- | --- | --- |
+| Line boundary | `\&`. Physical CR and LF are ignored. | CR, LF or CRLF. `\&` stays literal. |
+| Literal escape | `\\` gives one backslash. | `<< >` gives a less-than sign. |
+| Overflow | Excess lines overprint the last slot. | The box clips the text at its physical edges. |
+| `^FP` | The pen follows the selected direction. | The box determines orientation. The gap still affects horizontal advance. |
+| Automatic justification | The block sets its own line alignment. | An all-RTL value can anchor on the right. Mixed text or prices containing digits anchor on the left. |
+
+These are preview semantics. [Text box captures](../testdata/unit/text_box_direction.png)
+and the [automatic-origin example](../testdata/unit/text_auto_script.zpl)
+use Labelary as a comparison. Verify script handling, device-resident
+fonts and tight tolerances on the intended printer. The preview retains
+fractional baseline pitch until placement. It treats a tab in `^TB` as
+six spaces. Searchable PDF uses the retained source when a bounded
+paragraph wraps across lines.
+
 ## Field parameters
 
 `^FPd,g` configures the current text field. `H` places upright characters

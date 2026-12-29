@@ -49,6 +49,7 @@ pub fn format_cpcl(data: &[u8]) -> Vec<u8> {
                 let name = words.next().unwrap_or("").to_ascii_uppercase();
                 let end_tags: &[&str] = match name.as_str() {
                     "ML" | "MULTILINE" => &["ENDML", "ENDMULTILINE"],
+                    "CONCAT" | "VCONCAT" => &["ENDCONCAT"],
                     "B" | "BARCODE" | "VB" | "VBARCODE" => {
                         match words.next().unwrap_or("").to_ascii_uppercase().as_str() {
                             "DATAMATRIX" => &["ENDDATAMATRIX"],

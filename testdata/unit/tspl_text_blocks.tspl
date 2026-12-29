@@ -1,0 +1,14 @@
+SIZE 100 mm,130 mm
+DIRECTION 1
+CLS
+TEXT 42,38,"0",0,14,22,"Market coffee  250 g"
+TEXT 758,135,"ROMAN.TTF",0,4,18,3,"2 for 9.50"
+BLOCK 42,234,695,156,"3",0,1,1,9,1,0,"Medium roast\[R]\[L]Ground coffee, origin Colombia\[R]Lot 58102"
+BLOCK 42,397,695,112,"2",0,2,2,8,2,0,"Save 10% today\[L]At checkout"
+BLOCK 42,553,330,112,"5",0,2,2,5,1,1,"Member deal\[R]2 bags"
+BLOCK 430,553,310,112,"D.FNT",0,2,2,4,3,0,"Shelf 3\[L]Tier 2"
+TEXT 44,744,"3.EFT",0,2,2,"SKU: 008574"
+TEXT 44,820,"H8.FNT",0,2,2,"LOT 123456"
+TEXT 44,908,"E8.FNT",0,2,2,"2028-11-30"
+BLOCK 730,735,226,120,"2",90,1,1,7,2,0,"STORE 0021\[L]AISLE 04"
+PRINT 1

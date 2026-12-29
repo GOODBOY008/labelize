@@ -15,7 +15,7 @@ use crate::elements::label_info::LabelInfo;
 use crate::elements::label_position::LabelPosition;
 use crate::elements::line_color::LineColor;
 use crate::elements::text_field::TextField;
-use crate::elements::text_flow::{TextDirection, TextFlow};
+use crate::elements::text_flow::{TextDirection, TextOrigin};
 use crate::images;
 
 use super::drawer_state::DrawerState;
@@ -47,6 +47,8 @@ struct SubstMetrics {
     f0: bool,
     /// Place ink at the cell's left edge, with the natural gap after it.
     left_align_ink: bool,
+    ocr_body: f32,
+    proportional_unit: f32,
     adv_mult: f32,
     dedot_zero: bool,
     character_spacing: f32,
@@ -54,6 +56,22 @@ struct SubstMetrics {
 }
 
 impl SubstMetrics {
+    fn glyph_id(self, font: &FontRef, ch: char) -> ab_glyph::GlyphId {
+        if self.ocr_body > 0. && ch.is_ascii_lowercase() {
+            return ab_glyph::GlyphId(0);
+        }
+        effective_glyph_id(font, ch, self.f0)
+    }
+
+    fn advance(self, ch: char, native: f32) -> f32 {
+        if self.proportional_unit > 0. && (' '..='~').contains(&ch) {
+            let width = crate::tuning::RESIDENT_ADVANCES[ch as usize - 32];
+            f32::from(width) * self.proportional_unit
+        } else {
+            native * self.adv_mult
+        }
+    }
+
     fn width_ratio(self, scale: PxScale) -> f32 {
         if self.f0 {
             (scale.x / scale.y)
@@ -78,6 +96,8 @@ impl SubstMetrics {
     const PLAIN: Self = SubstMetrics {
         f0: false,
         left_align_ink: false,
+        ocr_body: 0.,
+        proportional_unit: 0.,
         adv_mult: 1.0,
         dedot_zero: false,
         character_spacing: 0.0,
@@ -182,7 +202,7 @@ impl Renderer {
             if matches!(element, LabelElement::InvertRegion(_)) {
                 continue;
             }
-            let reverse_print = element.is_reverse_print();
+            let reverse_print = needs_inversion(element);
 
             if reverse_print {
                 let buf = reverse_buf.get_or_insert_with(|| {
@@ -332,7 +352,11 @@ impl Renderer {
         state: &mut DrawerState,
         options: &crate::TextOptions,
     ) -> Result<(), LabelizeError> {
-        for run in text_layout::layouts(text, state, options)?.runs {
+        let field = text_layout::layouts(text, state, options)?;
+        if let Some((x, y, w, h)) = field.backing {
+            draw_filled_rect(canvas, x, y, w, h, Rgba([0, 0, 0, 255]));
+        }
+        for run in field.runs {
             run.draw(canvas).map_err(LabelizeError::Render)?;
         }
         Ok(())
@@ -690,6 +714,16 @@ fn outline_placement(
         let dy = ink.y / cap - scaled.ascent();
         return (ink, dx, dy, glyph_id);
     }
+    if m.ocr_body > 0.
+        && let Some(outline) = font.outline(glyph_id)
+    {
+        let factor = m.ocr_body / outline.bounds.width().max(1.);
+        let ink = PxScale {
+            x: font.height_unscaled() * factor,
+            y: scale.y,
+        };
+        return (ink, -outline.bounds.min.x * factor, 0., glyph_id);
+    }
     if !m.f0 {
         return (scale, 0.0, 0.0, glyph_id);
     }
@@ -735,7 +769,7 @@ fn measure_text_width(text: &str, font: &FontRef, scale: PxScale, m: SubstMetric
     let mut width = 0.0f32;
     let mut prev = None;
     for ch in text.chars() {
-        let glyph_id = effective_glyph_id(font, ch, m.f0);
+        let glyph_id = m.glyph_id(font, ch);
         if glyph_id == ab_glyph::GlyphId(0) {
             width += missing_glyph_advance(font, m, scale, width_ratio);
             // Nothing is drawn, so no kerning applies on either side —
@@ -746,7 +780,7 @@ fn measure_text_width(text: &str, font: &FontRef, scale: PxScale, m: SubstMetric
         if let Some(prev_id) = prev {
             width += scaled.kern(prev_id, glyph_id);
         }
-        width += scaled.h_advance(glyph_id) * m.adv_mult;
+        width += m.advance(ch, scaled.h_advance(glyph_id));
         if m.f0 {
             width += crate::tuning::font0_advance_delta(ch) as f32 * scale.y * width_ratio;
         }
@@ -853,14 +887,42 @@ fn block_alignment_width(
     }
     let width =
         measure_text_width_with_superscript(&line.text, font, scale, m) + m.character_spacing;
+    if !block.overwrite_last_line || !block.wrap_long_words {
+        return width;
+    }
+    let space = measure_text_width(" ", font, scale, m) + m.character_spacing;
+    aligned_advance(block, width, space, &source[line.source_end..])
+}
+
+fn aligned_advance(
+    block: &crate::elements::field_block::FieldBlock,
+    width: f32,
+    space: f32,
+    tail: &str,
+) -> f32 {
+    if width == 0.0 || !block.overwrite_last_line || !block.wrap_long_words {
+        return width;
+    }
+    let rest = tail.trim_start_matches(' ');
+    let spaces = tail.len() - rest.len();
+    let limit = block.max_width as f32;
+    if block.alignment == crate::elements::text_alignment::TextAlignment::Right {
+        // Automatic wrapping keeps the separator on this line. A hard
+        // break (or the end of the field) consumes the final separator.
+        let n = if rest.is_empty() || rest.starts_with('\n') {
+            spaces.saturating_sub(1)
+        } else {
+            spaces
+        };
+        return if n > 0 {
+            (width + space * n as f32).min(limit)
+        } else {
+            width
+        };
+    }
     if !block.centers_word_separators() {
         return width;
     }
-    let tail = &source[line.source_end..];
-    let rest = tail.trim_start_matches(' ');
-    let spaces = tail.len() - rest.len();
-    let space = measure_text_width(" ", font, scale, m) + m.character_spacing;
-    let limit = block.max_width as f32;
     if rest.is_empty() {
         let padded = width + space * spaces.max(1) as f32;
         if padded <= limit {
@@ -904,7 +966,7 @@ fn measure_text_ink_bounds(
         if index > 0 {
             w += m.character_spacing;
         }
-        let glyph_id = effective_glyph_id(font, c, m.f0);
+        let glyph_id = m.glyph_id(font, c);
         if glyph_id == ab_glyph::GlyphId(0) {
             w += missing_glyph_advance(font, m, scale, width_ratio);
             prev = None;
@@ -917,7 +979,7 @@ fn measure_text_ink_bounds(
             outline_placement(font, glyph_id, c, m, scale, width_ratio);
         let glyph =
             draw_id.with_scale_and_position(draw_scale, ab_glyph::point(w + draw_dx, draw_dy));
-        w += scaled.h_advance(glyph_id) * m.adv_mult;
+        w += m.advance(c, scaled.h_advance(glyph_id));
         if m.f0 {
             w += crate::tuning::font0_advance_delta(c) as f32 * scale.y * width_ratio;
         }
@@ -1008,7 +1070,7 @@ fn block_ink_overhangs(text: &str, font: &FontRef, scale: PxScale, m: SubstMetri
         if !seen.insert(c) {
             continue;
         }
-        let glyph_id = effective_glyph_id(font, c, m.f0);
+        let glyph_id = m.glyph_id(font, c);
         if glyph_id == ab_glyph::GlyphId(0) {
             continue;
         }
@@ -1020,7 +1082,7 @@ fn block_ink_overhangs(text: &str, font: &FontRef, scale: PxScale, m: SubstMetri
         };
         let bb = g.px_bounds();
         min_lsb = min_lsb.min(bb.min.x);
-        let mut adv = scaled.h_advance(glyph_id) * m.adv_mult;
+        let mut adv = m.advance(c, scaled.h_advance(glyph_id));
         if m.f0 {
             adv += crate::tuning::font0_advance_delta(c) as f32 * scale.y * width_ratio;
         }
@@ -1094,10 +1156,33 @@ fn dedotted_pixels(g: &ab_glyph::OutlinedGlyph) -> Vec<bool> {
     ink.iter().zip(&keep).map(|(&i, &k)| i && !k).collect()
 }
 
+/// Each hard break starts a new paragraph, in source order. Within a
+/// reverse paragraph, soft wraps consume graphemes from the right.
+fn reverse_paragraphs(text: &str) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
+    let mut reversed = String::with_capacity(text.len());
+    for (i, paragraph) in text.split('\n').enumerate() {
+        if i != 0 {
+            reversed.push('\n');
+        }
+        reversed.extend(paragraph.graphemes(true).rev());
+    }
+    reversed
+}
+
+/// A reverse pen advances over every separator discarded at a soft wrap.
+fn wrapped_spaces(tail: &str) -> usize {
+    let rest = tail.trim_start_matches(' ');
+    if rest.is_empty() || rest.starts_with('\n') {
+        0
+    } else {
+        tail.len() - rest.len()
+    }
+}
+
 struct WrappedLine {
     text: String,
-    trailing_word_space: bool,
-    /// End of this line in the source, before wrapping normalized whitespace.
+    /// End of this line in the source, before the next word separator.
     source_end: usize,
 }
 
@@ -1118,15 +1203,20 @@ fn word_wrap(
         character_spacing: m.wrap_spacing,
         ..m
     };
-    let max_width = block.max_width as f32;
+    if block.alignment_only() {
+        return vec![WrappedLine {
+            text: text.to_owned(),
+            source_end: text.len(),
+        }];
+    }
     let mut lines = Vec::new();
     for line in text.split('\n') {
-        let mut source_end = source_range(text, line).start;
+        let start = source_range(text, line).start;
+        let mut source_end = start;
         let words: Vec<&str> = line.split_whitespace().collect();
         if words.is_empty() {
             lines.push(WrappedLine {
                 text: String::new(),
-                trailing_word_space: false,
                 source_end,
             });
             continue;
@@ -1134,38 +1224,41 @@ fn word_wrap(
         let mut current_line = String::new();
         for word in words {
             let word_range = source_range(text, word);
+            if !block.overwrite_last_line && source_end == start {
+                current_line.push_str(&text[source_end..word_range.start]);
+                source_end = word_range.start;
+            }
             if !current_line.is_empty() {
-                let gap = if block.centers_word_separators() {
-                    &text[source_end..word_range.start]
-                } else {
-                    " "
-                };
+                // Keep the actual spacing between words. Alignment and
+                // wrapping must see the same advances as drawing.
+                let gap = &text[source_end..word_range.start];
                 let test = format!("{current_line}{gap}{word}");
-                if measure_text_width_with_superscript(&test, font, scale, m) <= max_width {
+                if measure_text_width_with_superscript(&test, font, scale, m)
+                    <= block.wrap_width(lines.len())
+                {
                     current_line = test;
                     source_end = word_range.end;
                     continue;
                 }
                 lines.push(WrappedLine {
                     text: std::mem::take(&mut current_line),
-                    trailing_word_space: true,
                     source_end,
                 });
             }
             if block.wrap_long_words
-                && measure_text_width_with_superscript(word, font, scale, m) > max_width
+                && measure_text_width_with_superscript(word, font, scale, m)
+                    > block.wrap_width(lines.len())
             {
                 for (offset, ch) in word.char_indices() {
                     let previous_len = current_line.len();
                     current_line.push(ch);
                     if previous_len > 0
                         && measure_text_width_with_superscript(&current_line, font, scale, m)
-                            > max_width
+                            > block.wrap_width(lines.len())
                     {
                         current_line.truncate(previous_len);
                         lines.push(WrappedLine {
                             text: std::mem::take(&mut current_line),
-                            trailing_word_space: false,
                             source_end: word_range.start + offset,
                         });
                         current_line.push(ch);
@@ -1178,15 +1271,15 @@ fn word_wrap(
         }
         lines.push(WrappedLine {
             text: current_line,
-            trailing_word_space: false,
             source_end,
         });
     }
     lines
 }
 
-/// Inverted blocks return the bottom edge of their first line. The caller
-/// subtracts the actual rotation buffer height, which depends on wrapping.
+/// Return the first line's stacking edge. For clockwise and inverted
+/// fields this is the far edge. Subtract the actual buffer height only
+/// after wrapping, so a partially filled block keeps its full reservation.
 fn get_text_top_left_pos(
     text: &TextField,
     w: f64,
@@ -1205,6 +1298,29 @@ fn get_text_top_left_pos(
     let span = f64::from(lines - 1) * line_pitch;
     let reserved = f64::from(lines) * line_pitch;
 
+    if text.flow.origin != TextOrigin::Field {
+        let start = match text.alignment {
+            FieldAlignment::Right => w,
+            FieldAlignment::Center => w / 2.,
+            _ => 0.0,
+        };
+        let end = w - start;
+        let rise = if text.flow.origin == TextOrigin::BottomLeft {
+            // Resolve the cell height in dots before subtracting it. Truncating
+            // a fractional page coordinate instead moves ink across y = 0
+            // when the same bottom-anchored field is clipped by a shorter page.
+            h.trunc()
+        } else {
+            0.
+        };
+        return match orientation {
+            Normal => (x - start, y - rise),
+            Rotated90 => (x + rise, y - start),
+            Rotated180 => (x - end, y + rise),
+            Rotated270 => (x - rise, y - end),
+        };
+    }
+
     if !text.position.calculate_from_bottom {
         // Page origins move left along the page, including for vertical
         // baselines. Bottom-up blocks start at the first line's left edge.
@@ -1215,21 +1331,20 @@ fn get_text_top_left_pos(
             _ => w,
         };
         // Centered captions follow the symbol axis for vertical fields.
-        if text.alignment == FieldAlignment::Center && matches!(orientation, Rotated90 | Rotated270)
-        {
-            return (x, y - w / 2.0);
-        }
-        let x = match text.alignment {
-            FieldAlignment::Right => x - width,
-            FieldAlignment::Center => x - w / 2.0,
-            _ => x,
+        let (x, y) = match text.alignment {
+            FieldAlignment::Right => (x - width, y),
+            FieldAlignment::Center if matches!(orientation, Rotated90 | Rotated270) => {
+                (x, y - w / 2.)
+            }
+            FieldAlignment::Center => (x - w / 2.0, y),
+            _ => (x, y),
         };
-        let y = if orientation == Rotated180 && block.is_some() {
-            y + reserved
-        } else {
-            y
+        let extent = if block.is_some() { reserved } else { h };
+        return match orientation {
+            Rotated90 => (x + extent, y),
+            Rotated180 => (x, y + extent),
+            _ => (x, y),
         };
-        return (x, y);
     }
 
     // Typeset anchors rotate with the baseline. For a block the baseline
@@ -1239,10 +1354,8 @@ fn get_text_top_left_pos(
     let end = if right { 0.0 } else { w };
     match orientation {
         Normal => (x - start, y - (ascent + span)),
-        Rotated90 => (x - h * 0.25, y - start),
-        Rotated180 if block.is_some() => (x - end, y + ascent + span),
-        // The plain field's buffer includes two rows of padding.
-        Rotated180 => (x - end, y - (h.ceil() + 1.0 - ascent)),
+        Rotated90 => (x + ascent + span, y - start),
+        Rotated180 => (x - end, y + ascent + span),
         Rotated270 => (x - (ascent + span), y - end),
     }
 }
@@ -1297,9 +1410,15 @@ fn clip_polygon_to_rect(
     output
 }
 
+// A fixed reverse field knows its own background. Only pixel-dependent
+// inversion needs a mask over the entire page.
+fn needs_inversion(element: &LabelElement) -> bool {
+    element.is_reverse_print() && !matches!(element, LabelElement::Text(text) if text.is_knockout())
+}
+
 fn draw_filled_rect(canvas: &mut RgbaImage, x: i32, y: i32, w: i32, h: i32, color: Rgba<u8>) {
-    for py in y.max(0)..(y + h).min(canvas.height() as i32) {
-        for px in x.max(0)..(x + w).min(canvas.width() as i32) {
+    for py in y.max(0)..y.saturating_add(h).min(canvas.height() as i32) {
+        for px in x.max(0)..x.saturating_add(w).min(canvas.width() as i32) {
             canvas.put_pixel(px as u32, py as u32, color);
         }
     }
@@ -1339,7 +1458,12 @@ fn resolve_fixed_origin(element: &LabelElement, canvas_h: u32) -> Option<LabelEl
     Some(match element {
         Text(t) if t.position.from_bottom => {
             let mut t = t.clone();
-            t.position.y = top_from_bottom(canvas_h, t.position.y, t.font.height as i32);
+            let height = if t.flow.origin == TextOrigin::BottomLeft {
+                0
+            } else {
+                t.font.height as i32
+            };
+            t.position.y = top_from_bottom(canvas_h, t.position.y, height);
             t.position.from_bottom = false;
             Text(t)
         }
@@ -1460,6 +1584,9 @@ fn adjust_typeset_position(
 }
 
 fn overlay_at(canvas: &mut RgbaImage, img: &RgbaImage, x: i32, y: i32) {
+    if x >= canvas.width() as i32 || y >= canvas.height() as i32 {
+        return;
+    }
     for iy in 0..img.height() {
         for ix in 0..img.width() {
             let px = x + ix as i32;

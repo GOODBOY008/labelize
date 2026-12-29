@@ -15,3 +15,15 @@ pub struct TextField {
     pub flow: TextFlow,
     pub block: Option<FieldBlock>,
 }
+
+impl TextField {
+    pub(crate) fn is_knockout(&self) -> bool {
+        self.reverse_print.value
+            && self.flow.reverse_inset.is_some()
+            && self.block.as_ref().is_some_and(|b| b.max_height.is_some())
+    }
+
+    pub(crate) fn vertical_pitch(&self) -> f64 {
+        self.flow.line_height.unwrap_or(self.font.height)
+    }
+}

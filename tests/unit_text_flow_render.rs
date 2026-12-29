@@ -224,8 +224,10 @@ fn directed_symbol_text_keeps_its_origin_after_an_unsupported_character() {
 #[test]
 fn reverse_block_keeps_line_offsets_across_blank_and_missing_glyph_lines() {
     let block = "^FB500,5,0,L,0";
-    let top = render("0", 'N', "^FPR,5", "CDE", block);
-    let bottom = render("0", 'N', "^FPR,5", "AB", block);
+    // A hard line break starts a separate paragraph, including in
+    // reverse flow. The first paragraph stays in the top slot.
+    let top = render("0", 'N', "^FPR,5", "AB", block);
+    let bottom = render("0", 'N', "^FPR,5", "CDE", block);
     let top_row = image::imageops::crop_imm(&top, 0, 175, 640, 40).to_image();
     let bottom_row = image::imageops::crop_imm(&bottom, 0, 175, 640, 40).to_image();
     for value in ["AB\\&\\&CDE", "AB\\&\u{10ffff}\\&CDE"] {

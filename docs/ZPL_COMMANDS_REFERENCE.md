@@ -314,16 +314,26 @@ The following commands are currently implemented in this project:
 - `^A` selects a scalable or bitmapped font. Labelize also recognizes
   [Labelary’s international aliases](LANGUAGES.md#labelary-international-fonts)
   `N`, `J` and `L` in `^A` and `^CF`. Use `^CI28` for UTF-8 fields.
+- A zero or missing dimension on `^A` inherits that axis from `^CF`.
+  Specifying only one dimension on `^A@` derives the other from the
+  selected face. A later `^A@` can reuse the previous filename.
 - `^A@` selects a resident or downloaded font by name. `^FL` links fallback fonts and `^PA` controls bidirectional layout, shaping, OpenType features and the missing-glyph policy.
-- `^CW` - Font identifier mapping
+- `^CW` maps a designator to a font file. The resident aliases
+  `Z:E8.FNT` and `Z:H8.FNT` select OCR-B and OCR-A. Fonts P through V
+  use proportional advances.
 - `^FO` locates a field by its origin. `^FT` uses a typeset baseline.
   See [field anchors](RENDERING_NOTES.md#field-anchors) for right justification, rotation and clipping at the media edge.
-- `^FW` - Field orientation
+- `^FW` sets orientation and default justification. Value 2 selects
+  script-dependent justification for text origins and text boxes.
+  An explicit field choice wins.
 - `^FP` - Upright text direction and additional character spacing ([measured behavior](RENDERING_NOTES.md#field-parameters))
 - `^FD` - Field data
 - `^FS` - Field separator
 - `^FB` wraps a field into lines. Centred lines include a final word space when it fits. Use `\&` to end a line explicitly.
+  The fifth argument indents continuation lines and reduces their available width.
 - `^TB` wraps text in a rectangle and clips overflowing ink at the specified height.
+  It uses its own orientation and keeps the character gap from `^FP`.
+  See [block layout and controls](RENDERING_NOTES.md#text-blocks-and-font-selection).
 - `^FE` expands numbered field references and forward or backward substrings.
 - `^FC` expands printer-clock indicators. The virtual clock uses UTC until `^ST` sets its date and time. `^SO` offsets the second and third clocks, and `^SL` selects the clock mode and language.
 - `^FV` - Field variable
@@ -332,6 +342,9 @@ The following commands are currently implemented in this project:
 - `^FH` - Field hex indicator
 - `^CF` sets the default font, height and width. Font B has an 11 × 7 body and a nine-dot advance. C and D share regular outlines. Built-in bitmap fonts support up to 10× magnification per axis.
 - `^CI` selects the encoding and accepts character remapping pairs for character sets 0–13.
+  They use CP850 with national substitutions. The preview also decodes
+  Shift-JIS (15), UTF-16 BE (17 and 29), UTF-16 LE (30), UTF-8 (28)
+  and Windows pages 1252, 1250, 1251 and 1253–1255 (27, 31 and 33–36).
 
 ### Barcodes
 - `^BY` sets the narrow module width, wide-to-narrow ratio and default height.
