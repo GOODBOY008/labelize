@@ -1,0 +1,385 @@
+//! The normal template binder handles data escaping, code sets and length
+//! prefixes. These field delimiters never contain the input sample.
+use super::*;
+use crate::barcodes;
+use crate::elements::barcode_datamatrix::DatamatrixRatio;
+use crate::template::barcode::normalize_linear;
+
+/// A one-module bitmap without the quiet zone. Linear symbols have one
+/// row, for stretching within a design. Use [Target::place] for the full
+/// native bar and guard geometry.
+pub struct Symbol {
+    pub modules: image::RgbaImage,
+    pub caption: String,
+    /// PDF417 automatic columns resolved by the encoder for this value.
+    pub resolved: Barcode,
+}
+
+/// A native field surrounding a slot. Pass the codec and parameters to a
+/// Labelize template, never interpolate unescaped user data into a command.
+/// For ZPL, put the expression between the returned ^FD prefix and ^FS.
+#[derive(Debug)]
+pub struct Command {
+    pub head: String,
+    pub codec: String,
+    pub tail: &'static str,
+    pub parameters: String,
+}
+
+impl Barcode {
+    pub fn encode(self, value: &str) -> Result<Symbol> {
+        if value.is_empty() {
+            return Err(error("Barcode data is empty"));
+        }
+        let mut resolved = self;
+        let caption = if self.matrix() {
+            value.to_owned()
+        } else {
+            normalize_linear(self.name(), value, true).map_err(error)?
+        };
+        let img = match self {
+            Code128 => barcodes::code128::encode_auto(value, 1, 1),
+            Code39 => barcodes::code39::encode(value, 1, 3., 1),
+            Ean13 => barcodes::ean13::encode(&caption, 1, 1).map(|s| s.image),
+            Ean8 => barcodes::ean8::encode(&caption, 1, 1).map(|s| s.image),
+            Upca => barcodes::upca::encode(&caption, 1, 1).map(|s| s.image),
+            Itf => barcodes::twooffive::encode(value, 1, 3., 1, false),
+            Qr(level) => barcodes::qrcode::encode(value, 1, level),
+            DataMatrix { rectangular } => barcodes::datamatrix::encode_with_ratio(
+                value,
+                1,
+                0,
+                0,
+                Some(if rectangular {
+                    DatamatrixRatio::Rectangular
+                } else {
+                    DatamatrixRatio::Square
+                }),
+            ),
+            Pdf417 { columns, security } => {
+                let plan = barcodes::pdf417_encoding::text_layout(value, columns, security)
+                    .map_err(error)?;
+                resolved = Pdf417 {
+                    columns: plan.columns,
+                    security,
+                };
+                barcodes::pdf417::encode(
+                    value,
+                    3,
+                    security.into(),
+                    plan.columns.into(),
+                    0,
+                    false,
+                    1,
+                )
+            }
+            Aztec => barcodes::aztec::encode(value, 1, 0),
+        }
+        .map_err(error)?;
+        let modules = match self {
+            Qr(_) => {
+                image::imageops::crop_imm(&img, 4, 4, img.width() - 8, img.height() - 8).to_image()
+            }
+            _ if !self.matrix() => image::imageops::crop_imm(&img, 0, 0, img.width(), 1).to_image(),
+            _ => img,
+        };
+        Ok(Symbol {
+            modules,
+            caption,
+            resolved,
+        })
+    }
+
+    /// Slot metadata for LABELIZE-TPL/1.
+    pub fn parameters(self) -> String {
+        match self {
+            Qr(level) => format!("{level:?}"),
+            DataMatrix { rectangular } => if rectangular { "rectangle" } else { "square" }.into(),
+            Pdf417 { columns, security } => format!("{columns},{security}"),
+            _ => "-".into(),
+        }
+    }
+}
+
+impl Target {
+    /// Generate the command around a variable field. Use the resolved
+    /// symbol for languages that require a fixed PDF417 column count.
+    pub fn barcode(
+        self,
+        kind: Barcode,
+        ink: InkBox,
+        module: u32,
+        reverse: bool,
+    ) -> Result<Command> {
+        if reverse && self.language != Language::Zpl {
+            return Err(error(
+                "Reverse-color fields are unavailable for this target",
+            ));
+        }
+        if let Pdf417 { columns, security } = kind
+            && (columns > 30 || security > 8 || (columns == 0 && self.language != Language::Zpl))
+        {
+            return Err(error(
+                "Resolve the PDF417 columns and correction level before field generation",
+            ));
+        }
+        let p = self.place(kind, ink, module)?;
+        let (head, codec, tail) = match self.language {
+            Language::Zpl => zpl(kind, p, reverse)?,
+            Language::Tspl => tspl(kind, p, ink.width, ink.height)?,
+            Language::Epl => epl(kind, p)?,
+            Language::Cpcl => cpcl(kind, p)?,
+            Language::Dpl => dpl(kind, p, self)?,
+        };
+        Ok(Command {
+            head,
+            codec,
+            tail,
+            parameters: kind.parameters(),
+        })
+    }
+}
+
+type Parts = (String, String, &'static str);
+
+fn zpl(kind: Barcode, p: Placement, reverse: bool) -> Result<Parts> {
+    let Placement {
+        x,
+        y,
+        module: m,
+        angle,
+        bar_height: h,
+    } = p;
+    let r = ["N", "R", "I", "B"][usize::from(angle / 90)];
+    let mut head = format!("^FO{x},{y}");
+    if reverse {
+        head.push_str("^FR");
+    }
+    if !kind.matrix() || matches!(kind, Pdf417 { .. }) {
+        head.push_str(&format!("^BY{m},3,1"));
+    }
+    let mut prefix = String::new();
+    let code = match kind {
+        Code128 => format!("^BC{r},{h},N,N,N,A"),
+        Code39 => format!("^B3{r},N,{h},N,N"),
+        Ean13 => format!("^BE{r},{h},N,N"),
+        Ean8 => format!("^B8{r},{h},N,N"),
+        Upca => format!("^BU{r},{h},N,N,Y"),
+        Itf => format!("^B2{r},{h},N,N,N"),
+        Qr(level) => {
+            prefix = format!("{level:?}A,");
+            format!("^BY2,3,1^BQN,2,{m}")
+        }
+        DataMatrix { rectangular } => format!("^BX{r},{m},200,,,,|,{}", 1 + u8::from(rectangular)),
+        Pdf417 { columns, security } => {
+            let c = if columns == 0 {
+                String::new()
+            } else {
+                columns.to_string()
+            };
+            format!("^B7{r},{},{security},{c},,N", 3 * m)
+        }
+        Aztec => format!("^BO{r},{m},N,0,N"),
+    };
+    Ok((format!("{head}{code}^FH^FD{prefix}"), "zpl".into(), "^FS\n"))
+}
+
+fn tspl(kind: Barcode, p: Placement, w: u32, height: u32) -> Result<Parts> {
+    let Placement {
+        x,
+        y,
+        module: m,
+        angle: r,
+        bar_height: h,
+    } = p;
+    let (head, codec, tail) = match kind {
+        Qr(level) => (
+            format!("QRCODE {x},{y},{level:?},{m},A,{r},M2,\""),
+            "tspl",
+            "\"\r\n",
+        ),
+        DataMatrix { rectangular } => (
+            format!(
+                "DMATRIX {x},{y},{w},{height},x{m},r{r},a{},\"",
+                u8::from(rectangular)
+            ),
+            "tspl",
+            "\"\r\n",
+        ),
+        Aztec => (
+            format!("AZTEC {x},{y},{r},{m},0,0,0,1,0,"),
+            "aztec-count",
+            "\r\n",
+        ),
+        Pdf417 { security, columns } => (
+            format!(
+                "PDF417 {x},{y},{w},{h},{r},E{security},C{columns},W{m},H{},",
+                3 * m
+            ),
+            "tspl-length",
+            "\r\n",
+        ),
+        _ => {
+            let typ = match kind {
+                Code128 => "128",
+                Code39 => "39",
+                Ean13 => "EAN13",
+                Ean8 => "EAN8",
+                Upca => "UPCA",
+                Itf => "25",
+                _ => unreachable!(),
+            };
+            (
+                format!("BARCODE {x},{y},\"{typ}\",{h},0,{r},{m},{},\"", m * 3),
+                "tspl",
+                "\"\r\n",
+            )
+        }
+    };
+    Ok((head, codec.into(), tail))
+}
+
+fn epl(kind: Barcode, p: Placement) -> Result<Parts> {
+    let Placement {
+        x,
+        y,
+        module: m,
+        angle,
+        bar_height: h,
+    } = p;
+    let r = angle / 90;
+    let cmd = match kind {
+        Qr(level) => format!("b{x},{y},Q,m2,s{m},e{level:?},iA,\""),
+        DataMatrix { rectangular: true } => {
+            return Err(error("EPL2 Data Matrix requires a square symbol"))
+        }
+        DataMatrix { .. } => format!("b{x},{y},D,h{m},\""),
+        Aztec => format!("b{x},{y},A,d{m},\""),
+        Pdf417 { security: 0, .. } => return Err(error("EPL2 PDF417 requires security level 1–8")),
+        Pdf417 { columns, security } => {
+            format!("b{x},{y},P,x{m},y{},s{security},l{columns},o{r},\"", 3 * m)
+        }
+        _ => {
+            let typ = match kind {
+                Code128 => "1",
+                Code39 => "3",
+                Ean13 => "E30",
+                Ean8 => "E80",
+                Upca => "UA0",
+                Itf => "2",
+                _ => unreachable!(),
+            };
+            format!("B{x},{y},{r},{typ},{m},{},{h},N,\"", m * 3)
+        }
+    };
+    Ok((cmd, "epl".into(), "\"\r\n"))
+}
+
+fn cpcl(kind: Barcode, p: Placement) -> Result<Parts> {
+    let Placement {
+        x,
+        y,
+        module: m,
+        angle,
+        bar_height: h,
+    } = p;
+    let op = if angle == 0 { "BARCODE" } else { "VBARCODE" };
+    let (head, codec, end) = match kind {
+        Qr(level) => (
+            format!("{op} QR {x} {y} M 2 U {m}\r\n{level:?}A,"),
+            "line",
+            "\r\nENDQR\r\n",
+        ),
+        DataMatrix { rectangular: true } => {
+            return Err(error("CPCL Data Matrix requires a square symbol"))
+        }
+        DataMatrix { .. } => (
+            format!("{op} DATAMATRIX {x} {y} H {m} S 200\r\n"),
+            "dm-line",
+            "\r\nENDDATAMATRIX\r\n",
+        ),
+        Pdf417 { columns, security } => (
+            format!(
+                "{op} PDF-417 {x} {y} XD {m} YD {} S {security} C {columns}\r\n",
+                3 * m
+            ),
+            "pdf-line",
+            "\r\nENDPDF\r\n",
+        ),
+        Aztec => (
+            format!("{op} AZTEC {x} {y} XD {m} EC 0\r\n"),
+            "aztec-line",
+            "\r\nENDAZTEC\r\n",
+        ),
+        _ => {
+            let typ = match kind {
+                Code128 => "128",
+                Code39 => "39",
+                Ean13 => "EAN13",
+                Ean8 => "EAN8",
+                Upca => "UPCA",
+                Itf => "I2OF5",
+                _ => unreachable!(),
+            };
+            (format!("{op} {typ} {m} 3 {h} {x} {y} "), "line", "\r\n")
+        }
+    };
+    Ok((head, codec.into(), end))
+}
+
+fn dpl(kind: Barcode, p: Placement, target: Target) -> Result<Parts> {
+    let Placement {
+        x,
+        y,
+        module: m,
+        angle,
+        bar_height: h,
+    } = p;
+    let (typ, c, d, bar_h, options, codec) = match kind {
+        Qr(level) => ("W1D", m, m, 0, format!("{level:?}A,"), "line".to_owned()),
+        Aztec => ("W1f", m, m, 0, String::new(), "dpl-aztec".into()),
+        DataMatrix { rectangular: true } => {
+            return Err(error("DPL Data Matrix requires a square symbol"))
+        }
+        DataMatrix { .. } => ("W1C", m, m, 0, String::new(), "count4:2006000000".into()),
+        Pdf417 { columns, security } => {
+            let dots = (m * target.dpmm + 4) / 8;
+            (
+                "Z",
+                m,
+                target.units(3 * dots, 8).max(1),
+                0,
+                String::new(),
+                format!("count4:F{security}0000{columns:02}"),
+            )
+        }
+        _ => {
+            let typ = match kind {
+                Code128 => "e",
+                Code39 => "a",
+                Ean13 => "f",
+                Ean8 => "g",
+                Upca => "b",
+                Itf => "d",
+                _ => unreachable!(),
+            };
+            let wide = if matches!(kind, Code39 | Itf) {
+                m * 3
+            } else {
+                m
+            };
+            (typ, wide, m, h, String::new(), "line".into())
+        }
+    };
+    let mult = |n: u32| char::from_digit(n, 36).unwrap().to_ascii_uppercase();
+    Ok((
+        format!(
+            "{}{typ}{}{}{bar_h:03}{y:04}{x:04}{options}",
+            1 + angle / 90,
+            mult(c),
+            mult(d)
+        ),
+        codec,
+        "\r",
+    ))
+}
