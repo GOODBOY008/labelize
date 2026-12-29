@@ -13,6 +13,7 @@ pub mod dpl;
 pub mod epl;
 mod graphics;
 mod linear;
+pub mod native;
 mod qr_segments;
 mod retail;
 mod text_encoding;

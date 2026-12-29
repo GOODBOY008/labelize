@@ -36,7 +36,7 @@ use std::collections::{HashMap, HashSet};
 
 // Labelary extends the guards by 13 dots even when the caption is hidden.
 // UPC-A carries its outer digits down to the same edge.
-const RETAIL_GUARDS: RetailGuards = RetailGuards {
+pub(crate) const RETAIL_GUARDS: RetailGuards = RetailGuards {
     height: 13,
     extend_upca_digits: true,
 };

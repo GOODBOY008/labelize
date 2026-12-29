@@ -28,6 +28,16 @@ impl Retail {
         }
     }
 
+    /// Leading and trailing clear space, measured in modules.
+    pub(super) fn quiet_zones(self) -> (i32, i32) {
+        match self {
+            Self::Ean13 => (11, 7),
+            Self::Ean8 => (7, 7),
+            Self::Upca => (9, 9),
+            Self::Upce { .. } => (9, 7),
+        }
+    }
+
     pub fn guard_height(self) -> i32 {
         use crate::elements::barcode_info::RetailGuards;
         match self {

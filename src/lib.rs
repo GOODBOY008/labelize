@@ -17,6 +17,7 @@ pub mod job;
 pub mod lang;
 pub mod output;
 pub mod parsers;
+pub use parsers::native;
 #[cfg(feature = "playground")]
 pub mod playground;
 pub mod render;

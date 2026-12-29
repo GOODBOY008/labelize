@@ -1479,7 +1479,7 @@ fn adjust_image_typeset_position(
 /// Offset of the requested anchor from the top left of a rotated rectangle.
 /// Page origins select the displayed left or right edge. Typeset origins
 /// select one of the two ends of the baseline in the field's own direction.
-fn field_anchor(
+pub(crate) fn field_anchor(
     width: i32,
     height: i32,
     orientation: FieldOrientation,
