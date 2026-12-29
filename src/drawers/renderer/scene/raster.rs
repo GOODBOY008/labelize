@@ -1,7 +1,7 @@
 use super::*;
 use tiny_skia::{Mask, Paint, Pixmap, PixmapPaint};
 
-pub(super) fn encode(
+pub(in crate::drawers::renderer) fn samples(
     scene: &LabelScene,
     options: ScenePngOptions,
 ) -> Result<Vec<u8>, LabelizeError> {
@@ -64,6 +64,17 @@ pub(super) fn encode(
             row.reverse();
         }
     }
+    Ok(samples)
+}
+
+pub(super) fn encode(
+    scene: &LabelScene,
+    options: ScenePngOptions,
+) -> Result<Vec<u8>, LabelizeError> {
+    let samples = samples(scene, options)?;
+    let scale = options.scale;
+    let w = (scene.width as f64 * scale).ceil() as u32;
+    let h = (scene.height as f64 * scale).ceil() as u32;
     let mut out = Vec::new();
     {
         let mut encoder = png::Encoder::new(&mut out, w, h);

@@ -1,0 +1,568 @@
+//! Compare encoder output with the final printer-dot surface. Geometry only
+//! selects candidates. Overlap alone is never evidence of damaged modules.
+use super::*;
+use crate::elements::barcode_symbol::BarcodeKind;
+
+type Rect = [i64; 4];
+
+fn intersect(a: Rect, b: Rect) -> Option<Rect> {
+    let r = [
+        a[0].max(b[0]),
+        a[1].max(b[1]),
+        a[2].min(b[2]),
+        a[3].min(b[3]),
+    ];
+    (r[0] < r[2] && r[1] < r[3]).then_some(r)
+}
+
+fn contains([l, t, r, b]: Rect, x: i64, y: i64) -> bool {
+    (l..r).contains(&x) && (t..b).contains(&y)
+}
+
+fn area([l, t, r, b]: Rect) -> u64 {
+    (r - l) as u64 * (b - t) as u64
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Damage {
+    Symbol,
+    QuietZone,
+    Caption,
+    Uncertain,
+}
+
+#[derive(Debug)]
+pub(crate) struct Impact {
+    pub element: usize,
+    pub kind: Damage,
+    pub symbology: &'static str,
+    pub bounds: Rect,
+    pub zone: Rect,
+    pub affected: Rect,
+    pub count: u64,
+    pub other: Option<usize>,
+    pub intersection: Option<Rect>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Proof {
+    pub checked: usize,
+    pub margins: usize,
+    pub impacts: Vec<Impact>,
+}
+
+/// Work is bounded across copies as well as within a page. Masks use one
+/// bit per dot and are dropped together with the page's proof surface.
+pub(crate) struct Work {
+    dots: u64,
+    comparisons: usize,
+    objects: usize,
+    pub exhausted: bool,
+}
+
+impl Default for Work {
+    fn default() -> Self {
+        Self {
+            dots: 256 * 1024 * 1024,
+            comparisons: 1_000_000,
+            objects: 100_000,
+            exhausted: false,
+        }
+    }
+}
+
+impl Work {
+    fn charge(
+        &mut self,
+        dots: u64,
+        comparisons: usize,
+        objects: usize,
+    ) -> Result<(), LabelizeError> {
+        if dots > self.dots || comparisons > self.comparisons || objects > self.objects {
+            self.exhausted = true;
+            return Err(LabelizeError::Render(
+                "Print quality inspection limit exceeded".into(),
+            ));
+        }
+        self.dots -= dots;
+        self.comparisons -= comparisons;
+        self.objects -= objects;
+        Ok(())
+    }
+}
+
+struct Probe {
+    element: usize,
+    symbology: &'static str,
+    caption: bool,
+    reverse: bool,
+    bounds: Rect,
+    zone: Rect,
+    visible: Rect,
+    bits: Vec<u64>,
+}
+
+impl Probe {
+    fn index(&self, x: i64, y: i64) -> usize {
+        ((y - self.visible[1]) * (self.visible[2] - self.visible[0]) + x - self.visible[0]) as usize
+    }
+    fn ink(&self, x: i64, y: i64) -> bool {
+        let index = self.index(x, y);
+        (self.bits[index / 64] & (1 << (index % 64))) != 0
+    }
+}
+
+struct Candidate {
+    element: usize,
+    bounds: Rect,
+    ink: Option<Rect>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct BitmapExtent {
+    bounds: Option<Rect>,
+    ink: Option<Rect>,
+}
+
+pub(crate) struct Review<'a> {
+    work: &'a mut Work,
+    candidates: Vec<Candidate>,
+    probes: Vec<Probe>,
+    proof: Proof,
+}
+
+// Linear symbols need margins only on the scanning axis. The QR encoder
+// already stores a transparent border. Other core images have no such pad.
+fn geometry(item: &LabelElement) -> (&'static str, [i64; 4], i64) {
+    use LabelElement::*;
+    let linear = |name, pitch: i32, a: i64, b: i64| {
+        let m = i64::from(pitch.max(1));
+        (name, [a * m, 0, b * m, 0], 0)
+    };
+    let matrix = |name, pitch: i32, quiet, pad: bool| {
+        let side = i64::from(pitch.max(1)) * quiet;
+        (name, [side; 4], if pad { side } else { 0 })
+    };
+    match item {
+        Barcode128(b) => linear("code128", b.width, 10, 10),
+        Barcode39(b) => linear("code39", b.width, 10, 10),
+        Barcode2of5(b) => linear("itf", b.width, 10, 10),
+        BarcodeEan13(b) => linear("ean13", b.width, 11, 7),
+        BarcodeEan8(b) => linear("ean8", b.width, 7, 7),
+        BarcodeUca(b) => linear("upca", b.width, 9, 9),
+        BarcodeUcpe(b) => linear("upce", b.width, 9, 7),
+        BarcodePdf417(b) => matrix("pdf417", b.barcode.module_width, 2, false),
+        BarcodeQr(b) => matrix("qr", b.barcode.magnification, 4, true),
+        BarcodeDatamatrix(b) => matrix("datamatrix", b.barcode.height, 1, false),
+        BarcodeAztec(_) => ("aztec", [0; 4], 0),
+        Maxicode(_) => ("maxicode", [0; 4], 0),
+        BarcodeSymbol(b) => match b.symbol.kind {
+            BarcodeKind::Aztec { .. } => ("aztec", [0; 4], 0),
+            BarcodeKind::MicroPdf417 { .. } => {
+                matrix("micro_pdf417", b.symbol.module as i32, 2, false)
+            }
+            BarcodeKind::Code93
+            | BarcodeKind::Code11 { .. }
+            | BarcodeKind::Codabar { .. }
+            | BarcodeKind::Industrial2of5
+            | BarcodeKind::Standard2of5
+            | BarcodeKind::Msi { .. }
+            | BarcodeKind::Logmars
+            | BarcodeKind::Plessey => linear("linear", b.symbol.module as i32, 10, 10),
+            _ => ("symbol", [0; 4], 0),
+        },
+        _ => unreachable!("only placed symbols have module geometry"),
+    }
+}
+
+impl<'a> Review<'a> {
+    pub(crate) fn new(work: &'a mut Work) -> Self {
+        Self {
+            work,
+            candidates: Vec::new(),
+            probes: Vec::new(),
+            proof: Proof::default(),
+        }
+    }
+
+    pub(super) fn bitmap(
+        &mut self,
+        page: Page,
+        rows: BitmapRows<'_>,
+        pos: &LabelPosition,
+        mag: (i32, i32),
+        overwrite: bool,
+    ) -> Result<BitmapExtent, LabelizeError> {
+        let (x, y, w, h, mx, my) = rows.placement(pos, mag, 0, page.height as u32);
+        let mut ink = Ink::new(page);
+        if rows.row_bytes != 0 {
+            self.work.charge(rows.data.len() as u64 * 8, 0, 0)?;
+            for (row, data) in rows.data.chunks_exact(rows.row_bytes).enumerate() {
+                for (col, byte) in data.iter().enumerate() {
+                    let v = if rows.zero_bits_black { !*byte } else { *byte };
+                    if v == 0 {
+                        continue;
+                    }
+                    let offset = col as i64 * 8 + i64::from(v.leading_zeros());
+                    let len = 8 - v.leading_zeros() - v.trailing_zeros();
+                    ink.rect(
+                        x + offset * mx,
+                        y + row as i64 * my,
+                        i64::from(len) * mx,
+                        my,
+                    );
+                }
+            }
+        }
+        let dark = (ink.inside || ink.outside).then_some(ink.bounds);
+        let bounds = if overwrite {
+            Some([x, y, x + w * mx, y + h * my])
+        } else {
+            dark
+        };
+        Ok(BitmapExtent { bounds, ink: dark })
+    }
+
+    pub(super) fn extent(
+        &mut self,
+        element: usize,
+        ink: &Ink,
+        bitmap: Option<BitmapExtent>,
+    ) -> Result<(), LabelizeError> {
+        let page = ink.page;
+        let regular = (ink.inside || ink.outside).then_some(ink.bounds);
+        let painted = bitmap.unwrap_or(BitmapExtent {
+            bounds: regular,
+            ink: regular,
+        });
+        let Some(bounds) = painted
+            .bounds
+            .and_then(|b| intersect(b, [0, 0, page.width, page.height]))
+        else {
+            return Ok(());
+        };
+        self.work.charge(0, 0, 1)?;
+        self.candidates.push(Candidate {
+            element,
+            bounds: page.physical(bounds),
+            ink: painted.ink.map(|r| page.physical(r)),
+        });
+        Ok(())
+    }
+
+    pub(super) fn symbol(
+        &mut self,
+        page: Page,
+        element: usize,
+        item: &LabelElement,
+        image: &RgbaImage,
+        pos: &LabelPosition,
+        rotation: Rotation,
+    ) -> Result<(), LabelizeError> {
+        self.proof.checked += 1;
+        self.place(page, element, item, image, (pos.x, pos.y), Some(rotation))
+    }
+
+    pub(super) fn caption(
+        &mut self,
+        page: Page,
+        element: usize,
+        item: &LabelElement,
+        image: &RgbaImage,
+        x: i32,
+        y: i32,
+    ) -> Result<(), LabelizeError> {
+        self.place(page, element, item, image, (x, y), None)
+    }
+
+    fn place(
+        &mut self,
+        page: Page,
+        element: usize,
+        item: &LabelElement,
+        image: &RgbaImage,
+        (x, y): (i32, i32),
+        rotation: Option<Rotation>,
+    ) -> Result<(), LabelizeError> {
+        let (symbology, mut margins, mut pad) = geometry(item);
+        if rotation.is_none() {
+            margins = [0; 4];
+            pad = 0
+        }
+        let turn = rotation.unwrap_or(Rotation::Normal);
+        let (w, h) = image.dimensions();
+        let (width, height) = match turn {
+            Rotation::Rotated90 | Rotation::Rotated270 => (h, w),
+            _ => (w, h),
+        };
+        let (x, y) = (i64::from(x), i64::from(y));
+        let local = [
+            x + pad,
+            y + pad,
+            x + i64::from(width) - pad,
+            y + i64::from(height) - pad,
+        ];
+        self.work.charge(u64::from(w) * u64::from(h), 0, 1)?;
+        let Some(visible) = intersect(local, [0, 0, page.width, page.height]) else {
+            return Ok(());
+        };
+        self.proof.margins += usize::from(margins != [0; 4]);
+        if item
+            .position()
+            .is_some_and(|p| p.transform == FieldTransform::MirrorX)
+        {
+            match turn {
+                Rotation::Rotated90 | Rotation::Rotated270 => margins.swap(1, 3),
+                _ => margins.swap(0, 2),
+            }
+        }
+        margins.rotate_right(match turn {
+            Rotation::Normal => 0,
+            Rotation::Rotated90 => 1,
+            Rotation::Rotated180 => 2,
+            Rotation::Rotated270 => 3,
+        });
+        let mut probe = Probe {
+            element,
+            symbology,
+            caption: rotation.is_none(),
+            reverse: needs_inversion(item),
+            bounds: page.physical(local),
+            zone: page.physical([
+                local[0] - margins[0],
+                local[1] - margins[1],
+                local[2] + margins[2],
+                local[3] + margins[3],
+            ]),
+            visible: page.physical(visible),
+            bits: vec![0; area(visible).div_ceil(64) as usize],
+        };
+        for (u, v, p) in image.enumerate_pixels() {
+            if p[3] < 128 || p[0] >= 128 {
+                continue;
+            }
+            let (dx, dy) = glyphs::rotate_dot(i64::from(u), i64::from(v), w, h, turn);
+            let (xx, yy) = (x + dx, y + dy);
+            if contains(visible, xx, yy) {
+                let [px, py, _, _] = page.physical([xx, yy, xx + 1, yy + 1]);
+                let bit = probe.index(px, py);
+                probe.bits[bit / 64] |= 1 << (bit % 64);
+            }
+        }
+        self.probes.push(probe);
+        Ok(())
+    }
+
+    pub(crate) fn finish(
+        mut self,
+        label: &LabelInfo,
+        options: &DrawerOptions,
+        text: &crate::TextOptions,
+        vector: bool,
+        limit: usize,
+    ) -> Result<Proof, LabelizeError> {
+        let width = canvas_dots(options.label_width_mm, options.dpmm) as i64;
+        let height = canvas_dots(options.label_height_mm, options.dpmm) as i64;
+        let sheet = [0, 0, width, height];
+        let mut frame = None;
+        self.candidates.sort_unstable_by_key(|c| c.bounds[0]);
+        for probe in &self.probes {
+            let Some(region) = intersect(probe.zone, sheet) else {
+                continue;
+            };
+            let end = self.candidates.partition_point(|c| c.bounds[0] < region[2]);
+            self.work.charge(0, end, 0)?;
+            let hits = self.candidates[..end]
+                .iter()
+                .filter(|c| c.element != probe.element && intersect(c.bounds, region).is_some())
+                .collect::<Vec<_>>();
+            if hits.is_empty() {
+                continue;
+            }
+            self.work.charge(area(region), 0, 0)?;
+            // Never rasterize the exported PDF. Sample the same laid-out
+            // scene at printer resolution, independent of browser zoom.
+            let pixels = if let Some(ref data) = frame {
+                data
+            } else {
+                self.work.charge(area(sheet), 0, 0)?;
+                let dots = surface(label, options, text, vector)?;
+                if dots.len() as u64 != area(sheet) {
+                    return Err(LabelizeError::Render(
+                        "Unexpected composition surface size".into(),
+                    ));
+                }
+                frame.insert(dots)
+            };
+            probe.compare(&hits, region, width, pixels, &mut self.proof.impacts);
+            if self.proof.impacts.len() > limit {
+                self.work.exhausted = true;
+                return Err(LabelizeError::Render("Too many affected symbols".into()));
+            }
+        }
+        Ok(self.proof)
+    }
+}
+
+fn surface(
+    label: &LabelInfo,
+    options: &DrawerOptions,
+    text: &crate::TextOptions,
+    vector: bool,
+) -> Result<Vec<u8>, LabelizeError> {
+    if vector {
+        #[cfg(feature = "vector")]
+        {
+            let scene = scene::LabelScene::with_text_options(label, options.clone(), text.clone())?;
+            return scene::samples(
+                &scene,
+                scene::ScenePngOptions {
+                    scale: 1.,
+                    antialias: options.antialias,
+                },
+            );
+        }
+        #[cfg(not(feature = "vector"))]
+        return Err(LabelizeError::Render(
+            "Vector inspection is unavailable".into(),
+        ));
+    }
+    let raw =
+        Renderer::new().draw_label_canvas(label, options, &mut RenderContext::new(text.clone()))?;
+    Ok(raw.pixels().map(|p| p[0]).collect())
+}
+
+#[derive(Default)]
+struct Difference {
+    count: u64,
+    bounds: Rect,
+}
+
+impl Difference {
+    fn add(&mut self, x: i64, y: i64) {
+        self.bounds = if self.count == 0 {
+            [x, y, x + 1, y + 1]
+        } else {
+            let [l, t, r, b] = self.bounds;
+            [l.min(x), t.min(y), r.max(x + 1), b.max(y + 1)]
+        };
+        self.count += 1;
+    }
+}
+
+impl Probe {
+    fn compare(
+        &self,
+        hits: &[&Candidate],
+        region: Rect,
+        width: i64,
+        pixels: &[u8],
+        report: &mut Vec<Impact>,
+    ) {
+        let mut changed = Difference::default();
+        let mut unchanged = Difference::default();
+        let mut quiet = Difference::default();
+        let mut light = Difference::default();
+        let mut uncertain = Difference::default();
+        for y in region[1]..region[3] {
+            for x in region[0]..region[2] {
+                let dot = pixels[(y * width + x) as usize];
+                let dark = dot < 128;
+                if contains(self.visible, x, y) {
+                    let expected = self.ink(x, y);
+                    // Captions have no fixed light modules. Only missing
+                    // letters, never the space between them, count as loss.
+                    if self.caption && !expected {
+                        continue;
+                    }
+                    if expected != dark {
+                        changed.add(x, y);
+                    } else {
+                        unchanged.add(x, y);
+                        if !self.caption && (16..240).contains(&dot) {
+                            uncertain.add(x, y);
+                        }
+                    }
+                } else if !contains(self.bounds, x, y) {
+                    if dark {
+                        quiet.add(x, y)
+                    } else {
+                        light.add(x, y)
+                    }
+                }
+            }
+        }
+        let add = |diff: &Difference, kind: Damage, out: &mut Vec<Impact>| {
+            if diff.count == 0 {
+                return;
+            }
+            let mut origins = hits
+                .iter()
+                .filter(|c| intersect(c.bounds, diff.bounds) == Some(diff.bounds));
+            let candidate = origins.next().filter(|_| origins.next().is_none());
+            let region = if kind == Damage::QuietZone {
+                self.zone
+            } else {
+                self.bounds
+            };
+            let intersection = candidate.and_then(|c| {
+                let ink = c
+                    .ink
+                    .filter(|r| intersect(*r, diff.bounds) == Some(diff.bounds));
+                intersect(region, ink.unwrap_or(c.bounds))
+            });
+            out.push(Impact {
+                element: self.element,
+                kind,
+                symbology: self.symbology,
+                bounds: self.bounds,
+                zone: self.zone,
+                affected: diff.bounds,
+                count: diff.count,
+                other: candidate.map(|c| c.element),
+                intersection,
+            });
+        };
+        if self.caption {
+            // Compare only solid strokes that another mark could erase.
+            if !self.reverse
+                && hits.iter().any(|c| {
+                    c.element > self.element && intersect(c.bounds, changed.bounds).is_some()
+                })
+            {
+                add(&changed, Damage::Caption, report);
+            }
+            return;
+        }
+        // An entire symbol can be intentionally reversed, either by a
+        // region or by painting a reverse field on a uniform black panel.
+        // A solid black patch, in contrast, cannot preserve both polarities.
+        let reverse = unchanged.count == 0 || (self.reverse && changed.count > unchanged.count);
+        let loss = if reverse { &unchanged } else { &changed };
+        if loss.count > 0 {
+            add(loss, Damage::Symbol, report)
+        } else {
+            add(&uncertain, Damage::Uncertain, report)
+        }
+        if !reverse {
+            add(&quiet, Damage::QuietZone, report)
+        } else if quiet.count > 0 {
+            add(&light, Damage::QuietZone, report)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn exact_job_limits_and_one_extra_are_distinct() {
+        for (dots, comparisons, objects) in [(1, 0, 0), (0, 1, 0), (0, 0, 1)] {
+            let mut work = Work::default();
+            work.charge(256 * 1024 * 1024, 1_000_000, 100_000).unwrap();
+            assert!(!work.exhausted);
+            assert!(work.charge(dots, comparisons, objects).is_err());
+            assert!(work.exhausted);
+        }
+    }
+}
