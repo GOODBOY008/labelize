@@ -25,6 +25,7 @@ pub struct VirtualPrinter {
     pub last_field_font: FontInfo,
     pub default_orientation: FieldOrientation,
     pub default_alignment: FieldAlignment,
+    pub(super) alignment_configured: bool,
     pub next_element_alignment: Option<FieldAlignment>,
     pub next_element_field_element: Option<Box<LabelElement>>,
     pub next_element_field_data: String,
@@ -107,6 +108,7 @@ impl Default for VirtualPrinter {
             last_field_font: FontInfo::default(),
             default_orientation: FieldOrientation::Normal,
             default_alignment: FieldAlignment::Left,
+            alignment_configured: false,
             next_element_alignment: None,
             next_element_field_element: None,
             next_element_field_data: String::new(),
@@ -198,8 +200,16 @@ impl VirtualPrinter {
     }
 
     pub fn get_next_element_alignment_or_default(&self) -> FieldAlignment {
+        // An unconfigured text box defaults to script-dependent alignment.
+        // An explicit left default and a missing default are distinct here.
+        let bounded = matches!(self.next_element_field_element.as_deref(),
+            Some(LabelElement::FieldBlockConfig(block)) if block.max_height.is_some());
         self.next_element_alignment
-            .unwrap_or(self.default_alignment)
+            .unwrap_or(if bounded && !self.alignment_configured {
+                FieldAlignment::Auto
+            } else {
+                self.default_alignment
+            })
     }
 
     pub(super) fn field_position(&self) -> LabelPosition {

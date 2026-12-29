@@ -47,13 +47,13 @@ fn text_maps_font_cells_orientations_and_offset() {
     // Header offset (16 dots) shifts every x by the same amount.
     assert_eq!(text_at(&label, 0).position.x, 26);
     assert_eq!(text_at(&label, 0).position.y, 20);
-    assert_eq!(text_at(&label, 0).font.width, 5.0);
+    assert_eq!(text_at(&label, 0).font.width, 8.0);
     assert_eq!(text_at(&label, 0).font.height, 9.0);
 
     let vert = text_at(&label, 1);
     // 90° counter-clockwise = the IR's 270°-clockwise variant.
     assert_eq!(vert.font.orientation, FieldOrientation::Rotated270);
-    assert_eq!(vert.font.width, 94.0);
+    assert_eq!(vert.font.width, 47.0);
     assert_eq!(vert.font.height, 94.0);
 
     assert_eq!(
@@ -80,9 +80,9 @@ fn setmag_scales_resident_font_cells_and_resets() {
           TEXT 0 0 0 50 reset\r\n\
           PRINT\r\n",
     );
-    assert_eq!(text_at(&label, 0).font.width, 10.0);
+    assert_eq!(text_at(&label, 0).font.width, 16.0);
     assert_eq!(text_at(&label, 0).font.height, 27.0);
-    assert_eq!(text_at(&label, 1).font.width, 5.0);
+    assert_eq!(text_at(&label, 1).font.width, 8.0);
     assert_eq!(text_at(&label, 1).font.height, 9.0);
 }
 
@@ -105,7 +105,7 @@ fn scale_text_uses_points_and_rotate_state() {
     assert_eq!(first.font.orientation, FieldOrientation::Normal);
     assert_eq!(
         text_at(&label, 1).font.orientation,
-        FieldOrientation::Rotated90
+        FieldOrientation::Rotated270
     );
 }
 
@@ -483,9 +483,10 @@ fn comments_and_device_commands_are_ignored() {
 fn unsupported_constructs_error_explicitly() {
     for bad in [
         "CONCAT 75 75",
-        "FG 3 0 0 7 0 5 0 4 0",
+        "FG 3 0 0 7 0 5 0 4",
+        "TEXT FG 3 10 10 undefined",
         "PCX 0 30",
-        "SCALE-TO-FIT PLL_LAT.CSF 40 10 0 10 SALE",
+        "SCALE-TO-FIT PLL_LAT.CSF 40 invalid 0 10 SALE",
         "PATTERN 103",
         "VEG 2 16 90 45",
         "DEFINE-FORMAT SHELF.FMT",
@@ -778,14 +779,14 @@ fn barcode_annotations_follow_font_units_and_session_state() {
         [2, 2, 4, 1]
     );
     let first = text_at(&pages[0], 1);
-    assert_eq!((first.font.width, first.font.height), (10.0, 18.0));
+    assert_eq!((first.font.width, first.font.height), (8.0, 18.0));
     assert_eq!(
         (first.position.x, first.position.y),
         (30 + 158 / 2, 20 + 50 + 12)
     );
     let second = text_at(&pages[1], 1);
     assert_eq!(second.font.orientation, FieldOrientation::Rotated270);
-    assert_eq!((second.font.width, second.font.height), (20.0, 18.0));
+    assert_eq!((second.font.width, second.font.height), (16.0, 9.0));
     assert_eq!(
         (second.position.x, second.position.y),
         (30 + 50 + 12, 400 - 158 / 2)
@@ -795,4 +796,105 @@ fn barcode_annotations_follow_font_units_and_session_state() {
     assert_eq!(pair.position.x, 10 + 2 * 11 + (95 + 9 + 20));
     assert_eq!(pair.position.y, 20 + 60 + 12 + 6);
     assert_eq!(pair.text, "400638133393 03");
+}
+
+#[test]
+fn font_groups_persist_within_the_job_and_choose_one_size_for_multiline() {
+    let job = b"! 0 203 203 300 1\nPW 145\nFONT-GROUP 0 0 0 0 3 0 6\n\
+        T FG 0 10 10 ABCD\nT FG 0 10 60 ABCDEFGH\nT FG 0 10 80 12345678901234567\n\
+        ML 40 TEXT FG 0 10 120\nABCD\n\n1234567890\nENDML\nPRINT\n\
+        ! 0 203 203 300 1\nPAGE-WIDTH 145\nFG 11 4 0\nSETSP 6\nT FG 0 10 10 ABCD\n\
+        SETMAG 2 2\nVT FG 0 20 100 ABCD\nPRINT\n";
+    let labels = parse(job);
+    assert_eq!(labels.len(), 2);
+    let a = &labels[0];
+    // Four 32-dot cells and eight 16-dot cells fit. Even 17 of
+    // the smallest eight-dot ones would overrun the available 135.
+    assert_eq!(a.elements.len(), 4);
+    assert_eq!(
+        (text_at(a, 0).font.width, text_at(a, 1).font.width),
+        (32., 16.)
+    );
+    for ix in 2..4 {
+        assert_eq!(text_at(a, ix).font.width, 8.);
+    }
+    assert_eq!(text_at(a, 3).position.y, 200);
+    let b = &labels[1];
+    assert_eq!(text_at(b, 0).flow.character_spacing, 1);
+    assert_eq!(text_at(b, 1).font.width, 16.);
+    assert_eq!(text_at(b, 1).font.orientation, FieldOrientation::Rotated270);
+    assert!(CpclParser::new()
+        .parse(b"! 0 203 203 60 1\nT FG 0 0 0 New job\nPRINT\n")
+        .is_err());
+}
+
+#[test]
+fn concat_uses_the_whole_line_for_fitting_rotation_and_justification() {
+    let job = b"! 0 203 203 320 1\nPW 200\nFG 1 0 0 0 3 0 6\nRIGHT 180\n\
+        CONCAT 20 10\n7 0 0 LOT \nFG 1 7 ABCDE\nENDCONCAT\n\
+        LEFT\nVCONCAT 50 240\n7 0 0 ABC\nST SHOP.CSF 10 12 30 SALE\nENDCONCAT\n\
+        CONCAT 165 40\n7 0 0 ABC\nENDCONCAT\nT 7 0 15 300 Done\nPRINT\n";
+    let (_, fmt) = labelize::format_source(job, Some(Language::Cpcl));
+    for bytes in [job.as_slice(), fmt.as_slice()] {
+        let label = parse_one(bytes);
+        assert_eq!(label.elements.len(), 5);
+        let first = text_at(&label, 0);
+        let second = text_at(&label, 1);
+        // 4 * 12 + 5 * 16 dots. The 32-dot alternative is too wide.
+        assert_eq!(first.text, "LOT ");
+        assert_eq!((first.position.x, first.position.y), (52, 10));
+        assert_eq!((second.position.x, second.position.y), (100, 17));
+        assert_eq!(second.font.width, 16.);
+        let part = text_at(&label, 3);
+        assert_eq!(part.font.orientation, FieldOrientation::Rotated270);
+        assert_eq!((part.position.x, part.position.y), (80, 204));
+        assert_eq!(text_at(&label, 4).text, "Done");
+    }
+}
+
+#[test]
+fn concat_preserves_payload_bytes_limits_and_the_end_marker() {
+    let mut bytes = b"! 0 203 203 240 1\nPW 800\nCOUNTRY CP850\nCONCAT 10 10\n\
+        7 0 0 Caf\x82 \nIGNORE\nVST PLL.CSF 10 10 10 Tea\nENDCONCAT\n\
+        CONCAT 0 80\n"
+        .to_vec();
+    for _ in 0..42 {
+        bytes.extend_from_slice(b"0 0 0 A\n");
+    }
+    bytes.extend_from_slice(b"ENDCONCAT\nCONCAT 0 100\n7 0 0 one\n7 0 0 ");
+    bytes.extend(std::iter::repeat_n(b'B', 2022));
+    bytes.extend_from_slice(b"\n7 0 0 skipped\nENDCONCAT\nT 7 0 10 150 after\nPRINT\n");
+    let label = parse_one(&bytes);
+    assert_eq!(label.elements.len(), 44);
+    assert_eq!(text_at(&label, 0).text, "Café ");
+    assert_eq!(
+        text_at(&label, 1).font.orientation,
+        FieldOrientation::Normal
+    );
+    assert_eq!(text_at(&label, 42).text, "one");
+    assert_eq!(text_at(&label, 43).text, "after");
+    assert!(CpclParser::new()
+        .parse(b"! 0 203 203 40 1\nCONCAT 10 10\n0 0 0 Test\nPRINT\n")
+        .err()
+        .unwrap()
+        .contains("ENDCONCAT"));
+}
+
+#[test]
+fn font_group_utility_definition_and_concat_spacing_share_the_same_job() {
+    let labels = parse(
+        b"! U1 FG 8 7 0 0 3\n! 0 203 203 300 1\nPAGE-WIDTH 200\n\
+       T FG 8 20 20 TEA\nSETSP 4\nCONCAT 0 110\n7 0 0 BOX \n0 0 0 1 kg\nENDCONCAT\n\
+       SETSP 0\nCONCAT 0 170\nFG 8 0 COFFEE\nFG 8 0 AND TEA\nENDCONCAT\nPRINT\n",
+    );
+    assert_eq!(labels.len(), 1);
+    let a = &labels[0];
+    assert_eq!(text_at(a, 0).font.width, 16.);
+    assert_eq!(text_at(a, 2).position.x, 64);
+    // Two groups compete for 200 dots. Only one needs to shrink.
+    assert_eq!(
+        (text_at(a, 3).font.width, text_at(a, 4).font.width),
+        (16., 12.)
+    );
+    assert_eq!(text_at(a, 4).position.x, 96);
 }

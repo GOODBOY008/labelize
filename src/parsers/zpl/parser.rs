@@ -1070,17 +1070,11 @@ impl ZplParser {
         let scale = self.printer.unit_scale();
         let height = parts.get(1).and_then(|s| parse_int_scaled(s, scale));
         let width = parts.get(2).and_then(|s| parse_int_scaled(s, scale));
-        if let Some(v) = height {
-            self.printer.default_font.height = v as f64;
-        }
-        // Per ZPL spec: "Defining only the height or width forces the magnification to be
-        // proportional to the parameter defined." When only height is given (no explicit width),
-        // reset width to 0 so with_adjusted_sizes() derives it proportionally from height.
-        if height.is_some() && width.is_none() {
-            self.printer.default_font.width = 0.0;
-        }
-        if let Some(v) = width {
-            self.printer.default_font.width = v as f64;
+        // One dimension resets the other to proportional sizing. A face
+        // change without dimensions retains the last explicit defaults.
+        if height.is_some() || width.is_some() {
+            self.printer.default_font.height = f64::from(height.unwrap_or(0));
+            self.printer.default_font.width = f64::from(width.unwrap_or(0));
         }
         // The designator (or its numeric fallback) may have changed above —
         // refresh the render-facing fields from the settled name.
@@ -1089,20 +1083,20 @@ impl ZplParser {
 
     fn parse_change_font(&mut self, command: &str) {
         let parts = self.parameters(command, "^A");
-        if parts.is_empty() || parts[0].is_empty() {
-            self.printer.next_font = None;
-            return;
-        }
-
-        let first = parts[0].as_bytes();
+        let first = parts.first().map_or(&[][..], |s| s.as_bytes());
         let mut font = crate::elements::font::FontInfo {
-            name: (first[0] as char).to_uppercase().to_string(),
+            name: first.first().map_or_else(
+                || self.printer.default_font.name.clone(),
+                |c| char::from(c.to_ascii_uppercase()).to_string(),
+            ),
             orientation: self.printer.default_font.orientation,
             ..Default::default()
         };
 
         // ^CW can remap a font identifier (the ^A first character) to a font name.
-        if let Some(mapped) = self.printer.font_map.get(&font.name).cloned() {
+        if !first.is_empty()
+            && let Some(mapped) = self.printer.font_map.get(&font.name).cloned()
+        {
             font.name = self.resolve_font_name(&mapped);
         }
 
@@ -1151,15 +1145,13 @@ impl ZplParser {
             font.width = v as f64;
         }
 
-        // Each omitted scalable dimension inherits its last explicit ^CF
-        // value. The sizing pass derives any remaining zero proportionally.
-        if zebra_fonts::international_family(&font.name).is_some() {
-            if font.height == 0.0 {
-                font.height = self.printer.default_font.height;
-            }
-            if font.width == 0.0 {
-                font.width = self.printer.default_font.width;
-            }
+        // Inherit each axis before the selected face quantizes bitmap
+        // magnification or derives a remaining zero proportionally.
+        if font.height == 0.0 {
+            font.height = self.printer.default_font.height;
+        }
+        if font.width == 0.0 {
+            font.width = self.printer.default_font.width;
         }
         zebra_fonts::apply_face(&mut font);
         self.printer.next_font = Some(font);
@@ -1184,15 +1176,19 @@ impl ZplParser {
             .unwrap_or(self.printer.default_orientation);
 
         let scale = self.printer.unit_scale();
-        if let Some(s) = parts.get(1)
-            && let Some(v) = parse_int_scaled(s, scale)
-        {
-            font.height = v as f64;
-        }
-        if let Some(s) = parts.get(2)
-            && let Some(v) = parse_int_scaled(s, scale)
-        {
-            font.width = v as f64;
+        // A named font with one positive dimension is proportional.
+        // The previous defaults apply only if both dimensions are absent.
+        let dim = |i: usize| {
+            parts
+                .get(i)
+                .and_then(|s| parse_int_scaled(s, scale))
+                .unwrap_or(0)
+                .max(0)
+        };
+        let (height, width) = (dim(1), dim(2));
+        if height > 0 || width > 0 {
+            font.height = f64::from(height);
+            font.width = f64::from(width);
         }
         zebra_fonts::apply_face(&mut font);
         self.printer.next_font = Some(font);
@@ -1223,6 +1219,17 @@ impl ZplParser {
     fn resolve_font_name(&self, name: &str) -> String {
         if let Some(key) = self.printer.fonts.find(name) {
             return key;
+        }
+        // The 8 dpmm OCR faces have two-character filenames. Only
+        // resolve resident aliases after checking downloaded objects.
+        let resident = name
+            .strip_prefix("Z:")
+            .or_else(|| name.strip_prefix("z:"))
+            .unwrap_or(name);
+        for (alias, id) in [("E8.FNT", "E"), ("H8.FNT", "H"), ("GS.FNT", "GS")] {
+            if resident.eq_ignore_ascii_case(alias) {
+                return id.to_owned();
+            }
         }
         let base = name.rsplit(':').next().unwrap_or(name);
         let base = base.split('.').next().unwrap_or(base);
@@ -1266,6 +1273,7 @@ impl ZplParser {
             && let Some(val) = to_field_alignment(s)
         {
             self.printer.default_alignment = val;
+            self.printer.alignment_configured = true;
         }
     }
 
@@ -1365,7 +1373,7 @@ impl ZplParser {
         };
         let scale = self.printer.unit_scale();
         if let Some(v) = parts.first().and_then(|s| parse_int_scaled(s, scale)) {
-            block.max_width = v;
+            block.max_width = v.max(0);
         }
         if let Some(v) = parts.get(1).and_then(|s| parse_int(s)) {
             block.max_lines = v;
@@ -1379,7 +1387,7 @@ impl ZplParser {
             block.alignment = to_text_alignment(s.as_bytes()[0]);
         }
         if let Some(v) = parts.get(4).and_then(|s| parse_int_scaled(s, scale)) {
-            block.hanging_indent = v;
+            block.hanging_indent = v.max(0);
         }
         self.printer.next_element_field_element =
             Some(Box::new(LabelElement::FieldBlockConfig(block)));

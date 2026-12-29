@@ -112,7 +112,25 @@ X30,30,2,420,100
 P1
 ```
 
-Resident font numbers have fixed metrics; they are not ZPL font names.
+For `A`, leave room for the full pitch, including blank columns
+between characters. At 203 dpi, font 3 has a 12 × 20 dot body and
+advances 14 dots. A 13-character string needs 182 dots at 1×. Mode
+`R` paints white lettering on an opaque black background. The preview
+reserves one scaled matrix row above and below the lettering, or a
+column on both sides of upright vertical text. Accents and descenders
+share the available space. Vector PDF keeps the lettering searchable.
+A rotation leaves the first cell's
+top left at the specified origin. Font 5 uses capitals. Use fonts 6
+and 7 for digits.
+
+Use `I7` for national substitutions and `I8` for a DOS or Windows
+page. With Asian fonts 8 and 9, rotations 4–7 stack upright characters
+first and then turn the column by 0°, 90°, 180° or 270°. `i3` adds
+three dots between cells, scaled along the reading direction. At
+300 dpi a single-byte Latin cell is 24 × 26 and a double-byte cell
+is 36 × 36. The preview uses ASCII to select the smaller matrix.
+[Zebra EPL guide, pp. 28–31 and 43–45](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/epl2-pm-en.pdf#page=28)
+
 Inside quoted text (`A`) and barcode data (`B` or `b`), use `\"` for a
 literal double quote and `\\` for a literal backslash. For example,
 `"A\"B\\C"` prints `A"B\C`. Upload binary `GW` graphics as bytes.
@@ -148,6 +166,23 @@ BAR 40,90,400,3
 PRINT 1,1
 ```
 
+`TEXT` and `BLOCK` share font selection. For fonts 1–8, the two scale
+values are bitmap multipliers. Font `0` takes width and height in
+points. `ROMAN.TTF` uses the height for both axes. Named outline fonts
+use an embedded substitute. The preview also recognizes the resident
+EPL and ZPL emulation names listed in the manual.
+
+In `BLOCK`, put line spacing, alignment and fit after the multipliers.
+The alignment values 1, 2 and 3 mean left, center and right.
+`BLOCK 20,20,300,75,"3",0,2,2,4,2,1,"COFFEE\[R]\[L]250 g"`
+centers two lines, leaves a four-dot gap and shrinks the text to fit
+if needed. `\[R]`, `\[L]` and the pair each start a new line in a
+block. The same sequences in ordinary `TEXT` remain literal.
+
+`CODEPAGE` changes the decoding of text. Accepted values include
+the listed DOS pages, Windows 1250–1258, 8859-1 through 8859-10,
+8859-15, 932, 936, 949, 950 and UTF-8. Barcode data and counted
+image bytes keep their original encoding.
 For Simplified Chinese text, select `CODEPAGE 936` for GBK input or
 `CODEPAGE UTF-8` for UTF-8. For example, `TEXT 20,20,"TSS24.BF2",0,1,1,"保温杯"`
 uses 24-dot cells. The setting applies to subsequent text fields across
@@ -224,6 +259,54 @@ LINE 40 110 440 110 3
 FORM
 PRINT
 ```
+
+`TEXT` (`T`), `VT`, `T90`, `T180` and `T270` rotate around the
+specified point. For resident bitmaps `SETMAG` replaces the
+magnification of the chosen size on each nonzero axis. `SETMAG 0 0`
+restores the size defaults. `SETSP` adds a gap and `SETBOLD` adds
+impressions to the right without moving the next character.
+`LEFT`, `CENTER` and `RIGHT` follow the reading axis.
+
+A `.TTF` or `.FNT` argument to `TEXT` takes width and height in dots.
+`SCALE-TEXT` (`ST`, `VST`) takes point sizes. `SCALE-TO-FIT` (`STF`,
+`VSTF`) stretches one line to the requested rectangle in the current
+units. `ML` applies the selection to each line. The preview substitutes
+local outlines for files installed on a device.
+[Link-OS guide, pp. 142–161 and 190](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/cpcl-link-os-pg-en.pdf#page=142)
+
+Use `FONT-GROUP 0 0 0 0 3 0 6` to offer three bitmap sizes. In
+`TEXT FG 0 20 40 Organic green tea`, the group selects a size that
+fits from x = 20 to the right boundary. `MULTILINE` uses a common
+size for all rows. Definitions 0–9 persist within a job.
+
+`CONCAT` and `VCONCAT` join up to 40 runs and 2024 bytes of data,
+ending at `ENDCONCAT`. Offsets move each run across the reading
+axis. The whole line is aligned together or omitted if it cannot
+fit. The preview tries larger cells first and reduces additional
+spacing down to the native pitch. For competing groups it reduces
+the one that frees the most space. A printer can choose different
+sizes or spacing. See [Link-OS sections 6.8 and 6.12](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/cpcl-link-os-pg-en.pdf#page=96).
+
+```cpcl playground width=100 height=30 dpmm=8
+! 0 203 203 240 1
+PAGE-WIDTH 800
+FONT-GROUP 0 0 0 0 3 0 6
+TEXT FG 0 32 30 Organic green tea
+CONCAT 32 120
+7 1 12 MEMBER
+ST Shop.CSF 30 30 0  12
+ST Shop.CSF 16 16 4 .95
+ENDCONCAT
+PRINT
+```
+
+`CHAR-SET`, `COUNTRY` and `ENCODING` select display text decoding.
+National substitutions apply after commands are parsed. `CHINA`,
+`JAPAN` and `KOREA` use the GBK family. `JAPAN-S` uses Shift-JIS,
+including single-byte kana, following section 8.3.4.3 of the
+[Link-OS guide](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/cpcl-link-os-pg-en.pdf#page=204).
+`BIG5`, `CP850`, `CP874`, `LATIN9` and UTF-8 Vietnamese text are
+also supported. Proprietary `.DAT` mappings require printer resources.
 
 Use `COUNTRY GB18030` or `ENCODING GB18030` for GB18030 text, including
 four-byte characters. Use `UTF-8` with either command for UTF-8 input. For
@@ -302,6 +385,14 @@ Use the playground's **DPL showcase** sample for a complete runnable format.
 For integrations, read a `.dpl` file as bytes and send it with
 `Content-Type: application/dpl`. The visible characters `<STX>` are explanatory
 notation, not a substitute for the actual control byte.
+
+Each text record keeps its bottom-left origin when rotated. The body
+and separator of resident fonts 0–8 depend on the printhead density.
+The multipliers `A`–`Z` and `a`–`z` select 10–35 and 36–61 respectively.
+Fonts 3–6 use capitals. `z` selects a plain zero for the remaining
+bitmap fields in the format. Font 9 distinguishes the smooth font table
+from scalable sizes specified directly in dots.
+[DPL Programming Manual, Tables 8-8, 8-9 and Appendix C](https://www.id-integration.net/docs/Datamax/Datamax_Programming_CL2_88-2341-01_L.pdf#page=177)
 
 Aztec records use `W1f` for delimiter-terminated data and `W1F` for
 byte-counted data. Both put one ECI digit and three error-correction or size

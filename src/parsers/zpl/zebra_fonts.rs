@@ -239,6 +239,77 @@ pub fn with_adjusted_sizes(font: &FontInfo) -> FontInfo {
     }
 }
 
+/// Resolve fixed baselines from the printer's Intercharacter Gap and
+/// Baseline Parameters table. For P–V the measured line advance excludes
+/// upper leading in a field block. Millimetres and aliases have already
+/// been resolved when we select this matrix.
+pub(super) fn apply_cell_metrics(
+    font: &FontInfo,
+    wrapped: bool,
+    flow: &mut crate::elements::text_flow::TextFlow,
+) {
+    if font.resources.as_ref().is_some_and(|r| r.primary.is_some()) {
+        return;
+    }
+    let name = font.name.as_str();
+    let (cap, baseline, pitch) = match name {
+        "A" => (7, 7, 9),
+        "C" | "D" => (14, 14, 18),
+        "E" => (20, 23, 28),
+        "F" => (21, 21, 26),
+        "G" => (48, 48, 60),
+        "H" => (21, 21, 21),
+        "P" => (12, 15, 17),
+        "Q" => (17, 21, 24),
+        "R" => (22, 27, 30),
+        "S" => (25, 31, 34),
+        "T" => (31, 37, 40),
+        "U" => (38, 46, 50),
+        "V" => (50, 62, 67),
+        _ => return,
+    };
+    let &[base, body] = bitmap_font_sizes()
+        .get(name)
+        .or_else(|| pqrs_font_matrices().get(name))
+        .unwrap();
+    // Horizontal magnification is independent of cap height. The seven
+    // proportional sizes share advances in 54ths of the design em.
+    let unit = match name {
+        "P" => 0.298,
+        "Q" => 0.420,
+        "R" => 0.541,
+        "S" => 0.617,
+        "T" => 0.729,
+        "U" => 0.927,
+        "V" => 1.232,
+        _ => 0.,
+    };
+    let mag = font.height / base;
+    let leading = if wrapped { base - f64::from(pitch) } else { 0. };
+    if leading != 0. {
+        flow.line_height = Some(mag * f64::from(pitch));
+    }
+    flow.cell = Some(crate::elements::text_flow::TextCell {
+        cap_height: (mag * f64::from(cap)) as f32,
+        proportional_unit: (unit * font.width / body) as f32,
+        baseline: (mag * (f64::from(baseline) - leading)) as f32,
+        uppercase_ocr: name == "H",
+    });
+}
+
+/// Bounded blocks use their own leading. Measured over six forced
+/// lines at several magnifications, in dots per native cell.
+pub(super) fn bounded_line_advance(font: &FontInfo) -> f64 {
+    let height = font.height.max(1.0);
+    match font.name.as_str() {
+        "A" => height * (9.6 / 9.),
+        "B" => height * (11.52 / 11.),
+        "C" | "D" => height * (18.9 / 18.),
+        "E" | "F" | "G" | "H" => height,
+        _ => height * 1.26,
+    }
+}
+
 /// Width-derived cell height used by Labelary's extra-spacing limit. The
 /// original body matrix, rather than the substitute's advance, controls it.
 pub(crate) fn spacing_limit_height(source: &FontInfo, resolved: &FontInfo) -> f64 {

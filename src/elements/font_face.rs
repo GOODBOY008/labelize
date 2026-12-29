@@ -48,10 +48,8 @@ impl FontFace {
     /// The embedded OpenType asset drawn for this face.
     pub fn ttf_data(self) -> &'static [u8] {
         match self {
-            FontFace::CondensedBold => FONT_ZERO_SUBSTITUTE,
-            FontFace::BitmapBold | FontFace::BitmapBoldWide | FontFace::ResidentBitmap => {
-                FONT_DEJAVU_SANS_MONO_BOLD
-            }
+            FontFace::CondensedBold | FontFace::ResidentBitmap => FONT_ZERO_SUBSTITUTE,
+            FontFace::BitmapBold | FontFace::BitmapBoldWide => FONT_DEJAVU_SANS_MONO_BOLD,
             FontFace::Symbol => FONT_ZPL_GS,
             FontFace::BitmapSquare => &FONT_EAST_ASIAN_BITMAP,
             FontFace::ScalableMono | FontFace::BitmapMono | FontFace::Mono => FONT_DEJAVU_SANS_MONO,
@@ -64,7 +62,8 @@ impl FontFace {
         match self {
             // DejaVu Sans Mono Bold's caps span 1493 of 2384 vertical units.
             FontFace::BitmapBold => 2384.0 / 1493.0,
-            FontFace::ResidentBitmap => 0.85,
+            // A proportional resident capital occupies about 5/8 of its cell.
+            FontFace::ResidentBitmap => (5. / 8.) * (2701. / 1456.),
             FontFace::ScalableMono => tuning::FONT1_CAP_SCALE,
             FontFace::BitmapSquare => 1.0,
             _ => 7.0 / 6.0,
@@ -79,7 +78,8 @@ impl FontFace {
             // A full cell advances 1233 units in the embedded bold face.
             FontFace::BitmapBold => 2384.0 / 1233.0,
             FontFace::BitmapBoldWide => 2.317,
-            FontFace::ResidentBitmap => 0.80,
+            // A capital H advances 0.575 cell widths (1257/2701 em).
+            FontFace::ResidentBitmap => 1.235,
             FontFace::Symbol | FontFace::BitmapSquare => 1.0,
             _ => 1.931,
         }
@@ -159,10 +159,7 @@ mod tests {
             FontFace::BitmapBoldWide.ttf_data(),
             FONT_DEJAVU_SANS_MONO_BOLD
         );
-        assert_eq!(
-            FontFace::ResidentBitmap.ttf_data(),
-            FONT_DEJAVU_SANS_MONO_BOLD
-        );
+        assert_eq!(FontFace::ResidentBitmap.ttf_data(), FONT_ZERO_SUBSTITUTE);
         assert_eq!(FontFace::Symbol.ttf_data(), FONT_ZPL_GS);
         assert_eq!(FontFace::ScalableMono.ttf_data(), FONT_DEJAVU_SANS_MONO);
         assert_eq!(FontFace::BitmapMono.ttf_data(), FONT_DEJAVU_SANS_MONO);
@@ -234,11 +231,14 @@ mod tests {
     #[test]
     fn calibration_matches_the_zebra_substitute_model() {
         assert_eq!(FontFace::BitmapBold.cap_scale(), 2384.0 / 1493.0);
-        assert_eq!(FontFace::ResidentBitmap.cap_scale(), 0.85);
+        assert_eq!(
+            FontFace::ResidentBitmap.cap_scale(),
+            5.0 / 8.0 * 2701.0 / 1456.0
+        );
         assert_eq!(FontFace::ScalableMono.cap_scale(), tuning::FONT1_CAP_SCALE);
         assert_eq!(FontFace::BitmapMono.cap_scale(), 7.0 / 6.0);
         assert_eq!(FontFace::BitmapBoldWide.width_ratio(), 2.317);
-        assert_eq!(FontFace::ResidentBitmap.width_ratio(), 0.80);
+        assert_eq!(FontFace::ResidentBitmap.width_ratio(), 1.235);
         assert_eq!(FontFace::CondensedBold.width_ratio(), tuning::FONT0_RATIO);
         assert_eq!(FontFace::ScalableMono.width_ratio(), tuning::FONT1_RATIO);
         assert_eq!(

@@ -102,6 +102,12 @@ cases! {
         golden_reverse_qr: "reverse_qr" => 1.5,
         golden_rotated_char_display: "rotated_char_display" => 3.0,
         golden_templating: "templating" => 2.5,
+        golden_text_auto_script: "text_auto_script" => 1.35,
+        golden_text_bitmap_pivots: "text_bitmap_pivots" => 1.20,
+        golden_text_box_direction: "text_box_direction" => 3.00,
+        golden_text_box_pitch: "text_box_pitch" => 3.00,
+        golden_text_controls: "text_controls" => 1.60,
+        golden_text_default_axes: "text_default_axes" => 1.85,
         golden_text_fallback_default: "text_fallback_default" => 2.5,
         golden_text_fo_b: "text_fo_b" => 1.0,
         golden_text_fo_i: "text_fo_i" => 1.0,
@@ -112,7 +118,13 @@ cases! {
         golden_text_ft_i: "text_ft_i" => 1.0,
         golden_text_ft_n: "text_ft_n" => 1.0,
         golden_text_ft_r: "text_ft_r" => 1.0,
+        golden_text_indented_wrap: "text_indented_wrap" => 2.40,
+        golden_text_legacy_bytes: "text_legacy_bytes" => 2.15,
         golden_text_multiline: "text_multiline" => 1.5,
+        golden_text_named_ocr: "text_named_ocr" => 2.80,
+        golden_text_proportional_cells: "text_proportional_cells" => 1.60,
+        golden_text_reverse_breaks: "text_reverse_breaks" => 1.25,
+        golden_text_rotation_blocks: "text_rotation_blocks" => 0.90,
         golden_thick_rotated_fb_text: "thick_rotated_fb_text" => 1.0,
         golden_upce: "upce" => 0.22,
         golden_upce_compression: "upce_compression" => Fixed,
@@ -133,6 +145,9 @@ cases! {
     Epl {
         golden_epl_spec_gw: "epl_spec_gw" => Fixed,
         golden_epl_spec_line_order: "epl_spec_line_order" => Fixed,
+        golden_epl_text_cells: "epl_text_cells" => 0.0,
+        golden_epl_text_columns: "epl_text_columns" => 0.0,
+        golden_epl_text_pages: "epl_text_pages" => 0.0,
     }
     Tspl {
         golden_tspl_bitmap_hex: "tspl_bitmap_hex" => Fixed,
@@ -148,6 +163,8 @@ cases! {
         golden_tspl_spec_direction_0: "tspl_spec_direction_0" => Fixed,
         golden_tspl_spec_direction_1: "tspl_spec_direction_1" => Fixed,
         golden_tspl_spec_regions: "tspl_spec_regions" => Fixed,
+        golden_tspl_text_blocks: "tspl_text_blocks" => 0.0,
+        golden_tspl_text_pages: "tspl_text_pages" => 0.0,
         golden_tspl_text_styles: "tspl_text_styles" => 0.01,
     }
     Cpcl {
@@ -161,6 +178,10 @@ cases! {
         golden_cpcl_spec_diagonals: "cpcl_spec_diagonals" => Fixed,
         golden_cpcl_spec_eg: "cpcl_spec_eg" => Fixed,
         golden_cpcl_spec_inverse_order: "cpcl_spec_inverse_order" => Fixed,
+        golden_cpcl_text_cells: "cpcl_text_cells" => 0.0,
+        golden_cpcl_text_fit: "cpcl_text_fit" => 0.0,
+        golden_cpcl_text_groups: "cpcl_text_groups" => 0.0,
+        golden_cpcl_text_pages: "cpcl_text_pages" => 0.0,
     }
     Dpl {
         golden_dpl_2d_graphics: "dpl_2d_graphics" => 0.01,
@@ -169,6 +190,7 @@ cases! {
         golden_dpl_shipping: "dpl_shipping" => 0.01,
         golden_dpl_spec_offsets: "dpl_spec_offsets" => Fixed,
         golden_dpl_spec_recall: "dpl_spec_recall" => Fixed,
+        golden_dpl_text_cells: "dpl_text_cells" => 0.0,
         golden_dpl_text_styles: "dpl_text_styles" => 0.01,
     }
 }

@@ -138,25 +138,20 @@
         ],
         "painted_text_runs": 325,
         "nonpainting_text_runs": 0,
-        "painted_paths": 22,
+        "painted_paths": 24,
         "curved_paths": 4,
         "image_draws": 0,
         "inline_image_draws": 0,
         "path_segments": {
           "c": 3008,
-          "h": 1238,
-          "l": 2595,
-          "m": 1238
+          "h": 1414,
+          "l": 3123,
+          "m": 1414
         },
         "fonts": [
           {
             "name": "DejaVuSansMono",
-            "painted_runs": 67,
-            "nonpainting_runs": 0
-          },
-          {
-            "name": "RobotoCondensed-Bold",
-            "painted_runs": 258,
+            "painted_runs": 325,
             "nonpainting_runs": 0
           }
         ],
@@ -243,14 +238,19 @@
         "image_draws": 0,
         "inline_image_draws": 0,
         "path_segments": {
-          "h": 163,
-          "l": 489,
-          "m": 163
+          "h": 158,
+          "l": 474,
+          "m": 158
         },
         "fonts": [
           {
-            "name": "DejaVuSansMono-Bold",
-            "painted_runs": 15,
+            "name": "DejaVuSansMono",
+            "painted_runs": 12,
+            "nonpainting_runs": 0
+          },
+          {
+            "name": "RobotoCondensed-Bold",
+            "painted_runs": 3,
             "nonpainting_runs": 0
           }
         ],

@@ -30,6 +30,15 @@ against those files. The CLI tests render each job at 8 and
 12 dots/mm, compare PNG and vector PDF output with ordinary conversion, extract
 the visible text, and independently scan Code 128 and QR from the PNGs.
 
+The original EPL export uses a 203 dpi layout. At 300 dpi the font 1 cell
+advances 12 dots instead of 8. With 3× magnification, the second product
+runs from x=32 to x=644, across the QR at x=584. The test still compares
+each original job and preview at both resolutions, including Code 128.
+For the overlapping QR it also renders a copy with the symbol at x=680,
+checks that the product accounts for every changed module pixel, and
+scans both codes on that copy. This preserves the byte offsets, data,
+scale and 800-dot width. Neither captured job is edited.
+
 ```sh
 cargo test --locked --features cli,vector --test e2e_templates
 ```

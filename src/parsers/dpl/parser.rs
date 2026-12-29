@@ -46,6 +46,7 @@ use crate::elements::line_color::LineColor;
 use crate::elements::maxicode::{Maxicode, MaxicodeWithData};
 use crate::elements::reverse_print::ReversePrint;
 use crate::elements::text_field::TextField;
+use crate::elements::text_flow::{TextFlow, TextOrigin};
 
 pub struct DplParser {
     explicit_qr_masks: bool,
@@ -149,6 +150,7 @@ impl DplParser {
                     trace.finish(first..labels.len(), start);
                     trace.cursor.opened = Some(start);
                     in_format = true;
+                    state.plain_zero = false;
                     record_no = 0;
                 } else if in_format {
                     // System commands may not appear inside a format; treat
@@ -211,6 +213,7 @@ struct DplState {
     images: ImageBank,
     dpmm: f64,
     metric: bool,
+    plain_zero: bool,
     /// Column offset (`Cnnnn`) and row offset (`Rnnnn`), in units.
     column_offset: f64,
     row_offset: f64,
@@ -223,6 +226,7 @@ impl DplState {
             images: ImageBank::default(),
             dpmm,
             metric: false,
+            plain_zero: false,
             column_offset: 0.0,
             row_offset: 0.0,
         }
@@ -314,14 +318,17 @@ fn parse_record(
     if b == b'9' && starts_with_scalable_id(&eee) {
         let mut font = scalable_size_fields(state, &eee, rest)?;
         font.orientation = orientation;
-        font.width *= super::fonts::multiplier(ctx.c).max(1.0);
-        font.height *= super::fonts::multiplier(ctx.d).max(1.0);
+        font.width *= super::fonts::text_multiplier(ctx.c);
+        font.height *= super::fonts::text_multiplier(ctx.d);
         let data = record_data(&rest[8..]);
         if data.is_empty() {
             return Ok(());
         }
         elements.push(LabelElement::Text(TextField {
-            flow: Default::default(),
+            flow: TextFlow {
+                origin: TextOrigin::BottomLeft,
+                ..Default::default()
+            },
             reverse_print: ReversePrint::default(),
             font,
             position,
@@ -360,12 +367,19 @@ fn parse_record(
     match b {
         b'0'..=b'8' => {
             let font = bitmap_text_font(state, b, ctx.c, ctx.d, orientation);
-            let data = record_data(rest);
+            let mut data = record_data(rest);
+            // The resident 3–6 matrices contain uppercase Latin only.
+            if matches!(b, b'3'..=b'6') {
+                data.make_ascii_uppercase();
+            }
             if data.is_empty() {
                 return Ok(());
             }
             elements.push(LabelElement::Text(TextField {
-                flow: Default::default(),
+                flow: TextFlow {
+                    origin: TextOrigin::BottomLeft,
+                    ..Default::default()
+                },
                 reverse_print: ReversePrint::default(),
                 font,
                 position,
@@ -382,7 +396,10 @@ fn parse_record(
                 return Ok(());
             }
             elements.push(LabelElement::Text(TextField {
-                flow: Default::default(),
+                flow: TextFlow {
+                    origin: TextOrigin::BottomLeft,
+                    ..Default::default()
+                },
                 reverse_print: ReversePrint::default(),
                 font,
                 position,
@@ -424,11 +441,13 @@ fn scalable_size_fields(state: &DplState, eee: &str, rest: &[u8]) -> Result<Font
     let w_field = std::str::from_utf8(&rest[4..8]).unwrap_or("");
     let to_dots = |field: &str| -> Option<f64> {
         if let Some(pts) = field.strip_prefix('P').or_else(|| field.strip_prefix('p')) {
-            let pts: f64 = pts.parse().ok()?;
+            let pts = f64::from(pts.parse::<u16>().ok()?);
             // 72.307 points per inch (DPL manual).
             Some(pts / 72.307 * 25.4 * state.dpmm)
         } else {
-            field.parse::<f64>().ok().map(|v| v / 8.0 * state.dpmm)
+            // The numeric form already specifies printer dots at the
+            // destination resolution (Tables 8-8 and 8-9).
+            field.parse::<u16>().ok().map(f64::from)
         }
     };
     let height =
@@ -454,18 +473,18 @@ fn bitmap_text_font(
     d: u8,
     orientation: FieldOrientation,
 ) -> FontInfo {
-    let font =
-        super::fonts::bitmap_font(b).unwrap_or_else(|| super::fonts::bitmap_font(b'0').unwrap());
-    let w_mult = super::fonts::multiplier(c).max(1.0);
-    let h_mult = super::fonts::multiplier(d).max(1.0);
+    let (font, advance_mult) = super::fonts::bitmap_metrics(b, state.dpmm);
+    let w_mult = super::fonts::text_multiplier(c);
+    let h_mult = super::fonts::text_multiplier(d);
     FontInfo {
         resources: None,
         name: (b as char).to_string(),
         face: font.face,
-        advance_mult: 1.0,
-        dedot_zero: false,
-        width: font.width * w_mult * state.dpmm / 8.0,
-        height: font.height * h_mult * state.dpmm / 8.0,
+        advance_mult,
+        // The embedded mono substitute marks zero with a centre dot.
+        dedot_zero: state.plain_zero,
+        width: font.width * w_mult,
+        height: font.height * h_mult,
         orientation,
     }
 }
@@ -477,9 +496,11 @@ fn smooth_text_font(
     d: u8,
     orientation: FieldOrientation,
 ) -> FontInfo {
-    let w_mult = super::fonts::multiplier(c).max(1.0);
-    let h_mult = super::fonts::multiplier(d).max(1.0);
-    let points = super::fonts::smooth_font_points(eee).unwrap_or(10.0);
+    let w_mult = super::fonts::text_multiplier(c);
+    let h_mult = super::fonts::text_multiplier(d);
+    let points = super::fonts::smooth_font_points(eee)
+        .filter(|p| state.dpmm >= 11. || (6.0..=48.0).contains(p))
+        .unwrap_or(10.0);
     let mm = points / 72.307 * 25.4;
     FontInfo {
         resources: None,
@@ -1100,6 +1121,7 @@ fn mult_char_to_dots(state: &DplState, ch: u8) -> i32 {
 fn parse_config(state: &mut DplState, line: &[u8]) -> Result<(), String> {
     let arg = String::from_utf8_lossy(&line[1..]).trim().to_string();
     match line[0] {
+        b'z' => state.plain_zero = true,
         b'm' => state.metric = true,
         b'n' => state.metric = false,
         b'C' => {
@@ -1117,7 +1139,7 @@ fn parse_config(state: &mut DplState, line: &[u8]) -> Result<(), String> {
         // D (dot size), Q (quantity), speeds P/S/f/p, heat H, cut :/c,
         // mirror M (not modeled per-field), format attribute A (XOR/
         // transparent compositing), font attributes F, symbol set y,
-        // zero-slash z, counters + - ^, registers G, replacements U.
+        // counters + - ^, registers G, replacements U.
         _ => {}
     }
     Ok(())

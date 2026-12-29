@@ -1,5 +1,5 @@
 //! DPL font metrics: the internal bit-mapped fonts 0-8 (Table C-2, 203
-//! dpi cells) and the smooth font 9 point-size table (Table C-3). Nothing
+//! dpi cells) and the smooth font 9 point-size table. Nothing
 //! imports the Zebra matrices.
 
 use crate::elements::font_face::FontFace;
@@ -35,26 +35,67 @@ pub fn bitmap_font(b: u8) -> Option<DplFont> {
     }
 }
 
-/// Smooth font 9 (internal CG Triumvirate) point sizes selected by the
-/// `eee` field: `Ann` or `0nn` forms (Table C-3). Returns the point size.
-pub fn smooth_font_points(eee: &str) -> Option<f64> {
-    let table: [(&str, &str, f64); 9] = [
-        ("A06", "001", 6.0),
-        ("A08", "002", 8.0),
-        ("A10", "003", 10.0),
-        ("A12", "004", 12.0),
-        ("A14", "005", 14.0),
-        ("A18", "006", 18.0),
-        ("A24", "007", 24.0),
-        ("A30", "008", 30.0),
-        ("A36", "009", 36.0),
-    ];
-    for (ann, nn, pts) in table {
-        if eee.eq_ignore_ascii_case(ann) || eee == nn {
-            return Some(pts);
+/// Appendix C, tables C-2 through C-5. The separation column is part of
+/// the advance, not the glyph body. At 300 and 600 dpi the printer uses
+/// different native matrices, not a fractional 203 dpi bitmap.
+pub(super) fn bitmap_metrics(id: u8, dpmm: f64) -> (DplFont, f64) {
+    let index = usize::from(id - b'0');
+    let mut font = bitmap_font(id).unwrap();
+    let (gap, factor) = match dpmm.round() as i32 {
+        12 | 24 => {
+            let (h, w, g) = [
+                (10., 7., 1.),
+                (19., 10., 3.),
+                (27., 15., 3.),
+                (40., 21., 3.),
+                (53., 27., 4.),
+                (77., 27., 4.),
+                (95., 47., 6.),
+                (47., 22., 7.),
+                (41., 22., 7.),
+            ][index];
+            font.height = h;
+            font.width = w;
+            (g, if dpmm > 18. { 2. } else { 1. })
         }
+        _ => ([1., 2., 2., 2., 3., 3., 4., 5., 5.][index], dpmm / 8.),
+    };
+    let advance = (font.width + gap) / font.width;
+    font.width *= factor;
+    font.height *= factor;
+    (font, advance)
+}
+
+/// Internal CG Triumvirate size codes from Table C-6. Availability of
+/// the smallest and largest sizes depends on the selected printhead.
+pub fn smooth_font_points(eee: &str) -> Option<f64> {
+    match eee.to_ascii_uppercase().as_str() {
+        "A04" => Some(4.),
+        "A05" | "000" => Some(5.),
+        "A06" | "001" => Some(6.),
+        "A08" | "002" => Some(8.),
+        "A10" | "003" => Some(10.),
+        "A12" | "004" => Some(12.),
+        "A14" | "005" => Some(14.),
+        "A18" | "006" => Some(18.),
+        "A24" | "007" => Some(24.),
+        "A30" | "008" => Some(30.),
+        "A36" | "009" => Some(36.),
+        "A48" | "010" => Some(48.),
+        "A72" => Some(72.),
+        _ => None,
     }
-    None
+}
+
+/// Format record fields c and d span 1–61 for human-readable fonts.
+/// Barcode modules have a separate resolution-dependent range.
+pub(super) fn text_multiplier(ch: u8) -> f64 {
+    f64::from(match ch {
+        b'1'..=b'9' => ch - b'0',
+        b'A'..=b'Z' => ch - b'A' + 10,
+        b'a'..=b'z' => ch - b'a' + 36,
+        _ => 1,
+    })
 }
 
 /// Base-25 multiplier digit: `1`-`9` are 1-9, `A`-`O` are 10-24. A `0`

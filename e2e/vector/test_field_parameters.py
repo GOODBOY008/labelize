@@ -17,12 +17,15 @@ from verify_pdf import OUTPUT, check_searchable
 
 
 CASES = {
+    "bold": "SAVE17", "fit": "PRICE49", "shrink": "ROAST", "mixed": "Māket", "column": "有机绿茶",
     "h": "FIELDGAP", "r": "REVERSE", "v": "VERTICAL",
     "shaped-r": "REVERSE", "shaped-v": "VERTICAL",
     "r-block": "REVERSE", "r-wrapped": "REVERSE",
     "r-words": "FIRST SECOND THIRD", "shaped-r-words": "FIRST SECOND THIRD",
-    "r-clipped": "KEEP", "shaped-r-clipped": "KEEP",
-    "r-clipped-word": "CDEFGHIJK CAFÉ", "shaped-r-clipped-word": "CDEFGHIJK CAFÉ",
+    # A bounded box sets its own orientation. Search must expose the
+    # visible prefix, including a word split at the right edge.
+    "r-clipped": "HIDDEN", "shaped-r-clipped": "HIDDEN",
+    "r-clipped-word": "HIDDEN ABCDEFGH", "shaped-r-clipped-word": "HIDDEN ABCDEFGH",
 }
 
 
@@ -75,7 +78,24 @@ class FieldParameterPdf(unittest.TestCase):
             with Image.open(OUTPUT / f"{stem}-3x.png") as scene:
                 self.assertEqual(scene.size, (1920, 1920))
                 expected = np.asarray(scene.convert("L"))
-                if name == "shaped-v":
+                if "clipped" in name:
+                    ys, xs = np.nonzero(expected < 128)
+                    self.assertGreater(xs.size, 100, "text box has no visible ink")
+                    self.assertGreaterEqual(xs.min(), 3 * 250)
+                    self.assertLess(xs.max(), 3 * 400)
+                    self.assertLess(ys.max(), 3 * (255 if name.endswith("word") else 200))
+                if name in ("fit", "shrink"):
+                    ys, xs = np.nonzero(expected < 128)
+                    self.assertGreater(xs.size, 100)
+                    x, y, w, h = (60, 80, 200, 62) if name == "fit" else (50, 60, 180, 39)
+                    self.assertGreaterEqual(xs.min(), 3 * x)
+                    self.assertGreaterEqual(ys.min(), 3 * y)
+                    self.assertLess(xs.max(), 3 * (x + w))
+                    self.assertLess(ys.max(), 3 * (y + h))
+                    if name == "fit":
+                        self.assertAlmostEqual(np.ptp(xs), 3 * w, delta=3)
+                        self.assertAlmostEqual(np.ptp(ys), 3 * h, delta=3)
+                if name in ("shaped-v", "column"):
                     ys, xs = np.nonzero(expected < 128)
                     self.assertGreater(np.ptp(ys), 3 * np.ptp(xs), "expected upright vertical text")
             with pdfium.PdfDocument(str(path)) as document:
@@ -110,6 +130,43 @@ class FieldParameterPdf(unittest.TestCase):
         except Exception as error:
             result["failure"] = str(error)
             raise
+
+    def test_overprinted_text_is_searchable_once(self):
+        self.verify_flow("bold")
+
+    def test_fitted_text_keeps_search_and_bounds(self):
+        self.verify_flow("fit")
+        self.verify_flow("shrink")
+
+    def test_proportional_line_includes_extended_fallback(self):
+        self.verify_flow("mixed")
+
+    def test_asian_column_keeps_its_reading_order(self):
+        self.verify_flow("column")
+
+    def test_rotated_epl_backings_do_not_bleed_one_device_pixel(self):
+        path = OUTPUT / "field-parameter-reverse-column.pdf"
+        check_searchable(path, ["产地杭州", "请勿挤压", "保质期限"])
+        info = inspect_pdf(path)["pages"][0]
+        self.assertGreater(info["painted_text_runs"], 0)
+        self.assertEqual(info["nonpainting_text_runs"], 0)
+        self.assertEqual(info["image_draws"], 0)
+        with pdfium.PdfDocument(str(path)) as document:
+            page = document[0]
+            bitmap = page.render(scale=3 * 8 * 25.4 / 72)
+            try:
+                ink = np.asarray(bitmap.to_pil().convert("L")) < 128
+                # The rotated fields abut x=690 and y=1500. Check both
+                # sides so a missing background cannot pass this probe.
+                right = ink[835 * 3:883 * 3, :]
+                bottom = ink[:, 6 * 3:78 * 3]
+                self.assertTrue(right[:, 690 * 3 - 1].any())
+                self.assertFalse(right[:, 690 * 3].any())
+                self.assertTrue(bottom[1500 * 3 - 1, :].any())
+                self.assertFalse(bottom[1500 * 3, :].any())
+            finally:
+                bitmap.close()
+                page.close()
 
     def test_horizontal_gap_has_native_searchable_text(self):
         self.verify_flow("h")

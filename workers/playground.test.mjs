@@ -506,7 +506,9 @@ test('bundled documentation is self-contained, with resolvable routes and runnab
     }
   }
   const examples = pages.flatMap(page => [...page.html.matchAll(/class="doc-try" data-language="([^"]+)" data-width="([^"]+)" data-height="([^"]+)" data-dpmm="([^"]+)"/g)]);
-  assert.deepEqual(examples.map(match => match[1]), ['zpl', 'epl', 'tspl', 'cpcl', 'zpl']);
+  assert.deepEqual(examples.map(match => match[1]), ['zpl', 'epl', 'tspl', 'cpcl', 'cpcl', 'zpl']);
+  const grouped = pages.find(page => page.html.includes('FONT-GROUP 0 0 0 0 3 0 6\nTEXT FG 0 32 30 Organic green tea'));
+  assert.ok(grouped?.html.includes('data-language="cpcl" data-width="100" data-height="30" data-dpmm="8"'));
   const chinese = pages.find(page => page.html.includes('^XA\n^CI28\n^FO20,20^AJN,36,36\n^FD商品：保温杯^FS\n^XZ'));
   assert.ok(chinese?.html.includes('data-language="zpl" data-width="60" data-height="25" data-dpmm="8"'));
   for (const [, , width, height, dpmm] of examples) {

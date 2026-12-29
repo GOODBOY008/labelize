@@ -55,40 +55,79 @@ fn export_field_parameter_native_pdf_probes() {
         ),
     ] {
         let source = format!("^XA^PW640^LL640^FO{origin}^A0N,40,32{command}^FD{text}^FS^XZ\n");
-        let options = RenderOptions {
-            language: Some(Language::Zpl),
-            width_mm: Some(80.0),
-            height_mm: Some(80.0),
+        export(&directory, name, Language::Zpl, "zpl", &source);
+    }
+    for (name, language, extension, source) in [
+        ("bold", Language::Cpcl, "cpcl", "! 0 203 203 640 1\nPAGE-WIDTH 640\nSETBOLD 3\nT 7 0 40 120 SAVE17\nPRINT\n"),
+        ("fit", Language::Cpcl, "cpcl", "! 0 203 203 640 1\nPAGE-WIDTH 640\nSTF Shop.TTF 200 62 60 80 PRICE49\nPRINT\n"),
+        ("shrink", Language::Tspl, "tspl", "SIZE 80 mm,80 mm\nDIRECTION 1\nBLOCK 50,60,180,39,\"5\",0,2,2,0,1,1,\"ROAST\"\nPRINT 1\n"),
+        ("column", Language::Epl, "epl", "N\ni4\nA60,80,4,8,2,2,N,\"有机绿茶\"\nP1\n"),
+        ("mixed", Language::Zpl, "zpl", "^XA^CI28^FO50,80^AUN^FDMāket^FS^XZ"),
+    ] {
+        export(&directory, name, language, extension, source);
+    }
+}
+
+#[test]
+fn export_reversed_epl_columns() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("output/vector-golden");
+    std::fs::create_dir_all(&directory).unwrap();
+    let pdf = labelize::render_pdf_with_output(
+        include_bytes!("../testdata/unit/epl_text_columns.epl"),
+        RenderOptions {
+            language: Some(Language::Epl),
+            width_mm: Some(101.5),
+            height_mm: Some(203.0),
             dpmm: 8,
             antialias: false,
-        };
-        let pdf = labelize::render_pdf_with_output(
-            source.as_bytes(),
-            options.clone(),
-            OutputOptions {
-                mode: OutputMode::Vector,
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        assert_eq!(pdf.labels, 1);
-        assert!(pdf.bytes.starts_with(b"%PDF-"));
-        let png = labelize::render_png_with_output(
-            source.as_bytes(),
-            options,
-            OutputOptions {
-                mode: OutputMode::Vector,
-                scale: 3.0,
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        assert_eq!(png.labels, 1);
-        let image = image::load_from_memory(&png.bytes).unwrap();
-        assert_eq!((image.width(), image.height()), (1920, 1920));
-        let stem = format!("field-parameter-{name}");
-        std::fs::write(directory.join(format!("{stem}.zpl")), source).unwrap();
-        std::fs::write(directory.join(format!("{stem}.pdf")), pdf.bytes).unwrap();
-        std::fs::write(directory.join(format!("{stem}-3x.png")), png.bytes).unwrap();
-    }
+        },
+        OutputOptions {
+            mode: OutputMode::Vector,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    std::fs::write(
+        directory.join("field-parameter-reverse-column.pdf"),
+        pdf.bytes,
+    )
+    .unwrap();
+}
+
+fn export(directory: &Path, name: &str, language: Language, extension: &str, source: &str) {
+    let options = RenderOptions {
+        language: Some(language),
+        width_mm: Some(80.0),
+        height_mm: Some(80.0),
+        dpmm: 8,
+        antialias: false,
+    };
+    let pdf = labelize::render_pdf_with_output(
+        source.as_bytes(),
+        options.clone(),
+        OutputOptions {
+            mode: OutputMode::Vector,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(pdf.labels, 1);
+    assert!(pdf.bytes.starts_with(b"%PDF-"));
+    let png = labelize::render_png_with_output(
+        source.as_bytes(),
+        options,
+        OutputOptions {
+            mode: OutputMode::Vector,
+            scale: 3.0,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(png.labels, 1);
+    let image = image::load_from_memory(&png.bytes).unwrap();
+    assert_eq!((image.width(), image.height()), (1920, 1920));
+    let stem = format!("field-parameter-{name}");
+    std::fs::write(directory.join(format!("{stem}.{extension}")), source).unwrap();
+    std::fs::write(directory.join(format!("{stem}.pdf")), pdf.bytes).unwrap();
+    std::fs::write(directory.join(format!("{stem}-3x.png")), png.bytes).unwrap();
 }
