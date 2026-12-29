@@ -20,6 +20,16 @@
       "reference_sha256": "ea8cb8bf7b243b6e469c4aa0f8dd2a3f6582df3e3609b7d3dba378ef414a7067"
     },
     {
+      "fixture": "layout_cell_chain.zpl",
+      "source_sha256": "ee5b57767d93f1de8ee56b571ad2a4514e4d8360e7e57866a531f32f73f3a71a",
+      "reference_sha256": "01a09a6dfeb55612b1372dee9c39ada264acc2c62ec5cf3da82b558ec238b0e5"
+    },
+    {
+      "fixture": "layout_cell_turns.zpl",
+      "source_sha256": "7a5e8e2cd5a5fb990bcbc8bde88fde459edc3b838e69413781066638bcf6ecdb",
+      "reference_sha256": "ae9832b1234197d342296537c7314ec3b4dbf9753ef65ae32d5bd5293d128baa"
+    },
+    {
       "fixture": "layout_defaults.zpl",
       "source_sha256": "9e95ae5044d4ac06b3f1de714fa228685f64e86c68beb865c48f423509a63bcf",
       "reference_sha256": "dcf86aef4b72984736836b6b4546ac95001d8aed8c3e692bd67724aab0e890c2"

@@ -15,7 +15,8 @@ and options. See the [before and after comparison](testdata/layout-display/READM
 for page images, decoded values and reference sources.
 
 - ZPL applies label home and shifts in order. `^FT` continues each missing
-  axis from the actual field endpoint. `^PO` persists across formats.
+  axis from the actual field endpoint. Chained bitmap fields and `^GS`
+  symbols use the last dot of each cell. `^PO` persists across formats.
   Saved formats reuse caller defaults at recall. `^FM` honors the first
   PDF417 or MicroPDF417 location, including exclusion.
 - EPL `ZB` now turns the printed sheet 180°. Use `ZT` for an upright job.

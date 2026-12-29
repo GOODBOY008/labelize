@@ -23,6 +23,8 @@ pub const FIXED_REFERENCES: &[(&str, &str, f64)] = &[
     ("tspl", "tspl_layout_shift", 0.0),
     ("zpl", "layout_axes", 0.0),
     ("zpl", "layout_baseline_turns", 0.0),
+    ("zpl", "layout_cell_chain", 0.0),
+    ("zpl", "layout_cell_turns", 0.0),
     ("zpl", "layout_defaults", 0.0),
     ("zpl", "layout_field_turns", 0.0),
     ("zpl", "layout_fractional", 0.0),

@@ -88,7 +88,7 @@ fn labelary_layout_sources_and_captures_are_pinned_together() {
             );
         }
     }
-    assert_eq!(names.len(), 20);
+    assert_eq!(names.len(), 22);
 }
 
 #[test]
@@ -231,6 +231,34 @@ fn zpl_recalled_downloads_preserve_page_and_field_origins() {
                     control == page(Language::Zpl, &stored, mode),
                     "{mode:?} {command} {transform}"
                 );
+            }
+        }
+    }
+}
+
+#[test]
+fn zpl_fixed_cells_advance_to_whole_dots_after_every_field() {
+    // The final dot of a positive run belongs to the field. Following
+    // fields start there, even if the preceding glyph is a space.
+    for &mode in MODES {
+        for (code, size, data, width) in [
+            ("GS", "24,48", "A", 52),
+            ("AB", "22,21", "7", 27),
+            ("AA", "18,20", "7", 24),
+            ("AD", "18,20", "7", 24),
+        ] {
+            let cell = format!("^{code}N,{size}^FD{data}^FS");
+            let chain = format!("^FT65,92{cell}{}", format!("^FT{cell}").repeat(5));
+            let run = format!("^FT65,92^{code}N,{size}^FD     {data}^FS");
+            for (fields, x) in [(chain, 65 + 6 * (width - 1)), (run, 65 + 6 * width - 1)] {
+                let render = |x: &str| {
+                    page(
+                        Language::Zpl,
+                        &format!("^XA{fields}^FT{x},180^GB16,14,14^FS^XZ"),
+                        mode,
+                    )
+                };
+                assert!(render("") == render(&x.to_string()), "{mode:?} {fields}");
             }
         }
     }

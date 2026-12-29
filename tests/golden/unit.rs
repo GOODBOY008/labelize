@@ -78,6 +78,8 @@ cases! {
         golden_linear_checks: "linear_checks" => 0.36,
         golden_layout_axes: "layout_axes" => Fixed,
         golden_layout_baseline_turns: "layout_baseline_turns" => Fixed,
+        golden_layout_cell_chain: "layout_cell_chain" => Fixed,
+        golden_layout_cell_turns: "layout_cell_turns" => Fixed,
         golden_layout_defaults: "layout_defaults" => Fixed,
         golden_layout_field_turns: "layout_field_turns" => Fixed,
         golden_layout_fractional: "layout_fractional" => Fixed,

@@ -49,7 +49,7 @@ the default printed pages separately and verify a 180° rotation.
 
 ### Layout and transforms
 
-The [36 layout jobs](TEST_CORPUS.md#layout-and-transform-fixtures) have a
+The [38 layout jobs](TEST_CORPUS.md#layout-and-transform-fixtures) have a
 zero tolerance. Compare every dot, including whitespace, at native size.
 The ZPL jobs use the 813 × 1626 Labelary canvas with antialiasing. The
 other languages use binary masks. Each reference has a corresponding

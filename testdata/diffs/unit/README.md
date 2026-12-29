@@ -2,9 +2,9 @@
 
 [All reports](../README.md) · [Comparison rules](../../../docs/DIFF_THRESHOLDS.md)
 
-**239 fixtures · 235 passed · 0 failed · 4 report only**
+**241 fixtures · 237 passed · 0 failed · 4 report only**
 
-[ZPL (166)](#zpl) · [EPL (10)](#epl) · [TSPL (24)](#tspl) · [CPCL (23)](#cpcl) · [DPL (16)](#dpl)
+[ZPL (168)](#zpl) · [EPL (10)](#epl) · [TSPL (24)](#tspl) · [CPCL (23)](#cpcl) · [DPL (16)](#dpl)
 
 Select a fixture for its source or a reference size for the expected PNG. **Pair** shows the reference on the left and Labelize on the right. **Mask** marks differences in red.
 
@@ -84,6 +84,8 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [inpost_qr.zpl](../../unit/inpost_qr.zpl) | REPORT ONLY | 0.000000% | — | 813x1626 | [813x1626](../../unit/inpost_qr.png) | [Pair](zpl/inpost_qr.png) · [Mask](zpl/inpost_qr_diff.png) |
 | [layout_axes.zpl](../../unit/layout_axes.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/layout_axes.png) | [Pair](zpl/layout_axes.png) · [Mask](zpl/layout_axes_diff.png) |
 | [layout_baseline_turns.zpl](../../unit/layout_baseline_turns.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/layout_baseline_turns.png) | [Pair](zpl/layout_baseline_turns.png) · [Mask](zpl/layout_baseline_turns_diff.png) |
+| [layout_cell_chain.zpl](../../unit/layout_cell_chain.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/layout_cell_chain.png) | [Pair](zpl/layout_cell_chain.png) · [Mask](zpl/layout_cell_chain_diff.png) |
+| [layout_cell_turns.zpl](../../unit/layout_cell_turns.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/layout_cell_turns.png) | [Pair](zpl/layout_cell_turns.png) · [Mask](zpl/layout_cell_turns_diff.png) |
 | [layout_defaults.zpl](../../unit/layout_defaults.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/layout_defaults.png) | [Pair](zpl/layout_defaults.png) · [Mask](zpl/layout_defaults_diff.png) |
 | [layout_field_turns.zpl](../../unit/layout_field_turns.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/layout_field_turns.png) | [Pair](zpl/layout_field_turns.png) · [Mask](zpl/layout_field_turns_diff.png) |
 | [layout_fractional.zpl](../../unit/layout_fractional.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/layout_fractional.png) | [Pair](zpl/layout_fractional.png) · [Mask](zpl/layout_fractional_diff.png) |
@@ -150,7 +152,7 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [text_fo_i.zpl](../../unit/text_fo_i.zpl) | PASS | 0.045842% | 1.00% | 813x1626 | [813x1626](../../unit/text_fo_i.png) | [Pair](zpl/text_fo_i.png) · [Mask](zpl/text_fo_i_diff.png) |
 | [text_fo_n.zpl](../../unit/text_fo_n.zpl) | PASS | 0.019214% | 1.00% | 813x1626 | [813x1626](../../unit/text_fo_n.png) | [Pair](zpl/text_fo_n.png) · [Mask](zpl/text_fo_n_diff.png) |
 | [text_fo_r.zpl](../../unit/text_fo_r.zpl) | PASS | 0.029351% | 1.00% | 813x1626 | [813x1626](../../unit/text_fo_r.png) | [Pair](zpl/text_fo_r.png) · [Mask](zpl/text_fo_r_diff.png) |
-| [text_ft_auto_pos.zpl](../../unit/text_ft_auto_pos.zpl) | PASS | 0.433606% | 2.50% | 813x1626 | [813x1626](../../unit/text_ft_auto_pos.png) | [Pair](zpl/text_ft_auto_pos.png) · [Mask](zpl/text_ft_auto_pos_diff.png) |
+| [text_ft_auto_pos.zpl](../../unit/text_ft_auto_pos.zpl) | PASS | 0.335038% | 2.50% | 813x1626 | [813x1626](../../unit/text_ft_auto_pos.png) | [Pair](zpl/text_ft_auto_pos.png) · [Mask](zpl/text_ft_auto_pos_diff.png) |
 | [text_ft_b.zpl](../../unit/text_ft_b.zpl) | PASS | 0.012179% | 1.00% | 813x1626 | [813x1626](../../unit/text_ft_b.png) | [Pair](zpl/text_ft_b.png) · [Mask](zpl/text_ft_b_diff.png) |
 | [text_ft_i.zpl](../../unit/text_ft_i.zpl) | PASS | 0.012255% | 1.00% | 813x1626 | [813x1626](../../unit/text_ft_i.png) | [Pair](zpl/text_ft_i.png) · [Mask](zpl/text_ft_i_diff.png) |
 | [text_ft_n.zpl](../../unit/text_ft_n.zpl) | PASS | 0.029351% | 1.00% | 813x1626 | [813x1626](../../unit/text_ft_n.png) | [Pair](zpl/text_ft_n.png) · [Mask](zpl/text_ft_n_diff.png) |

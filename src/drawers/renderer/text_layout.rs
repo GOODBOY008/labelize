@@ -77,7 +77,10 @@ fn fixed_text_buffer(
         };
         x -= f64::from(displayed_width) * 0.5;
     }
-    state.update_automatic_text_position(text, f64::from(width));
+    state.update_automatic_text_position(
+        text,
+        continuation_width(text, &text.text, f64::from(width)),
+    );
     TextBuffer {
         width,
         height,
@@ -911,6 +914,35 @@ fn line_advance(value: &str, font: &FontRef, scale: PxScale, subst: SubstMetrics
     )
 }
 
+/// A fixed-cell run continues at its last dot in the direction of
+/// writing. Quantize once per field, independently of the substitute
+/// outline's fractional advances. In a positive direction a span of N
+/// dots ends at N-1. In a negative direction the first dot is at -1.
+fn continuation_width(text: &TextField, run: &str, measured: f64) -> f64 {
+    if text.flow.origin != TextOrigin::Field
+        || text.block.is_some()
+        || !matches!(
+            text.font.face,
+            FontFace::BitmapMono | FontFace::BitmapBold | FontFace::Symbol
+        )
+        || run.contains(REGISTERED_MARK)
+    {
+        return measured;
+    }
+    let pitch =
+        (text.font.width * text.font.advance_mult).round() + f64::from(text.flow.character_spacing);
+    let width = pitch * run.chars().count() as f64;
+    let reversed = matches!(
+        text.font.orientation,
+        FieldOrientation::Rotated180 | FieldOrientation::Rotated270
+    );
+    if reversed == (text.alignment == FieldAlignment::Right) {
+        (width - 1.).max(0.)
+    } else {
+        width
+    }
+}
+
 /// Size, paint and extract text from one shared set of wrap decisions.
 fn layout(
     text: &TextField,
@@ -989,7 +1021,7 @@ fn layout(
     let pen_x_offset: f32 = face.pen_x_offset() as f32;
     state.advance_text(
         text,
-        pos_width,
+        continuation_width(text, &drawn_text, pos_width),
         if f0 {
             // Quantize the baseline in local dots before reversal. For
             // example a 22-dot cell has 16 above and 6 below the pen.

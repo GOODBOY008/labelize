@@ -70,17 +70,23 @@ curl --fail --silent --show-error -H 'Accept: image/png' \
 
 ## Layout and transform fixtures
 
-All 36 [layout cases](../testdata/layout-display/README.md) are synthetic
+All 38 [layout cases](../testdata/layout-display/README.md) are synthetic
 jobs with a zero limit on the entire grayscale page. They use 8 dpmm.
 The source and reference are committed together in `testdata/unit/`.
 
 | Jobs | Reference and coverage |
 | --- | --- |
-| 20 `layout_*.zpl` | [Pinned Labelary captures](../testdata/unit/zpl-layout-provenance.json) at 4.005 × 8.01 inches (813 × 1626). Includes continued axes, rotated origins and baselines, unit rounding, page shifts, inversion, mirror and stored formats. |
+| 22 `layout_*.zpl` | [Pinned Labelary captures](../testdata/unit/zpl-layout-provenance.json) at 4.005 × 8.01 inches (813 × 1626). Includes continued axes, rotated origins and baselines, unit rounding, page shifts, inversion, mirror and stored formats. |
 | 3 `epl_layout_*` | 812 × 1624 masks of the finished page, including `ZB`, `R` and `q` ordering. |
 | 5 `tspl_layout_*` | `SIZE`-driven masks with print-time displacement, reflection, nine QR anchors, constrained size and a centered PDF417 at four angles. |
 | 4 `cpcl_layout_*` | Header-sized masks including omitted axes, counted bitmap bytes, printer motion and retained content. |
 | 4 `dpl_layout_*` | 812 × 1624 masks of physical offsets, page orientation, symbol pivots and reflection about the record column. |
+
+Two ZPL jobs isolate the continuation point from differences in glyph
+outlines. `layout_cell_chain` uses one, six and twelve separate fields per
+row, with spaces in fonts A–H and a graphic symbol above the top edge.
+`layout_cell_turns` uses fixed markers to check both ends of a rotated
+baseline. The spaces between `^FD` and `^FS` are significant.
 
 [The generator](../testdata/unit/generate_layout_references.py) writes the
 16 non-ZPL jobs and their expected masks. Run it in a scratch directory

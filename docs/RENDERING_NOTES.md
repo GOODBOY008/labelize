@@ -82,6 +82,15 @@ on the complete canvas. See the [measured cases](../testdata/layout-display/READ
 
 ### Fixed-width text placement
 
+For ordinary ZPL bitmap fonts A–H and `^GS`, the last dot of a field
+determines where the next `^FT` continues. A 52-dot symbol beginning at
+X = 100 occupies columns 100 through 151. The next normal field starts at
+151. With right justification the same cell ends at 48 in the opposite
+direction. Each new field updates the endpoint. Six such fields in a row
+advance 306 dots, while one field with six cells advances 311. See the
+[rotation markers](../testdata/unit/layout_cell_turns.zpl) and
+[chained fields](../testdata/unit/layout_cell_chain.zpl).
+
 In EPL, TSPL, CPCL and DPL the resident bitmap fonts are approximated with
 a monospaced outline. Its advance is scaled to the requested body width.
 Any separator remains part of the pitch. A rounded width ratio used to put

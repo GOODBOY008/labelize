@@ -1,8 +1,8 @@
 # Label layout, positioning, rotation and mirror
 
-On 36 synthetic jobs, both raster PNG and vector PNG at 1× now match every
-sample of the independent reference pages. For the 33 jobs that already
-rendered, the combined discrepancy falls from **1,600,663 pixels to zero**
+On 38 synthetic jobs, both raster PNG and vector PNG at 1× now match every
+sample of the independent reference pages. For the 35 jobs that already
+rendered, the combined discrepancy falls from **1,677,019 pixels to zero**
 per mode. This includes one unchanged control. Three more jobs now produce
 an image. Their original parse failures have no pixel score.
 
@@ -40,10 +40,16 @@ this change. Mechanical feed, sensing and calibration are outside the rendered p
 
 ## ZPL
 
-The [20 Labelary captures](../unit/zpl-layout-provenance.json) use
+The [22 Labelary captures](../unit/zpl-layout-provenance.json) use
 4.005 × 8.01 inches, with antialiasing. Short markers make each endpoint
 visible, including when just one coordinate is omitted. The unchanged
 `layout_recall_page` case checks that explicit page settings still win.
+
+The `layout_cell_chain` and `layout_cell_turns` sheets measure the endpoint
+of a fixed-cell field with solid markers. They isolate the advance from the
+substitute font shapes. A 52-dot symbol advances 51 dots in the positive
+direction. Six separate fields move 306 dots. A single field containing six
+cells moves 311. The [test](../../tests/unit_layout_display.rs) checks both.
 
 `^FM` selects the first origin for one PDF417 or MicroPDF417 and recognizes
 `e` exclusions. There is no structured append across several positions.
@@ -72,6 +78,8 @@ Other fields ignore `^FM` as specified by the
 | [`layout_recall_scale.zpl`](../unit/layout_recall_scale.zpl) | Inherited units and module width | 83,648 | 0 | 1.77% | [813 × 1626](../diffs/unit/zpl/layout_recall_scale.png) |
 | [`layout_recall_nested.zpl`](../unit/layout_recall_nested.zpl) | Nested slots | 41,112 | 0 | 43.26% | [813 × 1626](../diffs/unit/zpl/layout_recall_nested.png) |
 | [`layout_recall_page.zpl`](../unit/layout_recall_page.zpl) | Stored page settings | 0 | 0 | 100.00% | [813 × 1626](../diffs/unit/zpl/layout_recall_page.png) |
+| [`layout_cell_chain.zpl`](../unit/layout_cell_chain.zpl) | One, six and twelve fixed-cell fields | 46,980 | 0 | 57.30% | [813 × 1626](../diffs/unit/zpl/layout_cell_chain.png) |
+| [`layout_cell_turns.zpl`](../unit/layout_cell_turns.zpl) | Fixed cells in four directions | 29,376 | 0 | 24.52% | [813 × 1626](../diffs/unit/zpl/layout_cell_turns.png) |
 
 ## EPL
 
@@ -163,7 +171,7 @@ unlike the documented scope. Physical printer output was not measured.
 ## Equivalent coordinates and transforms
 
 The following cross-checks compare pairs of inputs within the same version.
-They are separate from the 36 independent golden cases above. All use the
+They are separate from the 38 independent golden cases above. All use the
 same 541 × 371 dot canvas. Count each PNG mode separately.
 
 | Comparison | Old match | Old difference | Old missing image | New match |
@@ -249,15 +257,16 @@ TSPL reverse region and CPCL barcode overlap.
 
 ### Previous comparisons
 
-Of 285 existing report rows, 273 keep their scores, five improve and seven
+Of 285 existing report rows, 272 keep their scores, six improve and seven
 show a small increase. Correcting the pitch changes the placement of some
-substitute glyphs relative to the older captures. All 12 affected rows
+substitute glyphs relative to the older captures. All 13 affected rows
 still pass their original limits. The following changes are in percentage points.
 
 | Job | Before | After | Change | Limit |
 | --- | ---: | ---: | ---: | ---: |
 | [`dpduk`](../diffs/labels/epl/dpduk.png) | 5.290944% | 5.287691% | -0.003253 | 6.50% |
 | [`epl2_showcase`](../diffs/labels/epl/epl2_showcase.png) | 1.329185% | 1.346357% | +0.017172 | 2.00% |
+| [`text_ft_auto_pos`](../diffs/unit/zpl/text_ft_auto_pos.png) | 0.433606% | 0.335038% | -0.098568 | 2.50% |
 | [`tspl_real_drybox`](../diffs/unit/tspl/tspl_real_drybox.png) | 6.755000% | 6.732813% | -0.022187 | 8.50% |
 | [`tspl_real_probe_full`](../diffs/unit/tspl/tspl_real_probe_full.png) | 10.908854% | 10.897812% | -0.011042 | 12.50% |
 | [`tspl_real_probe_text`](../diffs/unit/tspl/tspl_real_probe_text.png) | 0.535625% | 0.535000% | -0.000625 | 2.00% |
