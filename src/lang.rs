@@ -273,7 +273,7 @@ pub fn detect_language(bytes: &[u8]) -> Language {
     }
 
     let text = String::from_utf8_lossy(bytes);
-    for line in text.lines() {
+    for line in text.split(['\n', '\r']) {
         let line = line.trim();
         if line.is_empty() {
             continue;
@@ -327,7 +327,7 @@ fn looks_like_epl_line(line: &str) -> bool {
         2 => {
             matches!(
                 command.as_str(),
-                "GW" | "GG" | "GM" | "GK" | "LO" | "LE" | "LW" | "LS"
+                "FS" | "FR" | "FK" | "PA" | "GW" | "GG" | "GM" | "GK" | "LO" | "LE" | "LW" | "LS"
             ) && starts_parameter(rest)
         }
         _ => false,

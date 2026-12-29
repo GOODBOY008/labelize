@@ -9,8 +9,8 @@ pub enum CopyPolicy {
     /// frontends emit one page for each printable format.
     #[default]
     Compatible,
-    /// Expand EPL P, TSPL PRINT, CPCL header quantity and DPL Q exactly
-    /// once. Only identical repeats are supported for these languages.
+    /// Expand EPL P/PA, TSPL PRINT, CPCL header quantity and DPL Q once.
+    /// EPL form counters advance between sets. Copies in a set are identical.
     Declared,
 }
 
@@ -136,7 +136,6 @@ impl Trace {
             );
         }
         self.page(index).batch = Some(batch);
-        self.quantities.extra += total - 1;
         Ok(())
     }
 }

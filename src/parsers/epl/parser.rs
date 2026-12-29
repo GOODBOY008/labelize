@@ -1,5 +1,7 @@
 use super::super::retail::Retail;
+use super::clock::Clock;
 use super::fonts::{text_cell, TextSettings};
+use super::variables::Values;
 use crate::elements::barcode_128::{Barcode128, Barcode128WithData, BarcodeMode};
 use crate::elements::barcode_2of5::{Barcode2of5, Barcode2of5WithData};
 use crate::elements::barcode_39::{Barcode39, Barcode39WithData};
@@ -24,6 +26,7 @@ use crate::elements::maxicode::{Maxicode, MaxicodeWithData};
 use crate::elements::reverse_print::ReversePrint;
 use crate::elements::text_field::TextField;
 use crate::elements::text_flow::{TextCell, TextDirection, TextFlow, TextOrigin};
+use std::{ops::Range, rc::Rc};
 
 // EPL Programming Guide, q/Q/R (pp. 137–143). Media settings belong to
 // the job, not to the image buffer cleared by N or consumed by P.
@@ -217,84 +220,84 @@ impl EplParser {
         let mut settings = TextSettings::default();
         let mut files = super::download::Files::default();
 
-        // The input is walked with a byte cursor instead of pre-splitting into
-        // lines: `GW` embeds raw binary data that may contain newline bytes,
-        // and its data block must be consumed from the byte stream directly.
-        let mut cursor = 0usize;
-        while cursor < epl_data.len() {
-            let line_end = epl_data[cursor..]
-                .iter()
-                .position(|&b| b == b'\n' || (trace.enabled && b == b'\r'))
-                .map_or(epl_data.len(), |p| cursor + p);
-            // GW may use the line ending as its data separator. Point at
-            // the last byte of CRLF so its first data byte stays untouched.
-            let line_end = line_end + usize::from(epl_data[line_end..].starts_with(b"\r\n"));
-            let raw_line = &epl_data[cursor..line_end];
-            let start = cursor + raw_line.len() - raw_line.trim_ascii_start().len();
-            let end = cursor + raw_line.trim_ascii_end().len();
-            if start < end {
-                trace.cursor.at(Some(results.len() + 1), start..end);
-                trace.cursor.opened.get_or_insert(start);
-            }
-            let next_cursor = if line_end < epl_data.len() {
-                line_end + 1
-            } else {
-                epl_data.len()
+        use super::forms::{Command, Stream};
+        let mut stream = Stream::new(epl_data, Clock::new(trace.timestamp()));
+        let mut counters = Vec::new();
+        while let Some(record) = stream.next(trace, results.len() + 1)? {
+            let start = record.bytes.start;
+            let end = record.bytes.end;
+            let raw = match record.command {
+                Command::File(file) => {
+                    files
+                        .download(epl_data, file)
+                        .map_err(|e| trace.cursor.command_error(e))?;
+                    continue;
+                }
+                Command::Graphic(span) => {
+                    current_elements.push(parse_epl_graphic_write(epl_data, span, ref_x, ref_y));
+                    continue;
+                }
+                Command::Text(raw) => raw,
             };
-
-            if raw_line.trim_ascii_start().starts_with(b"GM") {
-                let file = super::download::layout(epl_data, start)
-                    .map_err(|e| trace.cursor.scan_error(e, epl_data, start))?;
-                cursor = file.payload.end;
-                trace.cursor.at(Some(results.len() + 1), start..cursor);
-                files
-                    .download(epl_data, file)
+            let source = &epl_data[record.bytes.clone()];
+            if matches!(source.get(..2), Some(b"TS" | b"TD" | b"TT")) {
+                stream
+                    .clock
+                    .configure(source)
                     .map_err(|e| trace.cursor.command_error(e))?;
                 continue;
             }
-
-            // GW carries raw binary graphic data that may extend past this
-            // line's newline; on success the cursor jumps past the data block.
-            if let Some((element, end)) = parse_epl_graphic_write(
-                epl_data, cursor, line_end, ref_x, ref_y,
-            )
-            .map_err(|error| {
-                let (code, end) = match error {
-                    GwError::Truncated { .. } => ("data.truncated", epl_data.len()),
-                    GwError::Invalid(_) => ("job.invalid", line_end),
-                };
-                trace.cursor.fail(code, results.len() + 1, cursor..end);
-                error.to_string()
-            })? {
-                current_elements.push(element);
-                cursor = end;
-                continue;
-            }
-
-            let line = if raw_line.trim_ascii_start().starts_with(b"A") {
-                settings
-                    .encoding
-                    .decode(raw_line)
-                    .map_err(|e| format!("EPL A: {e}"))?
+            let data_field = matches!(raw.first(), Some(b'A' | b'B' | b'b'));
+            let values = stream.values().cloned();
+            let clock = stream.clock;
+            let raw = if (data_field || raw.starts_with(b"GG"))
+                && (values.is_some() || source.windows(2).any(|w| matches!(w, b"TD" | b"TT")))
+            {
+                values
+                    .as_deref()
+                    .unwrap_or(&Values::default())
+                    .expand(source, clock, 0, &mut stream.remaining)
+                    .map_err(|e| trace.cursor.command_error(e))?
             } else {
-                String::from_utf8_lossy(raw_line)
+                raw
             };
-            let line = line.trim_end_matches('\r').trim();
-
-            if line.is_empty() {
-                cursor = next_cursor;
+            let raw_line = raw.as_ref();
+            if data_field {
+                let before = current_elements.len();
+                let field = FieldContext {
+                    ref_x,
+                    ref_y,
+                    dpmm,
+                    settings,
+                };
+                field.draw(raw_line, &mut current_elements, trace)?;
+                if trace.declared()
+                    && let Some(values) = values.filter(|v| v.advancing())
+                    && source
+                        .windows(2)
+                        .any(|w| w[0] == b'C' && w[1].is_ascii_digit())
+                {
+                    counters.push(CounterField {
+                        slots: before..current_elements.len(),
+                        source: record.bytes,
+                        values,
+                        clock,
+                        field,
+                    });
+                }
                 continue;
             }
-
+            let line = String::from_utf8_lossy(raw_line);
+            let line = line.trim();
             if line == "N" {
                 trace.cursor.opened = Some(start);
                 current_elements.clear();
+                counters.clear();
                 trace.clear_quantity();
                 trace.omitted_barcode = None;
                 resized_after_drawing = false;
                 // N clears the buffer. The margins and feed direction
                 // are printer settings (EPL guide pp. 122, 143, 170).
-                cursor = next_cursor;
                 continue;
             }
 
@@ -303,7 +306,6 @@ impl EplParser {
             }
             if matches!(line, "ZT" | "ZB") {
                 inverted = line == "ZB";
-                cursor = next_cursor;
                 continue;
             }
 
@@ -311,7 +313,6 @@ impl EplParser {
                 // Historical desktop jobs ignore q and Q completely. The
                 // ordinary file parser still centers q on the caller's canvas.
                 if trace.enabled && !policy.use_declared_dimensions {
-                    cursor = next_cursor;
                     continue;
                 }
                 let (command, parameters) = line.split_at(1);
@@ -327,7 +328,6 @@ impl EplParser {
                     ref_x = 0;
                 }
                 if !policy.use_declared_dimensions {
-                    cursor = next_cursor;
                     continue;
                 }
                 let axis = usize::from(command == "Q");
@@ -360,7 +360,6 @@ impl EplParser {
                     }
                 }
                 resized_after_drawing |= !current_elements.is_empty();
-                cursor = next_cursor;
                 continue;
             }
 
@@ -368,7 +367,7 @@ impl EplParser {
                 // R selects the full print head, superseding an earlier q.
                 if media.width.take().is_some() && policy.use_declared_dimensions {
                     media.width_overridden = true;
-                    media.spans[0] = Some(cursor..line_end);
+                    media.spans[0] = Some(start..end);
                 }
                 let parts: Vec<&str> = line[1..].splitn(2, ',').collect();
                 if let Some(s) = parts.first() {
@@ -377,13 +376,11 @@ impl EplParser {
                 if let Some(s) = parts.get(1) {
                     ref_y = s.trim().parse().unwrap_or(0);
                 }
-                cursor = next_cursor;
                 continue;
             }
 
             if let Some(params) = line.strip_prefix('I') {
                 settings.select(params);
-                cursor = next_cursor;
                 continue;
             }
             // The resident Latin zero is plain by default. The embedded
@@ -391,40 +388,12 @@ impl EplParser {
             // oR changes subsequent fields, including across a buffer clear.
             if matches!(line, "oR0" | "oR" | "o") {
                 settings.marked_zero = line == "oR0" && !settings.marked_zero;
-                cursor = next_cursor;
                 continue;
             }
             if let Some(space) = line.strip_prefix('i') {
                 if let Ok(n @ 0..=9) = space.trim().parse() {
                     settings.asian_spacing = n;
                 }
-                cursor = next_cursor;
-                continue;
-            }
-
-            if line.starts_with('A') {
-                parse_epl_text(line, ref_x, ref_y, dpmm, &settings, &mut current_elements)?;
-                cursor = next_cursor;
-                continue;
-            }
-
-            if line.starts_with('B') {
-                let fields = parse_epl_barcode(line, raw_line, ref_x, ref_y)?;
-                trace.barcode_result(!fields.is_empty());
-                current_elements.extend(fields);
-                cursor = next_cursor;
-                continue;
-            }
-
-            if line.starts_with('b') {
-                if let Some(el) = parse_epl_2d_barcode(line, ref_x, ref_y)
-                    .map_err(|e| trace.cursor.command_error(e))?
-                {
-                    current_elements.push(el);
-                } else {
-                    trace.barcode_result(false);
-                }
-                cursor = next_cursor;
                 continue;
             }
 
@@ -434,19 +403,16 @@ impl EplParser {
                         .recall(args, ref_x, ref_y)
                         .map_err(|e| trace.cursor.command_error(e))?,
                 );
-                cursor = next_cursor;
                 continue;
             }
             if let Some(args) = line.strip_prefix("GK") {
                 files
                     .erase(args)
                     .map_err(|e| trace.cursor.command_error(e))?;
-                cursor = next_cursor;
                 continue;
             }
             if line.starts_with("LO") || line.starts_with("LW") || line.starts_with("LE") {
                 current_elements.push(parse_epl_line(line, ref_x, ref_y)?);
-                cursor = next_cursor;
                 continue;
             }
 
@@ -454,7 +420,6 @@ impl EplParser {
                 if let Some(el) = parse_epl_diagonal(line, ref_x, ref_y)? {
                     current_elements.push(el);
                 }
-                cursor = next_cursor;
                 continue;
             }
 
@@ -462,7 +427,6 @@ impl EplParser {
                 if let Some(el) = parse_epl_box(line, ref_x, ref_y)? {
                     current_elements.push(el);
                 }
-                cursor = next_cursor;
                 continue;
             }
 
@@ -474,8 +438,7 @@ impl EplParser {
                 media.record(trace, results.len(), epl_data, resized_after_drawing)?;
                 trace.commit_batch(results.len(), policy)?;
                 resized_after_drawing = false;
-                trace.finish(results.len()..results.len() + 1, end);
-                results.push(LabelInfo {
+                let label = LabelInfo {
                     print_width: i32::from(media.width.unwrap_or(0)),
                     inverted,
                     mirrored: false,
@@ -485,10 +448,21 @@ impl EplParser {
                         .map(mm),
                     label_height_mm: media.height.map(mm),
                     elements: std::mem::take(&mut current_elements),
-                });
+                };
+                if !counters.is_empty() {
+                    expand_sets(
+                        &label,
+                        &counters,
+                        results.len(),
+                        epl_data,
+                        trace,
+                        &mut stream.remaining,
+                    )?;
+                    counters.clear();
+                }
+                trace.finish(results.len()..results.len() + 1, record.finish);
+                results.push(label);
             }
-
-            cursor = next_cursor;
         }
 
         trace.check_barcodes(results.len() + 1)?;
@@ -527,6 +501,107 @@ impl EplParser {
     }
 }
 
+#[derive(Clone, Copy)]
+struct FieldContext {
+    ref_x: i32,
+    ref_y: i32,
+    dpmm: i32,
+    settings: TextSettings,
+}
+
+impl FieldContext {
+    fn draw(
+        &self,
+        raw: &[u8],
+        output: &mut Vec<LabelElement>,
+        trace: &mut crate::job::Trace,
+    ) -> Result<(), String> {
+        let Self {
+            ref_x,
+            ref_y,
+            settings,
+            dpmm,
+        } = *self;
+        if raw.starts_with(b"A") {
+            let line = settings
+                .encoding
+                .decode(raw)
+                .map_err(|e| format!("EPL A: {e}"))?;
+            return parse_epl_text(&line, ref_x, ref_y, dpmm, &settings, output);
+        }
+        let before = output.len();
+        if raw.starts_with(b"B") {
+            output.extend(parse_epl_barcode(
+                &String::from_utf8_lossy(raw),
+                raw,
+                ref_x,
+                ref_y,
+            )?);
+        } else if let Some(el) =
+            parse_epl_2d_barcode(raw, ref_x, ref_y).map_err(|e| trace.cursor.command_error(e))?
+        {
+            output.push(el);
+        }
+        trace.barcode_result(output.len() > before);
+        Ok(())
+    }
+}
+
+// Re-evaluate only counter-dependent fields, in place and in their original
+// encoding. Replaying an entire job would also repeat device state changes.
+struct CounterField<'a> {
+    slots: Range<usize>,
+    source: Range<usize>,
+    values: Rc<Values<'a>>,
+    clock: Clock<'a>,
+    field: FieldContext,
+}
+
+fn expand_sets<'a>(
+    label: &LabelInfo,
+    counters: &[CounterField<'a>],
+    index: usize,
+    data: &'a [u8],
+    trace: &mut crate::job::Trace,
+    remaining: &mut usize,
+) -> Result<(), String> {
+    let Some(batch) = trace.page(index).batch else {
+        return Ok(());
+    };
+    let mut cost = std::mem::size_of_val(label.elements.as_slice());
+    for el in &label.elements {
+        let n = match el {
+            LabelElement::GraphicField(g) => g.data.len(),
+            LabelElement::Text(t) => t.text.len(),
+            _ => 0,
+        };
+        cost = cost.saturating_add(n);
+    }
+    for set in 1..batch.sets {
+        let page = index + 1 + set * batch.copies_per_set;
+        trace.cursor.page = Some(page);
+        *remaining = remaining.checked_sub(cost).ok_or_else(|| {
+            trace.cursor.command_error(crate::job::ScanError::Limit(
+                "EPL counter batch exceeds expansion limit",
+            ))
+        })?;
+        let mut next = label.clone();
+        for entry in counters.iter().rev() {
+            trace.cursor.at(Some(page), entry.source.clone());
+            let raw = entry
+                .values
+                .expand(&data[entry.source.clone()], entry.clock, set, remaining)
+                .map_err(|e| trace.cursor.command_error(e))?;
+            let mut fields = Vec::new();
+            entry.field.draw(&raw, &mut fields, trace)?;
+            trace.check_barcodes(page)?;
+            next.elements.splice(entry.slots.clone(), fields);
+        }
+        trace.page(index).additional_sets.push(next);
+    }
+    Ok(())
+}
+
 fn is_epl_reference_point(line: &str) -> bool {
     line.strip_prefix('R').is_some_and(|p| {
         p.trim_start()
@@ -540,8 +615,8 @@ fn is_epl_print_command(line: &str, require_complete: bool) -> bool {
     let Some(args) = line.strip_prefix('P') else {
         return false;
     };
-    if !require_complete {
-        return args.bytes().all(|b| b.is_ascii_digit());
+    if args.is_empty() {
+        return !require_complete;
     }
     // EPL2 Programming Guide, P (p. 135). Recognize the optional copy
     // count without expanding it. A bare P can be a truncated command.
@@ -561,21 +636,31 @@ fn epl_rotation(rotation: i32) -> FieldOrientation {
     }
 }
 
-/// Fixed "DATA" in A/B/b commands. A backslash quotes the next character
-/// literally (EPL Programming Guide, Command Conventions).
+/// Read only the quoted data segments. Functional characters outside
+/// the strings are interpreted separately by the Code 128 encoder.
+fn epl_fixed_bytes(line: &[u8]) -> Option<(&str, Vec<u8>)> {
+    let first = line.iter().position(|&b| b == b'"')?;
+    let params = std::str::from_utf8(line.get(1..first)?)
+        .ok()?
+        .trim_end()
+        .trim_end_matches(',');
+    let mut input = line[first..].iter().copied();
+    let mut quoted = false;
+    let mut data = Vec::with_capacity(line.len() - first);
+    while let Some(byte) = input.next() {
+        match byte {
+            b'"' => quoted = !quoted,
+            b'\\' if quoted => data.push(input.next()?),
+            _ if quoted => data.push(byte),
+            _ => {}
+        }
+    }
+    (!quoted && !data.is_empty()).then_some((params, data))
+}
+
 fn epl_fixed_data(line: &str) -> Option<(&str, String)> {
-    let (parameters, quoted) = line[1..].split_once('"')?;
-    let (payload, _) = quoted.rsplit_once('"')?;
-    if payload.is_empty() {
-        return None;
-    }
-    let mut data = String::with_capacity(payload.len());
-    let mut chars = payload.chars();
-    while let Some(ch) = chars.next() {
-        // A trailing unpaired backslash escapes the would-be closing quote.
-        data.push(if ch == '\\' { chars.next()? } else { ch });
-    }
-    Some((parameters.trim_end_matches(','), data))
+    let (params, data) = epl_fixed_bytes(line.as_bytes())?;
+    Some((params, String::from_utf8(data).ok()?))
 }
 
 fn parse_epl_text(
@@ -1063,6 +1148,9 @@ pub(super) fn gw_span(
         .ok_or(GwError::Invalid("EPL GW command requires a width in bytes"))?;
     let (height_end, data_start) = match comma_positions.next() {
         Some(c4) => (c4, line_start + first + 2 + c4 + 1),
+        // Some hosts translate an existing CRLF into CR CR LF.
+        // Only consume the extra CR before a line-delimited payload.
+        None if epl_data[line_end..].starts_with(b"\r\r\n") => (header.len(), line_end + 3),
         None if line_end < epl_data.len() => (header.len(), line_end + 1),
         None => {
             return Err(GwError::Invalid(
@@ -1103,19 +1191,10 @@ pub(super) fn gw_span(
     }))
 }
 
-fn parse_epl_graphic_write(
-    epl_data: &[u8],
-    line_start: usize,
-    line_end: usize,
-    ref_x: i32,
-    ref_y: i32,
-) -> Result<Option<(LabelElement, usize)>, GwError> {
-    let Some(span) = gw_span(epl_data, line_start, line_end)? else {
-        return Ok(None);
-    };
+fn parse_epl_graphic_write(epl_data: &[u8], span: GwSpan, ref_x: i32, ref_y: i32) -> LabelElement {
     let total = span.data_end - span.data_start;
 
-    let element = LabelElement::GraphicField(GraphicField {
+    LabelElement::GraphicField(GraphicField {
         reverse_print: ReversePrint::default(),
         position: LabelPosition {
             x: span.x.saturating_add(ref_x),
@@ -1131,9 +1210,7 @@ fn parse_epl_graphic_write(
         magnification_y: 1,
         mode: GraphicFieldMode::Or,
         zero_bits_black: true,
-    });
-
-    Ok(Some((element, span.data_end)))
+    })
 }
 
 fn epl_parse_int(bytes: &[u8]) -> Option<i32> {
@@ -1146,12 +1223,15 @@ fn epl_parse_int(bytes: &[u8]) -> Option<i32> {
 /// manual the commas between them are optional, so a token may hold several
 /// concatenated params. Unsupported options are ignored.
 fn parse_epl_2d_barcode(
-    line: &str,
+    line: &[u8],
     ref_x: i32,
     ref_y: i32,
 ) -> Result<Option<LabelElement>, crate::job::ScanError> {
-    match epl_fixed_data(line) {
-        Some((param_str, content)) => {
+    match epl_fixed_bytes(line) {
+        Some((param_str, bytes)) => {
+            let content = String::from_utf8_lossy(&bytes);
+            let binary = matches!(content, std::borrow::Cow::Owned(_));
+            let content = content.into_owned();
             let parts: Vec<&str> = param_str.split(',').collect();
             if parts.len() < 3 {
                 return Err(format!(
@@ -1238,7 +1318,7 @@ fn parse_epl_2d_barcode(
                         },
                         position: pos,
                         data: content,
-                        data_bytes: None,
+                        data_bytes: binary.then_some(bytes),
                     })
                 }
                 "M" => {
@@ -1309,7 +1389,7 @@ fn parse_epl_2d_barcode(
                         row_height = 4 * module_width.max(1);
                     }
                     LabelElement::BarcodePdf417(BarcodePdf417WithData {
-                        data_bytes: None,
+                        data_bytes: binary.then_some(bytes),
                         reverse_print: ReversePrint::default(),
                         barcode: BarcodePdf417 {
                             binary_compaction,
@@ -1348,14 +1428,17 @@ fn parse_epl_2d_barcode(
                             _ => {}
                         }
                     }
-                    if content.len() > 9999 {
+                    if bytes.len() > 9999 {
                         return Err(crate::job::ScanError::Limit(
                             "EPL b QR command data exceeds 9999 bytes",
                         ));
                     }
+                    let mut barcode = BarcodeQr::new(magnification, FieldOrientation::Normal);
+                    let content =
+                        super::super::qr_segments::automatic(&bytes, &mut barcode.encoding);
                     LabelElement::BarcodeQr(BarcodeQrWithData {
                         reverse_print: ReversePrint::default(),
-                        barcode: BarcodeQr::new(magnification, FieldOrientation::Normal),
+                        barcode,
                         height: 0,
                         position: pos,
                         data: content,

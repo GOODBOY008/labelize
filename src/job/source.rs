@@ -86,6 +86,11 @@ impl Trace {
                 page.format = format;
             }
             page.source_bytes = start.map(|begin| begin..end);
+            // Count copies only after every field in the format has resolved.
+            // Until then an error's page needs just the preceding batches.
+            if let Some(batch) = page.batch {
+                self.quantities.extra += batch.sets * batch.copies_per_set - 1;
+            }
         }
     }
 }

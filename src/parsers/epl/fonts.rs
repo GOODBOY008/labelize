@@ -45,7 +45,7 @@ pub(crate) fn text_cell(id: i32, dpmm: i32) -> (i32, i32, i32) {
 
 use crate::parsers::text_encoding::TextEncoding;
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub(super) struct TextSettings {
     pub(super) encoding: TextEncoding,
     pub(super) asian_spacing: i32,
