@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Existing EPL conversion calls still work. File conversion again uses the
+original horizontal coordinates by default, as in 1.16.3. Recheck layouts
+adjusted for 1.16.4. With `q384` and `LO10,10,80,24` on a 60 mm canvas
+at 8 dots/mm, the left edge moves from x=58 to x=10. To keep the 1.16.4
+centering, use `--epl-origin centered` on the CLI, `epl_origin=centered`
+on HTTP or the Worker, `EplOrigin::Centered` with the new Rust
+`render_png_with_origin` or `render_pdf_with_origin` functions, or
+`eplOrigin: "centered"` in WASM text options. Existing Android calls
+also use the file origin. Low-level parsing, TCP capture and paper size
+selection keep their previous behavior.
+
 ## [1.16.4] - 2026-12-29
 
 **Existing rendering calls need no changes.** Keep the same `labelize convert`
