@@ -17,6 +17,9 @@ reference-update rules live in [Testing](TESTING.md).
 
 The [Labelary audit](../testdata/labelary/README.md) covers the original
 requests for both forward ZPL suites. SHA-256 checks bind each input to its PNG.
+The [cross-language report](../testdata/labelary/comparisons/README.md)
+compares every golden page with Labelary. For other printer languages
+it identifies the equivalent ZPL and preserves the native regression test.
 Specialized fixtures keep their provenance beside the data.
 [Labelary international text](../testdata/labelary_i18n/README.md),
 [reverse encoding](../testdata/reverse/README.md),

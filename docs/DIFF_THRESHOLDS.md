@@ -39,6 +39,10 @@ The [reference audit](../testdata/labelary/README.md) verified all
 230 forward ZPL captures at the native size. New captures keep the
 original dimensions and request bytes.
 
+The [indirect Labelary comparisons](../testdata/labelary/comparisons/README.md)
+use ZPL equivalents for both EPL carrier labels. Their percentages are
+reported separately from the native limits below.
+
 The EPL label `dpduk.epl` uses a reference rendered by the Go-based labelize
 predecessor because Labelary does not support EPL. The `epl2_showcase.epl`
 snippet (Table 1 bar code types, `b` 2-D bar codes, `GW`/`X`/`LS`/`LW`)
