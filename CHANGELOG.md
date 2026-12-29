@@ -7,11 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.16.4] - 2026-12-29
+
+**Existing rendering calls need no changes.** Keep the same `labelize convert`
+command, `POST /convert` request, Rust rendering code, Worker, WASM or
+Android call. Check saved layouts and scan retail labels again, especially
+if you adjusted positions or digits to compensate for earlier output.
+Applications that construct low-level Rust elements directly should check
+the compatibility note below.
+
+### Print jobs, copies and templates
+
+- When a malformed barcode would disappear, the [job API](docs/tutorials/rust-library.md#check-the-entire-print-job)
+  and the TCP printer can reject the whole job with `job.invalid`. In a
+  three-label CPCL test, 1.16.3 accepted `BARCODE 128 2 5 60 30 80 ABC123`.
+  Now the receiver identifies page 2 and the field's original byte range
+  without delivering any pages. Changing the ratio code from 5 to 3
+  delivers all three labels. The middle label scans as `ABC123`.
+- To capture declared copies, add `--printer-declared-copies` to
+  `labelize serve --printer-port 9100` or select `CopyPolicy::Declared`
+  in the [Rust job API](docs/tutorials/rust-library.md#expand-declared-quantities).
+  EPL `P2,3` and TSPL `PRINT 2,3` then produce six pages. CPCL header
+  quantities and DPL `Q` are also honored. Excessive batches fail as a
+  unit. Existing defaults stay the same. Both modes expand ZPL `^PQ` once.
+- When binding a PDF417 template, Labelize checks the actual encoded
+  record using the selected columns and error correction. For example,
+  70 repetitions of `aA` exceed the one-column sample's capacity even
+  though 140 uppercase `A` characters fit. The error identifies the field
+  before writing a job. Use automatic columns or allocate more space.
+- The new [Rust template planner](docs/PRINT_TEMPLATES.md#plan-native-fields-in-rust)
+  exposes printer coordinates, quiet zones, resident font measurements and
+  field commands. Re-export designs to use the updated placement. Existing
+  printer files keep their original commands. A measured EPL gap stays
+  outside the image. At 8 dots/mm, `q384` and `Q256,24` produce a
+  384 × 256 job preview. Direct conversion keeps its configured canvas.
+
 ### Label layout, rotation and mirroring
 
-Recheck print margins, stored templates and rotated stock. The same CLI,
-HTTP, Rust rendering, WASM and Android calls accept the same printer bytes
-and options. See the [before and after comparison](testdata/layout-display/README.md)
+Recheck print margins, stored templates and rotated stock. See the [before and after comparison](https://github.com/GOODBOY008/labelize/blob/v1.16.4/testdata/layout-display/README.md)
 for page images, decoded values and reference sources.
 
 - ZPL applies label home and shifts in order. `^FT` continues each missing
@@ -38,15 +71,11 @@ for page images, decoded values and reference sources.
 - Fixed-width text in EPL, TSPL, CPCL and DPL keeps the requested cell
   pitch across a line. This also removes a stray ink sliver at the edge
   of a rotated EPL parcel label.
-- **Rust source compatibility** — exhaustive `LabelPosition` literals and
-  patterns need [two new fields or a default tail](docs/RENDERING_NOTES.md#low-level-rust-positions).
-  This affects code constructing or matching low-level elements directly.
 
 ### Graphics and images
 
 Recheck labels with overlaid logos, negative space or tight borders.
-Existing CLI, HTTP, Rust, WASM and Android rendering calls take the
-same arguments. Send binary downloads as bytes. The [comparison](testdata/graphic-display/README.md)
+Send binary downloads as bytes. The [comparison](https://github.com/GOODBOY008/labelize/blob/v1.16.4/testdata/graphic-display/README.md)
 shows what changed on identical jobs.
 
 - ZPL preserves the requested footprint of rounded boxes, circles and
@@ -72,8 +101,7 @@ shows what changed on identical jobs.
 ### Text and font rendering
 
 Preview tight labels again, especially text near a paper edge. The same
-input can wrap, rotate or clip differently. CLI, HTTP, Rust rendering,
-WASM and Android calls keep their existing arguments. A CPCL job with
+input can wrap, rotate or clip differently. A CPCL job with
 `SCALE-TO-FIT`, `FG` or `CONCAT` that previously failed to parse can now render a label.
 
 - ZPL `^A` inherits missing dimensions independently. `^A@` scales a
@@ -95,29 +123,20 @@ WASM and Android calls keep their existing arguments. A CPCL job with
   that encoding. Barcode data, binary graphics and template escaping keep
   their existing handling. See [language examples](docs/LANGUAGES.md).
 
-**Low-level Rust compatibility.** Exhaustive `TextFlow` literals and
-patterns require an update. Add `..Default::default()` to the literal
-and `..` to a pattern. A bounded EPL reverse field now uses
-`reverse_inset` to keep its white lettering searchable in vector
-PDFs. Mixed-width Asian fields can produce multiple runs.
-[Text element migration](docs/ARCHITECTURE.md#constructing-text-elements-in-rust)
-
 ### ZPL Data Matrix
 
 - Automatically sized ECC 200 fields with trailing spaces can now place the
   final space in ASCII. Both `^BXN,4,200` symbols on the GLS Denmark return
   label match the reference at 36×36 modules. They still scan as the same
-  123 and 113 bytes, including every trailing space. No input or API changes
-  are needed.
+  123 and 113 bytes, including every trailing space.
 - Fixed-size ECC 200 fields with mixed-case text can now use different
   ASCII, C40 and Text segments. The Poste Italiane `^BXN,3,200,64,64`
   symbol matches the reference at the same size and position. It scans
-  as the same 191 bytes before and after this change. Existing printer
-  data and rendering calls need no changes.
+  as the same 191 bytes before and after this change.
 
 ### Retail barcodes
 
-Existing rendering calls and paper settings stay the same. Check any labels
+Check any labels
 that compensated for UPC-E compression or adjusted text around retail symbols.
 
 - ZPL `^B9` now accepts the ten-digit manufacturer and product pair. Both
@@ -174,8 +193,7 @@ same symbols in the shared barcode renderer.
 
 ### Barcode positioning in other languages
 
-The CLI, `POST /convert`, Rust job, WASM and Android rendering calls and
-paper defaults are unchanged. Preview existing jobs with hand-adjusted
+Preview existing jobs with hand-adjusted
 positions or widths. [Language examples](docs/LANGUAGES.md)
 
 - TSPL `BARCODE` honors the optional field alignment separately from the
@@ -184,19 +202,11 @@ positions or widths. [Language examples](docs/LANGUAGES.md)
   header, width 1 now produces two-dot modules. Leave room for EAN/UPC
   quiet zones. `VBARCODE` reads up from the specified y coordinate.
   `CENTER`, `RIGHT` and `BARCODE-TEXT` now place the group and its label
-  using the measured bar width. A zero height or invalid ratio code
-  suppresses the field.
+  using the measured bar width. In direct rendering, a zero height or
+  invalid ratio code suppresses the field. The job checks above reject
+  the affected print buffer.
 - DPL uses the rotated height to position linear barcodes from the bottom.
   The previously clipped rotation-2 EAN-13 sample now scans as `4006381333931`.
-
-### Low-level Rust compatibility
-
-Code constructing `BarcodeUca` directly must add `check_digit: true` to
-keep showing the check. Destructuring patterns must bind the field or
-use `..`. The UPC-E encoder validates the number system and any supplied
-eight-digit check. Postal `BarcodeSymbol::ratio` describes pitch in modules.
-An explicit CPCL caption font and offset add a text element after the
-barcode group. See the [element migration notes](docs/ARCHITECTURE.md#constructing-barcode-elements-in-rust).
 
 ### ZPL fields and fonts
 
@@ -217,6 +227,24 @@ compensate for clipping or adjust centred text by hand may need a fresh preview.
   outlines as C. Built-in bitmap magnification stops at 10× on each axis.
   In `^CF`, only the first character selects the face. `^CFB0,30` uses a
   height of 30, while `^CFB,0,30` specifies a width of 30.
+
+### Rust code that builds or matches elements directly
+
+This patch includes a source compatibility exception for exhaustive
+literals and patterns of three public Rust structs. Code that sends
+printer bytes to a renderer can keep its existing calls.
+
+- For [LabelPosition](docs/RENDERING_NOTES.md#low-level-rust-positions)
+  and [TextFlow](docs/ARCHITECTURE.md#constructing-text-elements-in-rust),
+  add `..Default::default()` to an exhaustive literal to keep the defaults.
+- For [BarcodeUca](docs/ARCHITECTURE.md#constructing-barcode-elements-in-rust),
+  add `check_digit: true` to keep showing the check digit.
+- In exhaustive patterns for these structs, bind the new fields or add
+  `..`. Code inspecting parsed elements can also see multiple text runs
+  for mixed-width Asian fields and a separate text element for explicit
+  CPCL captions. Postal `BarcodeSymbol::ratio` describes pitch in modules.
+
+[GitHub release](https://github.com/GOODBOY008/labelize/releases/tag/v1.16.4)
 
 ## [1.16.3] - 2026-12-28
 
