@@ -289,6 +289,7 @@ impl EplParser {
             if line == "N" {
                 trace.cursor.opened = Some(start);
                 current_elements.clear();
+                trace.clear_quantity();
                 trace.omitted_barcode = None;
                 resized_after_drawing = false;
                 // N clears the buffer. The margins and feed direction
@@ -297,6 +298,9 @@ impl EplParser {
                 continue;
             }
 
+            if line.starts_with('C') && line.as_bytes().get(1).is_some_and(u8::is_ascii_digit) {
+                trace.counter();
+            }
             if matches!(line, "ZT" | "ZB") {
                 inverted = line == "ZB";
                 cursor = next_cursor;
@@ -466,8 +470,9 @@ impl EplParser {
                 && is_epl_print_command(line, policy.require_complete || trace.detailed_preview)
             {
                 trace.check_barcodes(results.len() + 1)?;
-                policy.check_count(results.len() + 1, trace)?;
+                trace.sets(&line[1..], 65535);
                 media.record(trace, results.len(), epl_data, resized_after_drawing)?;
+                trace.commit_batch(results.len(), policy)?;
                 resized_after_drawing = false;
                 trace.finish(results.len()..results.len() + 1, end);
                 results.push(LabelInfo {
