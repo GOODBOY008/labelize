@@ -59,6 +59,15 @@ impl Default for ScenePngOptions {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TextCoverage {
+    Page,
+    /// Keep scalable glyphs on the same sampling grid across whole-dot moves.
+    Local,
+    /// Keep the interpretation line binary in a printer preview.
+    Barcode,
+}
+
 #[derive(Clone, Debug)]
 enum Op {
     Path {
@@ -69,7 +78,7 @@ enum Op {
         rule: FillRule,
     },
     Text {
-        binary: bool,
+        coverage: TextCoverage,
         fonts: text_layout::PaintFonts,
         glyphs: Vec<text_layout::PlacedGlyph>,
         native_run: bool,
@@ -240,10 +249,18 @@ impl LabelScene {
                     // logical words or reorder lines in PDF readers.
                     let native_run = text.flow.direction == TextDirection::Horizontal
                         && field.prefer_native_runs;
+                    let coverage = if matches!(text.position.transform, FieldTransform::Rotate(_))
+                        || (text.flow.origin == TextOrigin::TopLeft
+                            && text.font.face == FontFace::CondensedBold)
+                    {
+                        TextCoverage::Local
+                    } else {
+                        TextCoverage::Page
+                    };
                     let runs = field
                         .runs
                         .into_iter()
-                        .map(|layout| text_op(layout, native_run, false));
+                        .map(|layout| text_op(layout, native_run, coverage));
                     if let Some(logical_text) = logical_text {
                         ops.push(Op::TextBlock {
                             reverse_lines: text.flow.direction == TextDirection::Reverse
@@ -475,7 +492,7 @@ impl LabelScene {
                                 });
                             }
                             barcode_layout::BarcodePart::Text { layout, .. } => {
-                                let text = text_op(layout, false, true);
+                                let text = text_op(layout, false, TextCoverage::Barcode);
                                 if let Some(transform) =
                                     element.position().and_then(glyphs::transform)
                                 {
@@ -688,9 +705,9 @@ fn dimensions(options: &DrawerOptions) -> Result<(u32, u32), LabelizeError> {
     Ok((w as u32, h as u32))
 }
 
-fn text_op(layout: text_layout::TextLayout, native_run: bool, binary: bool) -> Op {
+fn text_op(layout: text_layout::TextLayout, native_run: bool, coverage: TextCoverage) -> Op {
     let text = Op::Text {
-        binary,
+        coverage,
         native_run,
         fonts: layout.fonts,
         glyphs: layout.glyphs,

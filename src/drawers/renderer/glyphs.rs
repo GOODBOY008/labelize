@@ -7,11 +7,9 @@ pub(super) fn transform(p: &LabelPosition) -> Option<Transform> {
     match p.transform {
         FieldTransform::None => None,
         FieldTransform::MirrorX => Some(Transform::from_row(-1., 0., 0., 1., 2. * p.x as f32, 0.)),
-        FieldTransform::Rotate(degrees) => Some(Transform::from_rotate_at(
-            f32::from(degrees),
-            p.x as f32,
-            p.y as f32,
-        )),
+        FieldTransform::Rotate(degrees) => {
+            Some(Transform::from_rotate(f32::from(degrees)).post_translate(p.x as f32, p.y as f32))
+        }
     }
 }
 
@@ -27,13 +25,17 @@ pub(super) fn rotation(orientation: FieldOrientation, w: u32, h: u32, x: f32, y:
 }
 
 pub(super) fn placement(font: &FontRef, g: &text_layout::PlacedGlyph) -> Transform {
+    outline_placement(font, g).post_translate(g.x as f32, g.y as f32)
+}
+
+pub(super) fn outline_placement(font: &FontRef, g: &text_layout::PlacedGlyph) -> Transform {
     Transform::from_row(
         g.glyph.scale.x / font.height_unscaled(),
         0.,
         0.,
         -g.glyph.scale.y / font.height_unscaled(),
-        g.glyph.position.x + g.x as f32,
-        g.glyph.position.y + g.y as f32,
+        g.glyph.position.x,
+        g.glyph.position.y,
     )
 }
 
@@ -144,7 +146,7 @@ pub(super) fn visit(
     mut put: impl FnMut(i64, i64, Rgba<u8>),
 ) -> Result<(), LabelizeError> {
     let angle = match position.transform {
-        FieldTransform::Rotate(_) => transform(position),
+        FieldTransform::Rotate(degrees) => Some(Transform::from_rotate(f32::from(degrees))),
         _ => None,
     };
     for (face, glyphs) in run.fonts.runs(&run.glyphs) {
@@ -152,7 +154,9 @@ pub(super) fn visit(
             .map_err(|e| LabelizeError::Render(e.to_string()))?;
         for g in glyphs {
             if let Some(matrix) = angle {
-                visit_rotated(&font, g, run.buffer.as_ref(), matrix, &mut put)?;
+                visit_rotated(&font, g, run.buffer.as_ref(), matrix, &mut |x, y, c| {
+                    put(i64::from(position.x) + x, i64::from(position.y) + y, c)
+                })?;
                 continue;
             }
             let Some(outline) = text_layout::raster_outline(&font, &g.glyph) else {

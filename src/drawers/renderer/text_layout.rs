@@ -46,7 +46,7 @@ fn fixed_text_buffer(
     height: u32,
 ) -> TextBuffer {
     let orientation = text.font.orientation;
-    let (mut x, y) = state.get_text_position(text);
+    let (mut x, y) = state.text_layout_origin(text);
     let (dx, dy) = field_anchor(
         width as i32,
         height as i32,
@@ -1559,7 +1559,7 @@ pub(super) fn directed_buffer(
     if orientation == FieldOrientation::Normal {
         return None;
     }
-    let (x, y) = state.get_text_position(text);
+    let (x, y) = state.text_layout_origin(text);
     let cell_width = text.flow.origin_width;
     let cell_height = text.font.height;
     let height = if text.flow.direction == TextDirection::Vertical {

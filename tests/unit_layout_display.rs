@@ -422,6 +422,38 @@ fn finding(data: &[u8], mode: OutputMode) -> labelize::job::Finding {
 }
 
 #[test]
+fn translating_rotated_text_keeps_every_ink_sample_in_the_same_cell() {
+    // A 225 degree stroke used to cross the monochrome threshold when
+    // its field moved by an integral number of printer dots.
+    for &mode in MODES {
+        for (command, w, h) in [
+            ("ROTATE 225\nST VERAMONO.TTF 25 25 507 341", 640, 480),
+            ("ROTATE 45\nST VERAMONO.TTF 25 25 507 73", 640, 480),
+            ("ROTATE 125\nSTF PLL_LAT.CSF 100 28 305 301", 640, 480),
+            // Clipping the last glyph must not change the preceding scan lines.
+            ("ROTATE 270\nST VERAMONO.TTF 25 25 81 475", 880, 576),
+        ] {
+            let job = format!("! 0 203 203 {h} 1\nPW {w}\n{command} MID7\nPRINT\n");
+            for aa in [false, true] {
+                let render = |prefix: &str| {
+                    let job = format!("{prefix}{job}");
+                    let labels = Language::Cpcl.parse(job.as_bytes(), 8).unwrap();
+                    draw(&labels[0], mode, w, h, aa)
+                };
+                let original = render("");
+                let moved = render("! U1 MOVE 16 -8\n");
+                bounds(&original);
+                assert!(
+                    imageops::crop_imm(&original, 0, 0, w - 16, h - 8).to_image()
+                        == imageops::crop_imm(&moved, 16, 8, w - 16, h - 8).to_image(),
+                    "{mode:?} {command} antialias={aa}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn cpcl_positive_angles_turn_scalable_text_counterclockwise_around_its_origin() {
     for &mode in MODES {
         let render = |command: &str| {

@@ -102,6 +102,64 @@ fn covers_canvas(bounds: Rect, transform: Transform, pixmap: &Pixmap) -> bool {
         })
 }
 
+/// For scalable text, tessellate at the requested output resolution close
+/// to the glyph. Adding a large integer page offset before flattening a
+/// curve can round an edge across a pixel even at 1x. Keep only the
+/// fractional part of the offset in the curve transform.
+fn draw_local_glyph(
+    page: &mut Pixmap,
+    path: &Path,
+    paint: &Paint<'_>,
+    frame: Transform,
+    placement: Transform,
+    clip: Option<&Mask>,
+) -> Result<(), LabelizeError> {
+    let (x, y) = (frame.tx.floor(), frame.ty.floor());
+    let matrix = frame.post_translate(-x, -y).pre_concat(placement);
+    let Some(bounds) = path.bounds().transform(matrix).and_then(|r| r.round_out()) else {
+        return Ok(());
+    };
+    // Clip on composition. Clipping the path before scan conversion can
+    // also change the coverage of pixels just inside a page edge.
+    if bounds.right() as f32 + x <= 0.
+        || bounds.bottom() as f32 + y <= 0.
+        || bounds.left() as f32 + x >= page.width() as f32
+        || bounds.top() as f32 + y >= page.height() as f32
+    {
+        return Ok(());
+    }
+    if u64::from(bounds.width()) * u64::from(bounds.height()) > MAX_SOURCE_PIXELS {
+        page.fill_path(
+            path,
+            paint,
+            FillRule::Winding,
+            frame.pre_concat(placement),
+            clip,
+        );
+        return Ok(());
+    }
+    let left = bounds.left() as f32;
+    let top = bounds.top() as f32;
+    let mut tile = Pixmap::new(bounds.width(), bounds.height())
+        .ok_or_else(|| LabelizeError::Render("invalid glyph dimensions".into()))?;
+    tile.fill_path(
+        path,
+        paint,
+        FillRule::Winding,
+        matrix.post_translate(-left, -top),
+        None,
+    );
+    page.draw_pixmap(
+        (x + left) as i32,
+        (y + top) as i32,
+        tile.as_ref(),
+        &PixmapPaint::default(),
+        Transform::identity(),
+        clip,
+    );
+    Ok(())
+}
+
 fn draw_ops(
     ops: &[Op],
     pixmap: &mut Pixmap,
@@ -178,7 +236,7 @@ fn draw_ops(
             Op::Text {
                 fonts,
                 glyphs,
-                binary,
+                coverage,
                 ..
             } => {
                 for (face, glyphs) in fonts.runs(glyphs) {
@@ -187,18 +245,29 @@ fn draw_ops(
                     for g in glyphs {
                         if let Some(path) = super::glyphs::path(&font, g) {
                             let mut paint = Paint {
-                                anti_alias: !preview || !binary,
+                                anti_alias: !preview || *coverage != TextCoverage::Barcode,
                                 ..Default::default()
                             };
                             paint.set_color_rgba8(g.color[0], g.color[1], g.color[2], g.color[3]);
-                            let local = glyphs::placement(&font, g);
-                            pixmap.fill_path(
-                                &path,
-                                &paint,
-                                FillRule::Winding,
-                                transform.pre_concat(local),
-                                clip,
-                            );
+                            if *coverage == TextCoverage::Local {
+                                draw_local_glyph(
+                                    pixmap,
+                                    &path,
+                                    &paint,
+                                    transform.pre_translate(g.x as f32, g.y as f32),
+                                    glyphs::outline_placement(&font, g),
+                                    clip,
+                                )?;
+                            } else {
+                                let local = glyphs::placement(&font, g);
+                                pixmap.fill_path(
+                                    &path,
+                                    &paint,
+                                    FillRule::Winding,
+                                    transform.pre_concat(local),
+                                    clip,
+                                );
+                            }
                         }
                     }
                 }

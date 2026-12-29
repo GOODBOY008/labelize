@@ -255,6 +255,21 @@ still decode to `000123` for both Code 128 and QR. The [vector snapshots](../vec
 cover device pixels and PDFium output, including the reviewed paths in the
 TSPL reverse region and CPCL barcode overlap.
 
+### CPCL angle and translation
+
+Moving an angled line by whole dots used to change the coverage of
+individual glyph edges. For example, `ROTATE 225` with `MOVE 16 -8`
+changed a black pixel to white in both PNG modes. The [placement test](../../tests/unit_layout_display.rs)
+compares the whole common area, including clipped text and a right angle.
+
+Three grids of 24 angles were translated by 2 mm horizontally and 1 mm
+vertically. At 6, 8, 12 and 24 dots/mm all 48 grid comparisons match in
+raster and vector PNG with antialiasing on and off. Repeating the 742
+transform and coordinate checks with antialiasing at those densities
+also eliminates the 26 previous mismatches out of 2,968 checks. The
+comparison build for this sweep was `0613087`, which already understood
+sloped text.
+
 ### DPD UK Code 128
 
 The [original upright capture](../labels/dpduk.png) decodes to

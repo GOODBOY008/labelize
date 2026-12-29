@@ -479,7 +479,7 @@ pub(super) fn layout(
         .max()
         .unwrap_or(0);
     let (x, y) = if directed_field {
-        let (x, y) = state.get_text_position(text);
+        let (x, y) = state.text_layout_origin(text);
         (
             x,
             if text.position.calculate_from_bottom {

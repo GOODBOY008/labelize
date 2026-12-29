@@ -1264,7 +1264,7 @@ fn get_text_top_left_pos(
     use crate::elements::field_alignment::FieldAlignment;
     use FieldOrientation::*;
 
-    let (x, y) = state.get_text_position(text);
+    let (x, y) = state.text_layout_origin(text);
     let orientation = text.font.orientation;
     let block = text.block.as_ref();
     let lines = block.map_or(1, |b| b.max_lines.max(1));

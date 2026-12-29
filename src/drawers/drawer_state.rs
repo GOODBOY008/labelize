@@ -123,4 +123,16 @@ impl DrawerState {
     pub fn get_text_position(&self, text: &TextField) -> (f64, f64) {
         self.anchor(&text.position)
     }
+
+    /// Sloped text rotates in a frame centered on the field. Add its
+    /// page origin only after rotation. Otherwise a whole-dot move can
+    /// round glyph coverage across the monochrome threshold.
+    pub(crate) fn text_layout_origin(&self, text: &TextField) -> (f64, f64) {
+        use crate::elements::label_position::FieldTransform;
+        if matches!(text.position.transform, FieldTransform::Rotate(_)) {
+            (0., 0.)
+        } else {
+            self.get_text_position(text)
+        }
+    }
 }
