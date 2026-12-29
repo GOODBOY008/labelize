@@ -62,3 +62,6 @@
 # Keep the URL-decoded FAQ samples and their capture hashes portable.
 /testdata/labelary_i18n/*.zpl text eol=lf
 /testdata/labelary_i18n/fonts/*-OFL.txt text eol=lf
+
+# Raw program and print template regression inputs include binary images and CRs.
+/testdata/quality/bytes/* binary

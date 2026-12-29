@@ -1,0 +1,4 @@
+LABELIZE-TPL/1 dpl US-ASCII
+24 8 1 code128 line -
+
+LmD111e2210002000099{{code}}E
