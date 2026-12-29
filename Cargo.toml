@@ -1,6 +1,6 @@
 [package]
 name = "labelize"
-version = "1.16.4"
+version = "1.16.5"
 edition = "2024"
 description = "Render ZPL, EPL, TSPL/TSC, CPCL and DPL thermal printer labels and barcodes to PNG or PDF offline. Encode images as ZPL or TSPL."
 keywords = ["zpl", "epl", "tspl", "cpcl", "dpl"]

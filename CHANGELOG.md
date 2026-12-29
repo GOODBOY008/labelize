@@ -7,16 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Existing EPL conversion calls still work. File conversion again uses the
-original horizontal coordinates by default, as in 1.16.3. Recheck layouts
-adjusted for 1.16.4. With `q384` and `LO10,10,80,24` on a 60 mm canvas
-at 8 dots/mm, the left edge moves from x=58 to x=10. To keep the 1.16.4
-centering, use `--epl-origin centered` on the CLI, `epl_origin=centered`
-on HTTP or the Worker, `EplOrigin::Centered` with the new Rust
-`render_png_with_origin` or `render_pdf_with_origin` functions, or
-`eplOrigin: "centered"` in WASM text options. Existing Android calls
-also use the file origin. Low-level parsing, TCP capture and paper size
-selection keep their previous behavior.
+## [1.16.5] - 2026-12-30
+
+**Existing rendering calls need no changes.** Keep using the same CLI,
+`POST /convert`, Rust, Worker, WASM and Android calls. Check the position
+of EPL labels if you adjusted them for 1.16.4. The new barcode checks
+are opt-in for Rust callers and included in TCP capture.
+
+### EPL output
+
+- File conversion again uses the original horizontal coordinates by
+  default, as in 1.16.3. With `q384` and `LO10,10,80,24` on a 60 mm
+  canvas at 8 dots/mm, the left edge moves from x=58 to x=10. Android
+  uses the file origin too. Low-level parsing, TCP capture and paper
+  size selection retain their previous behavior.
+- To keep the 1.16.4 centering, use `--epl-origin centered` on the CLI,
+  `epl_origin=centered` on HTTP or the Worker, or `eplOrigin: "centered"`
+  in WASM text options. In Rust, pass `EplOrigin::Centered` to the new
+  `render_png_with_origin` or `render_pdf_with_origin` function.
+- `b32,32,A,r,"A1234567"` now prints light Aztec modules on a dark
+  background. In 1.16.4 the `r` option produced the same image as normal
+  printing. Both versions scanned as `A1234567` in the test label.
+
+### Inspect a print job before delivery
+
+- Use [prepare_with_quality](docs/tutorials/rust-library.md#check-printed-barcode-dots)
+  to check each printed copy for changed barcode dots, ink in the clear
+  margin, obscured captions and approximate rendering of supported EPL
+  options. The result includes the page, symbol, affected area and source
+  byte range when available. Existing Rust report types are unchanged.
+- In a CPCL sample, a graphic covered the last 46 dots of a 303-dot-wide
+  Code 128 symbol. The new report identifies the damage. The printed
+  layout is unchanged. With the graphic removed the symbol scans as
+  `ABC123`. A clean report cannot guarantee that a scanner will read a
+  physical label.
+- The TCP printer now includes `quality` alongside the existing `analysis`
+  in its preview history. A damaged symbol can still be previewed. If a
+  required check exceeds its limit or a later page is invalid, capture
+  rejects the entire job without exposing partial output.
+
+[GitHub release](https://github.com/GOODBOY008/labelize/releases/tag/v1.16.5)
 
 ## [1.16.4] - 2026-12-29
 
