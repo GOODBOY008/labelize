@@ -177,6 +177,7 @@ pub struct JobReportV2 {
 
 #[derive(Debug)]
 pub struct AnalyzedJob {
+    pub(super) detail_left: usize,
     job: PreparedJob,
     report: JobReportV2,
 }
@@ -368,7 +369,11 @@ pub(super) fn analyze(
         report.summary.add(page.summary);
         report.pages.push(page);
     }
-    Ok(AnalyzedJob { job, report })
+    Ok(AnalyzedJob {
+        job,
+        report,
+        detail_left: budget.remaining,
+    })
 }
 
 fn insufficient(page: &PreparedPage) -> JobError {

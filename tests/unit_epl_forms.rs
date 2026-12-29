@@ -502,6 +502,62 @@ fn cr_delimited_gw_preserves_leading_crlf_and_following_print() {
 }
 
 #[test]
+fn checked_forms_report_option_findings_once_per_copy_at_the_stored_field() {
+    use labelize::job::{prepare_with_quality, QualityFinding};
+    let job = b"FS\"Batch\"\nC0,4,N,+1,\"Count\"\n\
+                LO4,4,5,5\nb20,20,D,vh3,C0\nb120,20,A,rd3,C0\n\
+                PA3,2\nFE\nb8,8,D,v,\"DROP\"\nN\nFR\"Batch\"\n?\n0001\n";
+    let checked = prepare_with_quality(
+        job,
+        &JobOptions::default(),
+        &AnalysisTarget::default(),
+        CopyPolicy::Declared,
+    )
+    .unwrap();
+    let quality = checked.quality();
+    assert_eq!(quality.pages.len(), 6);
+    assert_eq!(quality.warnings, 6);
+    for (i, page) in quality.pages.iter().enumerate() {
+        let [QualityFinding::CommandApproximate {
+            element: 2,
+            bytes,
+            reason: "datamatrix.inverse",
+        }] = page.findings.as_slice()
+        else {
+            panic!("unexpected findings on {page:?}");
+        };
+        assert_eq!(&job[bytes.clone()], b"b20,20,D,vh3,C0");
+        let label = checked.verified().prepared().pages()[i].label();
+        let [_, LabelElement::BarcodeDatamatrix(dm), LabelElement::BarcodeSymbol(aztec)] =
+            label.elements.as_slice()
+        else {
+            panic!("missing counter barcode")
+        };
+        let number = format!("{:04}", i / 2 + 1);
+        assert_eq!(dm.data, number);
+        assert_eq!(aztec.data, number.as_bytes());
+    }
+}
+
+#[test]
+fn aztec_form_retains_binary_answers_in_both_polarities() {
+    use labelize::elements::barcode_symbol::BarcodeKind;
+    let job = b"FS\"Raw\"\nV00,10,N,\"Data\"\nb20,20,A,d4,V00\n\
+                b120,20,A,rd4,V00\nFE\nFR\"Raw\"\n?\nA\xff\\\"B\nP1\n";
+    let labels = EplParser::new().parse(job).unwrap();
+    assert_eq!(labels[0].elements.len(), 2);
+    for (index, element) in labels[0].elements.iter().enumerate() {
+        let LabelElement::BarcodeSymbol(b) = element else {
+            panic!("missing byte symbol")
+        };
+        assert_eq!(b.data, b"A\xff\\\"B");
+        assert!(
+            matches!(b.symbol.kind, BarcodeKind::Aztec { inverted, .. } if inverted == (index == 1))
+        );
+    }
+}
+
+#[test]
 fn empty_command_lines_before_question_mark_are_not_answers() {
     let input =
         b"FS\"T\"\nV00,5,N,\"Title\"\nA1,2,0,3,1,1,N,\"[\"V00\"]\"\nFE\nFR\"T\"\n \n\n?\n\nP1";

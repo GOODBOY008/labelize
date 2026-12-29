@@ -1,0 +1,42 @@
+{
+  "zpl-blank": {
+    "ABC123": "019b278b119aebd57f9ac171d602e987c203c676d0a5297f816430e1b2a0263d",
+    "ABCDEFGHIJKL": "2282a6d56fddcbe3f7a90ca86fdea30e0331ac5b7eb24cd9f410d7fb46ea3bdf"
+  },
+  "zpl-mark": {
+    "ABC123": "ceb20d0d901c13a415b8f8decd7a8c5281c58282adb581299828c3da8dcedb4b",
+    "ABCDEFGHIJKL": "4aed337b8dce8104503cb0b8a08be64d440a1d80f57d29ebbde433c04028c42e"
+  },
+  "epl-blank": {
+    "ABC123": "b3cb9bfd2967a7f76a9f463f8bdaf8f98fa7f5d823c00a4b61453866d727ce0c",
+    "ABCDEFGHIJKL": "209b6f65e9891e0638aa5febb603a5f0a59f4e43bed9eb190552e32f32a64848"
+  },
+  "epl-mark": {
+    "ABC123": "0d96e864fa7ca39d33a4805141b4cfb7cb1723c67648da8dee44b8d1ff79e561",
+    "ABCDEFGHIJKL": "c67ba04f50f41318a69e86b825a07bf370817b0c4141378b0f3577b583253ca7"
+  },
+  "tspl-blank": {
+    "ABC123": "9a1240d85f6074410d797c98bfdbb79225bcf29a3cf74b71ed4eeddcf499c996",
+    "ABCDEFGHIJKL": "6e16678b948d5a2247db93e1f8466a15e252699a915ee6918bcbfd77aeb6b54b"
+  },
+  "tspl-mark": {
+    "ABC123": "ccce4273a07edbbe0dfd9950624b8b57f37d31639a6a70dc2177d8bbce60fc45",
+    "ABCDEFGHIJKL": "2d2bfc7b078d49ce38531eef0cd50df3450c7d805005f8f9abf17da4a4d5d0df"
+  },
+  "cpcl-blank": {
+    "ABC123": "907c201b09f63240af6a8b45ac590c0463737e44fdf56530699516c01e39756a",
+    "ABCDEFGHIJKL": "51b9f1c54c3b92e5756c94896df9b3230cff5f02171250b97bf0b6498efadceb"
+  },
+  "cpcl-mark": {
+    "ABC123": "e03a23e4aa6f5dde5ae2fce0c02d53eeeac0625f4fc7f7b5088744b6df1ec346",
+    "ABCDEFGHIJKL": "8af0967ec625865251266ee1204187e6c98876a01452bebc3367b2120afbc8a3"
+  },
+  "dpl-blank": {
+    "ABC123": "a0f3f25b698c8eb14cb2fc9b073c518021dd5203a21359744ce132db8182dec2",
+    "ABCDEFGHIJKL": "e4c588fa7d9ce58a27e590d6cd6ead7063740b65591068384fb8e67273510111"
+  },
+  "dpl-mark": {
+    "ABC123": "bba1a3d5c0b64046d67de35210838eaf76efd0de228928890b47b54edde48c9c",
+    "ABCDEFGHIJKL": "c082b134c6fc0ebaf20a964fc00d6e13a8538a56e30f1d63b0550ddb0c8860d5"
+  }
+}

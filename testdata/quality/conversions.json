@@ -1,0 +1,73 @@
+{
+  "jobs": [
+    "N\nq384\nQ256,24\nLO10,10,80,24\nP1\n",
+    "N\nqbad\nq384\nQbad,24\nQ256,24\nLO10,10,80,24\nP1\n",
+    "N\nLO10,10,80,24\nP1\n"
+  ],
+  "pixels": [
+    {
+      "query": "mode=raster",
+      "size": [
+        816,
+        1216
+      ],
+      "luma_sha256": "e70de748ee0157b5a23ccd5e661451dbed8cb40d046af810089d6c07164e219a"
+    },
+    {
+      "query": "mode=raster&width=60",
+      "size": [
+        480,
+        1216
+      ],
+      "luma_sha256": "1efb924a89aa1ac9ab395432126593ff3c28dbcb726a80147f1225c601450584"
+    },
+    {
+      "query": "mode=raster&height=40",
+      "size": [
+        816,
+        320
+      ],
+      "luma_sha256": "395512c5243583b8c0e5e1396058a54dff291fcb828c3c4dd0e60fd2c2a61f4d"
+    },
+    {
+      "query": "mode=raster&width=60&height=40",
+      "size": [
+        480,
+        320
+      ],
+      "luma_sha256": "b89289371ccaf1fc5902b35b99a839bf3be8a7d5dbfa0eac3e2767b79a3c5d5f"
+    },
+    {
+      "query": "mode=vector",
+      "size": [
+        816,
+        1216
+      ],
+      "luma_sha256": "e70de748ee0157b5a23ccd5e661451dbed8cb40d046af810089d6c07164e219a"
+    },
+    {
+      "query": "mode=vector&width=60",
+      "size": [
+        480,
+        1216
+      ],
+      "luma_sha256": "1efb924a89aa1ac9ab395432126593ff3c28dbcb726a80147f1225c601450584"
+    },
+    {
+      "query": "mode=vector&height=40",
+      "size": [
+        816,
+        320
+      ],
+      "luma_sha256": "395512c5243583b8c0e5e1396058a54dff291fcb828c3c4dd0e60fd2c2a61f4d"
+    },
+    {
+      "query": "mode=vector&width=60&height=40",
+      "size": [
+        480,
+        320
+      ],
+      "luma_sha256": "b89289371ccaf1fc5902b35b99a839bf3be8a7d5dbfa0eac3e2767b79a3c5d5f"
+    }
+  ]
+}

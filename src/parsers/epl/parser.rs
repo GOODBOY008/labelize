@@ -11,6 +11,7 @@ use crate::elements::barcode_datamatrix::{
 };
 use crate::elements::barcode_pdf417::{BarcodePdf417, BarcodePdf417WithData};
 use crate::elements::barcode_qr::{BarcodeQr, BarcodeQrWithData, QrErrorCorrectionLevel};
+use crate::elements::barcode_symbol::{BarcodeKind, BarcodeSymbol, BarcodeSymbolWithData};
 use crate::elements::field_alignment::FieldAlignment;
 use crate::elements::field_block::FieldBlock;
 use crate::elements::field_orientation::FieldOrientation;
@@ -270,7 +271,7 @@ impl EplParser {
                     dpmm,
                     settings,
                 };
-                field.draw(raw_line, &mut current_elements, trace)?;
+                field.draw(raw_line, &mut current_elements, trace, Some(results.len()))?;
                 if trace.declared()
                     && let Some(values) = values.filter(|v| v.advancing())
                     && source
@@ -293,6 +294,9 @@ impl EplParser {
                 trace.cursor.opened = Some(start);
                 current_elements.clear();
                 counters.clear();
+                if let Some(page) = trace.pages.get_mut(results.len()) {
+                    page.quality.clear();
+                }
                 trace.clear_quantity();
                 trace.omitted_barcode = None;
                 resized_after_drawing = false;
@@ -515,6 +519,7 @@ impl FieldContext {
         raw: &[u8],
         output: &mut Vec<LabelElement>,
         trace: &mut crate::job::Trace,
+        format: Option<usize>,
     ) -> Result<(), String> {
         let Self {
             ref_x,
@@ -537,8 +542,8 @@ impl FieldContext {
                 ref_x,
                 ref_y,
             )?);
-        } else if let Some(el) =
-            parse_epl_2d_barcode(raw, ref_x, ref_y).map_err(|e| trace.cursor.command_error(e))?
+        } else if let Some(el) = parse_epl_2d_barcode(raw, ref_x, ref_y, trace, format, before + 1)
+            .map_err(|e| trace.cursor.command_error(e))?
         {
             output.push(el);
         }
@@ -637,7 +642,9 @@ fn expand_sets<'a>(
                 .expand(&data[entry.source.clone()], entry.clock, set, remaining)
                 .map_err(|e| trace.cursor.command_error(e))?;
             let mut fields = Vec::new();
-            entry.field.draw(&raw, &mut fields, trace)?;
+            // Only the payload changes between sets. Quality findings for
+            // the symbol options are shared by all copies of this format.
+            entry.field.draw(&raw, &mut fields, trace, None)?;
             trace.check_barcodes(page)?;
             next.elements.splice(entry.slots.clone(), fields);
         }
@@ -1269,11 +1276,14 @@ fn epl_parse_int(bytes: &[u8]) -> Option<i32> {
 ///
 /// Optional parameters are letter-prefixed tokens (e.g. `s4`, `o1`); per the
 /// manual the commas between them are optional, so a token may hold several
-/// concatenated params. Unsupported options are ignored.
+/// concatenated params. Only checked jobs require a complete option review.
 fn parse_epl_2d_barcode(
     line: &[u8],
     ref_x: i32,
     ref_y: i32,
+    trace: &mut crate::job::Trace,
+    format: Option<usize>,
+    element: usize,
 ) -> Result<Option<LabelElement>, crate::job::ScanError> {
     match epl_fixed_bytes(line) {
         Some((param_str, bytes)) => {
@@ -1292,7 +1302,14 @@ fn parse_epl_2d_barcode(
             let x: i32 = parts[0].trim().parse().unwrap_or(0);
             let y: i32 = parts[1].trim().parse().unwrap_or(0);
             let bc_type = parts[2].trim();
-            let params = parse_epl_2d_params(&parts[3..]);
+            let params = parse_epl_2d_params(bc_type, &parts[3..]);
+            if trace.verify_quality
+                && let Some(page) = format
+            {
+                review_options(bc_type, &parts[3..], &params, |reason| {
+                    trace.approximate(page, element, reason)
+                })?;
+            }
             let pos = LabelPosition {
                 x: x.saturating_add(ref_x),
                 y: y.saturating_add(ref_y),
@@ -1320,9 +1337,42 @@ fn parse_epl_2d_barcode(
                                     };
                                 }
                             }
-                            // f (flg format), m (menu), r (inverse) unsupported
+                            // The inverse byte symbol uses the same encoder below.
                             _ => {}
                         }
+                    }
+                    let inverted = params
+                        .iter()
+                        .any(|(key, value)| *key == 'r' && value.is_empty());
+                    if binary || inverted {
+                        // EPL Programming Guide, p. 65, example 9. Invert the
+                        // module map itself, not the page or the backing ink.
+                        // A binary answer must bypass lossy UTF-8 decoding.
+                        let data = if binary {
+                            bytes
+                        } else {
+                            content
+                                .chars()
+                                .map(u8::try_from)
+                                .collect::<Result<Vec<_>, _>>()
+                                .map_err(|_| "Aztec text requires ISO-8859-1")?
+                        };
+                        return Ok(Some(LabelElement::BarcodeSymbol(BarcodeSymbolWithData {
+                            symbol: BarcodeSymbol {
+                                kind: BarcodeKind::Aztec { size, inverted },
+                                orientation: FieldOrientation::Normal,
+                                module: magnification as u32,
+                                height: magnification as u32,
+                                ratio: 1.0,
+                                caption: false,
+                                caption_above: false,
+                                caption_checks: false,
+                                caption_alignment: FieldAlignment::Center,
+                            },
+                            position: pos,
+                            reverse_print: ReversePrint::default(),
+                            data,
+                        })));
                     }
                     LabelElement::BarcodeAztec(BarcodeAztecWithData {
                         reverse_print: ReversePrint::default(),
@@ -1512,10 +1562,73 @@ fn parse_epl_2d_barcode(
     }
 }
 
+/// EPL Programming Guide, pp. 62–89. A presentation fallback may be
+/// reviewed. A mode that changes the bytes or links symbols cannot safely
+/// fall back to a single automatic symbol. Device settings stay out of this.
+fn review_options(
+    kind: &str,
+    fields: &[&str],
+    params: &[(char, String)],
+    mut warn: impl FnMut(&'static str),
+) -> Result<(), crate::job::ScanError> {
+    let invalid = "EPL b command has an invalid or unsupported symbol option";
+    if fields.iter().any(|field| {
+        let s = field.trim();
+        !s.bytes().all(|c| c.is_ascii_alphanumeric())
+            || (kind != "P" && s.as_bytes().first().is_some_and(u8::is_ascii_digit))
+    }) {
+        return Err(invalid.into());
+    }
+    if kind == "P" {
+        // Maximum box dimensions can also be positional. The native encoder
+        // uses a top-left origin, while f1 (the default) specifies the centre.
+        if fields
+            .first()
+            .is_some_and(|s| s.trim().parse::<u32>().is_ok())
+        {
+            warn("pdf417.print_box");
+        }
+        if !params.iter().any(|(p, v)| *p == 'f' && v == "0") {
+            warn("pdf417.center");
+        }
+    }
+    for (p, value) in params {
+        let n = value.parse::<u32>().ok();
+        match (kind, *p, value.as_str()) {
+            ("A", 'd', _) if matches!(n, Some(1..=55)) => {}
+            ("A", 'e', _) if matches!(n, Some(0..=99 | 101..=104 | 201..=232 | 300)) => {}
+            ("A", 'r', "") => {}
+            ("A", 'f' | 'm', _) => {
+                return Err("EPL Aztec FLG and menu encoding are unsupported".into())
+            }
+            ("D", 'v', "") => warn("datamatrix.inverse"),
+            ("D", 'h', _) if matches!(n, Some(1..=40)) => {}
+            ("D", 'r' | 'c', _) if n.is_some() => {}
+            ("M", 'm', "2" | "3" | "4") => {}
+            ("P", 'w' | 'h', _) if n.is_some() => warn("pdf417.print_box"),
+            ("P", 'p', _) => warn("pdf417.caption"),
+            ("P", 'r' | 'l', _) if n.is_some() => warn("pdf417.auto_size"),
+            ("P", 'c' | 't' | 'f', "0" | "1") => {}
+            ("P", 'o', "0" | "1" | "2" | "3") => {}
+            ("P", 'x', _) if matches!(n, Some(2..=9)) => {}
+            ("P", 'y', _) if matches!(n, Some(4..=99)) => {}
+            ("P", 's', _) if matches!(n, Some(1..=8)) => {}
+            ("Q", 's', _) if matches!(n, Some(1..=99)) => {}
+            ("Q", 'e', "L" | "M" | "Q" | "H") | ("Q", 'm', "2") | ("Q", 'i', "A") => {}
+            ("Q", 'm', "1") => warn("qr.model"),
+            ("Q", 'i', "M") | ("Q", 'D', _) => {
+                return Err("EPL QR manual data or append mode is unsupported".into())
+            }
+            _ => return Err(invalid.into()),
+        }
+    }
+    Ok(())
+}
+
 /// Flattens the optional 2D parameters into `(prefix letter, value)` pairs.
 /// Tokens may contain several concatenated params (`m2s3eMiA`) since commas
 /// between them are optional.
-fn parse_epl_2d_params(tokens: &[&str]) -> Vec<(char, String)> {
+fn parse_epl_2d_params(kind: &str, tokens: &[&str]) -> Vec<(char, String)> {
     let mut out = Vec::new();
     for token in tokens {
         let bytes = token.as_bytes();
@@ -1531,7 +1644,10 @@ fn parse_epl_2d_params(tokens: &[&str]) -> Vec<(char, String)> {
                     while j < bytes.len() && bytes[j].is_ascii_digit() {
                         j += 1;
                     }
-                } else if j < bytes.len() && bytes[j].is_ascii_alphabetic() {
+                } else if !matches!((kind, c), ("A", 'f' | 'm' | 'r') | ("D", 'v'))
+                    && j < bytes.len()
+                    && bytes[j].is_ascii_alphabetic()
+                {
                     j += 1;
                 }
                 out.push((c, token[i + 1..j].to_string()));

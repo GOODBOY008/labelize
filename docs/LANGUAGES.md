@@ -219,6 +219,20 @@ For a standalone `UE0`, a complete eight-digit UPC-E such as `01234565` is
 also accepted. The number system (0 or 1) and supplied check are validated.
 Supplement bars end level with the main guard bars in every orientation.
 
+Use `b32,32,A,r,"A1234567"` for a white-on-black Aztec symbol. Reverse
+video paints the complete symbol including its white modules. It leaves
+the rest of the page unchanged. The `r` flag can precede or follow `d4`.
+See the [EPL guide, example 9 on page 65](https://cpws.zebra.com/cpws/docs/eltron/epl2/EPL2_Prog.pdf#page=65).
+
+For delivery checks, `job::prepare_with_quality` records `command.approximate`
+with the original command range when Data Matrix inverse video, QR Model 1
+or a PDF417 presentation option cannot be reproduced exactly. This includes
+the PDF417 default center origin, print box, maximum rows or columns and
+human-readable caption. Use `f0` for an explicit top-left PDF417 origin.
+The checked path rejects unsupported payload modes such as Aztec menu or
+FLG encoding and QR manual data or structured append. Ordinary conversion
+keeps its existing best-effort behavior for these unsupported options.
+
 ## TSPL / TSC
 
 `REFERENCE x,y` moves subsequent fields. `SHIFT x,y` translates the entire

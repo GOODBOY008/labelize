@@ -51,7 +51,7 @@ pub struct IntegrityReport {
 /// The prepared output remains private to the caller until it reviews both reports.
 #[derive(Debug)]
 pub struct VerifiedJob {
-    analyzed: AnalyzedJob,
+    pub(super) analyzed: AnalyzedJob,
     report: IntegrityReport,
 }
 
@@ -113,7 +113,12 @@ impl IntegrityError {
         }
     }
 
-    fn at(page: &PreparedPage, expected: usize, code: &'static str, message: &str) -> Self {
+    pub(super) fn at(
+        page: &PreparedPage,
+        expected: usize,
+        code: &'static str,
+        message: &str,
+    ) -> Self {
         let mut error = JobError::new(code, message);
         error.page = Some(page.number);
         let omission = page.omissions.first();
@@ -185,7 +190,18 @@ pub fn prepare_with_integrity_and_copies(
     target: &AnalysisTarget,
     copies: CopyPolicy,
 ) -> Result<VerifiedJob, IntegrityError> {
+    verify(bytes, options, target, copies, false)
+}
+
+pub(super) fn verify(
+    bytes: &[u8],
+    options: &JobOptions,
+    target: &AnalysisTarget,
+    copies: CopyPolicy,
+    verify_quality: bool,
+) -> Result<VerifiedJob, IntegrityError> {
     let mut trace = Trace {
+        verify_quality,
         quantities: quantity::Quantities::new(copies),
         verify_integrity: true,
         ..Trace::active()

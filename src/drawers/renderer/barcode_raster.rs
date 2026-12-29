@@ -68,6 +68,10 @@ fn raster(
                     };
                     if m.get(mx, my) {
                         img.put_pixel(x, y, ink)
+                    } else if matches!(spec.kind, Aztec { inverted: true, .. }) {
+                        // Reverse video includes opaque white foreground.
+                        // Leaving holes would lose the symbol over dark ink.
+                        img.put_pixel(x, y, Rgba([255; 4]));
                     }
                 }
             }
