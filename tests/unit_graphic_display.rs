@@ -773,11 +773,15 @@ fn delete_patterns_respect_device_and_extension_for_saved_and_downloaded_graphic
 }
 
 #[test]
-fn monochrome_pcx_equal_palette_entries_have_their_declared_color() {
-    for (gray, expected_ink) in [(255, 0), (1, 15)] {
+fn monochrome_pcx_respects_the_two_active_palette_entries() {
+    for (gray, expected_ink) in [(255, 0), (1, 15), (0, 8)] {
         // Five real pixels on each of three lines, with both bit values.
         let mut file = pcx();
         file[16..22].fill(gray);
+        if gray == 0 {
+            // Pillow writes white padding into unused palette entries 8–15.
+            file[40..64].fill(255);
+        }
         let size = file.len();
         let jobs = [
             (
