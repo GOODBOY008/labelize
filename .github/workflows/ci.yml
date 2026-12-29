@@ -90,7 +90,7 @@ jobs:
         id: studio
         run: |
           if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet HEAD^1 HEAD -- \
-            src tests Cargo.toml Cargo.lock build.rs .cargo e2e/vector/requirements.txt \
+            src tests testdata/quality Cargo.toml Cargo.lock build.rs .cargo e2e/vector/requirements.txt \
             .github/scripts/studio_contract.py .github/workflows/ci.yml; then
             echo "required=true" >> "$GITHUB_OUTPUT"
           fi

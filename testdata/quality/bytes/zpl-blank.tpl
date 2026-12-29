@@ -1,0 +1,9 @@
+^XA
+^MUD,200,200
+^PW800
+^LL320
+^LH0,0
+^CI28
+^FXLabelize field code128^FS
+^FO79,80^BY2,3,1^BCN,80,N,N,N,A^FH^FD{{code}}^FS
+^XZ
