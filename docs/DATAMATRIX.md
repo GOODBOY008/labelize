@@ -130,14 +130,27 @@ the rendered modules in both PNG backends.
 When both dimensions are fixed, a printable mixed-case field can have several
 equally short ASCII, C40 and Text encodings. Labelize prefers fewer mode changes
 and complete triplets. It uses this alternative only when it preserves the
-original data length and padding. Automatic dimensions, binary data and
-function codewords keep their existing encoders.
+original data length and padding.
 
 In the [Poste Italiane label](../testdata/labels/posteit.zpl), the 64×64 symbol
 uses 164 data codewords before padding for 191 bytes of input. Changing the
 mode boundaries alone affected 970 modules, including error correction. Both
 the large symbol and its 18×18 neighbour now match the [Labelary capture](../testdata/labels/posteit.png)
 pixel for pixel. The tests also decode both symbols and check all separators.
+
+For automatically sized squares, a printable mixed-case field ending in at
+least four spaces can use a complete C40 or Text triplet of spaces followed
+by one ASCII space. Labelize plans the prefix separately because reserving
+that last space can change the pairing of earlier digits. The alternative
+must fit the selected size, use the same number of data codewords or one more,
+and leave room for at least one PAD. Partially specified dimensions, binary
+data and function codewords keep their existing encodings.
+
+The [GLS Denmark return label](../testdata/labels/glsdk_return.zpl) has two
+36×36 symbols. The tracking field uses 84 data codewords before padding
+and the address uses 85. Both match the [Labelary capture](../testdata/labels/glsdk_return.png)
+pixel for pixel. The scanner checks all 123 and 113 bytes respectively,
+including 33 and 62 trailing spaces. These spaces belong to the field data.
 
 Fields containing function codewords use ASCII encodation with numeric-pair compaction and upper
 shift. The existing DataMatrix library supplies capacity selection, Reed-Solomon

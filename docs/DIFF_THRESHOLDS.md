@@ -136,7 +136,7 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `fedex_express` | PDF417 compaction matches the reference. Font metrics still differ. |
 | `fedex_ground` | PDF417 compaction matches the reference. Font metrics still differ. |
 | `glscz` | Font metrics |
-| `glsdk_return` | DataMatrix + font metrics |
+| `glsdk_return` | Both [36×36 Data Matrix symbols](DATAMATRIX.md#ecc-200-field-data) match Labelary pixel for pixel. Remaining differences are in text. |
 | `icapaket` | Font metrics |
 | `inpost` | Font metrics, including text overlapping the [pickup QR](RENDERING_NOTES.md#qr-error-correction-and-typeset-position). The full-label target is 2.3%. The isolated QR also has a separate pixel check. |
 | `jcpenney` | Font metrics |
@@ -429,7 +429,7 @@ The `rxing` crate's Aztec writer produces proper Aztec codes. Minor differences
 stem from error correction level defaults and symbol sizing when the ZPL
 parameters leave the size open.
 
-### DataMatrix (glsdk_return, purolator)
+### DataMatrix (purolator)
 The `datamatrix` crate produces a spec-correct ECC 200 symbol (no quiet zone,
 matching Labelary) at the same size and position as the reference. Pixel
 comparison shows the interior module pattern is still largely mismatched —

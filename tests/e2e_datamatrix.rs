@@ -43,7 +43,7 @@ fn check_symbols(zpl: &[u8], reference: &[u8], symbols: &[Symbol]) {
                     assert_eq!(
                         pixel,
                         reference.get_pixel(left + x, top + y),
-                        "{mode:?} {side}×{side} at {x},{y}"
+                        "{mode:?} {side}×{side} origin ({left},{top}) at {x},{y}"
                     );
                     if x % scale == scale / 2 && y % scale == scale / 2 {
                         modules.set_bool(x / scale, y / scale, pixel[0] == 0);
@@ -73,6 +73,39 @@ fn dhl_ecommerce_data_matrix_matches_labelary_and_scans_inverted() {
             inverted: true,
             payload: "D@5BBLQZJNBNDSAAA6J",
         }],
+    );
+}
+
+#[test]
+fn glsdk_return_data_matrices_match_labelary_and_scan_with_trailing_spaces() {
+    let zpl = include_str!("../testdata/labels/glsdk_return.zpl");
+    // Both ^FD fields are literal ASCII, including 33 and 62 trailing spaces.
+    let mut fields = zpl
+        .split("^BXN,4,200^FR^FD")
+        .skip(1)
+        .map(|field| field.split_once("^FS").unwrap().0);
+    let tracking = fields.next().unwrap();
+    let address = fields.next().unwrap();
+    assert_eq!((tracking.len(), address.len()), (123, 113));
+    check_symbols(
+        zpl.as_bytes(),
+        include_bytes!("../testdata/labels/glsdk_return.png"),
+        &[
+            Symbol {
+                origin: (80, 224),
+                side: 36,
+                scale: 4,
+                inverted: false,
+                payload: tracking,
+            },
+            Symbol {
+                origin: (614, 224),
+                side: 36,
+                scale: 4,
+                inverted: false,
+                payload: address,
+            },
+        ],
     );
 }
 

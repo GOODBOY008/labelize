@@ -39,7 +39,7 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [fedex_express.zpl](../../labels/fedex_express.zpl) | PASS | 2.874189% | 7.00% | 813x1626 | [813x1626](../../labels/fedex_express.png) | [Pair](zpl/fedex_express.png) · [Mask](zpl/fedex_express_diff.png) |
 | [fedex_ground.zpl](../../labels/fedex_ground.zpl) | PASS | 2.122868% | 6.00% | 813x1626 | [813x1626](../../labels/fedex_ground.png) | [Pair](zpl/fedex_ground.png) · [Mask](zpl/fedex_ground_diff.png) |
 | [glscz.zpl](../../labels/glscz.zpl) | PASS | 1.622769% | 3.50% | 813x1626 | [813x1626](../../labels/glscz.png) | [Pair](zpl/glscz.png) · [Mask](zpl/glscz_diff.png) |
-| [glsdk_return.zpl](../../labels/glsdk_return.zpl) | PASS | 2.143671% | 5.50% | 813x1626 | [813x1626](../../labels/glsdk_return.png) | [Pair](zpl/glsdk_return.png) · [Mask](zpl/glsdk_return_diff.png) |
+| [glsdk_return.zpl](../../labels/glsdk_return.zpl) | PASS | 1.111247% | 1.25% | 813x1626 | [813x1626](../../labels/glsdk_return.png) | [Pair](zpl/glsdk_return.png) · [Mask](zpl/glsdk_return_diff.png) |
 | [icapaket.zpl](../../labels/icapaket.zpl) | PASS | 2.523492% | 5.50% | 813x1626 | [813x1626](../../labels/icapaket.png) | [Pair](zpl/icapaket.png) · [Mask](zpl/icapaket_diff.png) |
 | [inpost.zpl](../../labels/inpost.zpl) | PASS | 1.779509% | 5.50% | 813x1626 | [813x1626](../../labels/inpost.png) | [Pair](zpl/inpost.png) · [Mask](zpl/inpost_diff.png) |
 | [jcpenney.zpl](../../labels/jcpenney.zpl) | PASS | 2.032622% | 6.00% | 813x1626 | [813x1626](../../labels/jcpenney.png) | [Pair](zpl/jcpenney.png) · [Mask](zpl/jcpenney_diff.png) |
