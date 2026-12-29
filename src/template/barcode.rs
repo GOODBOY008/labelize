@@ -2,7 +2,7 @@
 //! choose compaction while rejecting data that cannot fit the requested symbol.
 use crate::barcodes::code128::gs1_mod10_check;
 
-pub(super) fn normalize_linear(kind: &str, value: &str, caption: bool) -> Result<String, String> {
+pub(crate) fn normalize_linear(kind: &str, value: &str, caption: bool) -> Result<String, String> {
     match kind {
         "ean8" => gtin(value, 7, caption),
         "ean13" => gtin(value, 12, caption),
@@ -49,15 +49,8 @@ fn gtin(value: &str, digits: usize, caption: bool) -> Result<String, String> {
 }
 
 pub(super) fn check_pdf_capacity(value: &str, columns: usize, security: u8) -> Result<(), String> {
-    if !value.is_ascii() {
-        return Err("PDF417 requires ASCII".into());
-    }
-    let words = ((columns * 90).min(928)).saturating_sub((2 << security) + 1);
-    let digits = value.bytes().filter(u8::is_ascii_digit).count();
-    if 2 * digits + 3 * (value.len() - digits) > 6 * words {
-        return Err("Exceeds PDF417 capacity for the configured columns and correction".into());
-    }
-    Ok(())
+    let columns = u8::try_from(columns).map_err(|_| "Invalid PDF417 columns")?;
+    crate::barcodes::pdf417_encoding::text_layout(value, columns, security).map(|_| ())
 }
 
 pub(super) fn check_matrix_capacity(value: &str, rectangle: bool) -> Result<(), String> {

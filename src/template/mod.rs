@@ -3,7 +3,7 @@
 use crate::{LabelizeError, Language};
 use std::{collections::BTreeMap, fmt, ops::Range};
 
-mod barcode;
+pub(crate) mod barcode;
 mod expression;
 mod native;
 #[cfg(feature = "template-json")]
