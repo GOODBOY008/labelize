@@ -96,7 +96,7 @@ fn epl_options_distinguish_presentation_from_payload_and_ignored_device_settings
         ("P,f1x2y4", "pdf417.center"),
     ] {
         let b = format!("b10,10,{token},\"123\"");
-        let job = format!("N\r\nLO0,0,1,1\r\n   {b}\r\nP2\r\n");
+        let job = format!("N\r\nLO410,0,1,1\r\n   {b}\r\nP2\r\n");
         let checked = review(job.as_bytes()).unwrap();
         assert_eq!(checked.quality().warnings, 2, "{token}: {checked:?}");
         assert_eq!(checked.verified().layout().summary.warnings, 0);

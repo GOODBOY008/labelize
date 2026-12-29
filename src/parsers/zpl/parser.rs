@@ -148,6 +148,8 @@ impl ZplParser {
     ) -> Result<Vec<LabelInfo>, String> {
         let mut results = Vec::new();
         let mut fields = super::field_sources::JobFields::default();
+        let mut symbol_start = None;
+        let mut symbol_ranges: Vec<(usize, std::ops::Range<usize>)> = Vec::new();
         let mut offset = 0;
         let mut plan = crate::job::PrintPlan::default();
         let mut format_start = 0;
@@ -306,6 +308,9 @@ impl ZplParser {
                         _ => tracking_warning,
                     };
                 }
+                if trace.verify_quality && upper.starts_with("^B") && !upper.starts_with("^BY") {
+                    symbol_start = Some(start);
+                }
                 if upper.starts_with("^B7") {
                     fields.start = Some(start);
                 }
@@ -315,6 +320,13 @@ impl ZplParser {
             } else if downloading {
                 layout.command(upper.as_bytes(), command, self.syntax.delimiter);
             }
+            let symbol = if end_field {
+                symbol_start
+                    .take()
+                    .map(|begin| begin..if end_format { start } else { end })
+            } else {
+                None
+            };
             let mut pdf_source = None;
             let parsed = if upper.starts_with("^GF") {
                 self.parse_graphic_field(&bytes)?
@@ -421,6 +433,11 @@ impl ZplParser {
                     true
                 };
                 if appended {
+                    if let Some(span) = symbol
+                        && current_recalled_format.is_none()
+                    {
+                        symbol_ranges.push((result_elements.len(), span));
+                    }
                     let source = FieldSource::from_command(upper.as_bytes());
                     self.printer.last_inline = source == FieldSource::InlineGraphic;
                     if downloading {
@@ -559,7 +576,15 @@ impl ZplParser {
                             label.elements.splice(0..0, previous.iter().cloned());
                         }
                         if trace.enabled {
+                            // Recalled formats and omitted slots can shift the
+                            // field order. Retain only unambiguous direct spans.
+                            let offset = usize::from(previous.is_some());
                             let meta = trace.page(results.len());
+                            if result_elements.len() + offset == label.elements.len() {
+                                meta.commands.extend(
+                                    symbol_ranges.iter().map(|(i, b)| (i + offset, b.clone())),
+                                );
+                            }
                             meta.format = format;
                             meta.omitted_pdf417 = loss.clone();
                             meta.width_inherited = media.width.selected.is_none();
@@ -650,6 +675,8 @@ impl ZplParser {
                 trace.finish(first..results.len(), end);
                 result_elements.clear();
                 fields.current = Default::default();
+                symbol_ranges.clear();
+                symbol_start = None;
                 implicit.clear();
             }
         }

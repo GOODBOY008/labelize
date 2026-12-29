@@ -290,9 +290,7 @@ impl EplParser {
             if line == "N" {
                 trace.cursor.opened = Some(start);
                 current_elements.clear();
-                if let Some(page) = trace.pages.get_mut(results.len()) {
-                    page.quality.clear();
-                }
+                trace.discard_commands(results.len());
                 trace.clear_quantity();
                 trace.omitted_barcode = None;
                 resized_after_drawing = false;
@@ -415,7 +413,9 @@ impl EplParser {
             if line.starts_with('B') {
                 let fields = parse_epl_barcode(line, raw_line, ref_x, ref_y)?;
                 trace.barcode_result(!fields.is_empty());
+                let before = current_elements.len();
                 current_elements.extend(fields);
+                trace.remember(results.len(), before..current_elements.len());
                 cursor = next_cursor;
                 continue;
             }
@@ -431,6 +431,10 @@ impl EplParser {
                 )
                 .map_err(|e| trace.cursor.command_error(e))?
                 {
+                    trace.remember(
+                        results.len(),
+                        current_elements.len()..current_elements.len() + 1,
+                    );
                     current_elements.push(el);
                 } else {
                     trace.barcode_result(false);

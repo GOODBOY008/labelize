@@ -385,11 +385,24 @@ impl CpclParser {
                 std::borrow::Cow::Borrowed(_) => std::borrow::Cow::Borrowed(line),
                 std::borrow::Cow::Owned(bytes) => String::from_utf8_lossy(bytes),
             };
+            let before = s.elements.len();
             match parse_line(s, &line, &expanded, &mut lines) {
-                Ok(Flow::Continue) => {}
+                Ok(Flow::Continue) => {
+                    if trace.verify_quality && before < s.elements.len() {
+                        // Counted and multiline commands can consume additional records.
+                        trace.cursor.at(
+                            Some(labels.len() + 1),
+                            start..start + cpcl_data[start..lines.pos].trim_ascii_end().len(),
+                        );
+                        trace.remember(labels.len(), before..s.elements.len());
+                    }
+                }
                 Ok(Flow::Counter) => trace.counter(),
                 Ok(Flow::OmittedBarcode) => trace.barcode_result(false),
-                Ok(Flow::Clear) => trace.omitted_barcode = None,
+                Ok(Flow::Clear) => {
+                    trace.omitted_barcode = None;
+                    trace.discard_commands(labels.len());
+                }
                 Ok(action @ (Flow::Flush | Flow::Discard)) => {
                     let s = session.take().unwrap();
                     settings = flush(
@@ -524,8 +537,16 @@ fn flush(
     }
     if let Some(image) = previous {
         label.elements.insert(0, LabelElement::RasterLabel(image));
+        if trace.verify_quality
+            && let Some(meta) = trace.pages.get_mut(labels.len())
+        {
+            for (number, _) in &mut meta.commands {
+                *number += 1;
+            }
+        }
     }
     if !emit || label.elements.is_empty() {
+        trace.discard_commands(labels.len());
         trace.cursor.opened = None;
         return Ok(settings);
     }
