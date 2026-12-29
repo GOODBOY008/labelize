@@ -46,6 +46,16 @@ def adapter_copy(studio, dest, version):
     print(f"Isolated Studio adapter: {pin} -> local {version}", flush=True)
 
 
+def engine_test(binary_dir, executable, *args):
+    # Studio discovers the bundled engine beside its caller. Cargo can put
+    # each test executable in a different build directory. Exercise the same
+    # sibling lookup as a release without modifying Cargo's artifacts.
+    with tempfile.TemporaryDirectory(prefix="studio-test-", dir=binary_dir) as work:
+        shutil.copy2(Path(binary_dir) / (ENGINE + EXE), work)
+        harness = shutil.copy2(executable, work)
+        return subprocess.call([harness, *args])
+
+
 def run(studio):
     version = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf8"))["package"]["version"]
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target/studio-contract")).resolve()
@@ -85,13 +95,17 @@ def run(studio):
         if any(line.startswith("labelize v") for line in host.splitlines()):
             raise RuntimeError("The desktop host must use the isolated engine")
         cargo("build", "--locked", "-p", ENGINE, "-p", DAEMON)
-        cargo("test", "--locked", "-p", ENGINE, "--lib", "--tests")
+        runner = [sys.executable, str(Path(__file__).resolve()), "--engine-test", str(binary)]
+        cargo("--config", 'target."cfg(all())".runner=' + json.dumps(runner, ensure_ascii=False),
+              "test", "--locked", "-p", ENGINE, "--lib", "--tests")
         subprocess.run([sys.executable, "scripts/test/native-contract.py", "--decode",
                         "--bin-dir", binary, "--labelize", cli], cwd=project, env=env, check=True)
         print(f"Studio verified against {ROOT} ({version})", flush=True)
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--engine-test"]:
+        sys.exit(engine_test(*sys.argv[2:]))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("studio", type=Path)
     run(parser.parse_args().studio.resolve())
