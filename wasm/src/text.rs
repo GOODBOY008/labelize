@@ -9,6 +9,7 @@ export type FontFamily = "sans" | "cjk" | "arabic";
 
 export interface TextOptions {
     textMode?: "printer" | "unicode";
+    eplOrigin?: "legacy" | "centered";
     locale?: string;
     strictGlyphs?: boolean;
     /** Printer mode only uses untagged defaults for explicitly requested families. */
@@ -121,6 +122,18 @@ impl Default for FontRegistry {
 
 fn property(value: &JsValue, key: &str) -> Result<JsValue, String> {
     Reflect::get(value, &JsValue::from_str(key)).map_err(|_| format!("1:invalid {key}"))
+}
+
+pub fn epl_origin(value: &JsTextOptions) -> Result<labelize::EplOrigin, String> {
+    let origin = property(value, "eplOrigin")?;
+    if origin.is_undefined() {
+        return Ok(labelize::EplOrigin::Legacy);
+    }
+    origin
+        .as_string()
+        .ok_or_else(|| "1:eplOrigin must be a string".to_owned())?
+        .parse()
+        .map_err(invalid)
 }
 
 pub fn options(value: &JsTextOptions) -> Result<labelize::TextOptions, String> {

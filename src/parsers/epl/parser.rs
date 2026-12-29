@@ -195,7 +195,10 @@ impl EplParser {
         self.parse_with_policy(
             epl_data,
             8,
-            Default::default(),
+            crate::parsers::ParsePolicy {
+                epl_origin: crate::EplOrigin::Centered,
+                ..Default::default()
+            },
             &mut crate::job::Trace::default(),
         )
     }
@@ -314,9 +317,10 @@ impl EplParser {
             }
 
             if line.starts_with('q') || policy.use_declared_dimensions && line.starts_with('Q') {
-                // Historical desktop jobs ignore q and Q completely. The
-                // ordinary file parser still centers q on the caller's canvas.
-                if trace.enabled && !policy.use_declared_dimensions {
+                // File positioning is independent of diagnostics. Declared stock
+                // is still checked for both following and fixed paper jobs.
+                if !policy.use_declared_dimensions && policy.epl_origin == crate::EplOrigin::Legacy
+                {
                     continue;
                 }
                 let (command, parameters) = line.split_at(1);
@@ -326,8 +330,8 @@ impl EplParser {
                     media.set_length(parameters)
                 };
                 // q reformats the horizontal buffer and supersedes the
-                // left margin from R. Legacy previews retain the caller's
-                // canvas, with the printable region centered inside it.
+                // left margin from R. Centered file previews leave the
+                // caller's canvas size unchanged.
                 if command == "q" && result.is_ok() {
                     ref_x = 0;
                 }

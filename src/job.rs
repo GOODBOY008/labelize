@@ -521,6 +521,11 @@ fn prepare_traced(
     let policy = ParsePolicy {
         max_labels: Some(limits.pages.min(hard.pages)),
         require_complete: options.framing.requires_complete(language),
+        epl_origin: if options.media == MediaPolicy::Compatible {
+            crate::EplOrigin::Legacy
+        } else {
+            crate::EplOrigin::Centered
+        },
         use_declared_dimensions: options.media != MediaPolicy::Compatible
             || language != Language::Epl,
         ignore_invalid_media: options.media == MediaPolicy::Fixed,

@@ -324,6 +324,7 @@ fn epl_convert_keeps_the_requested_or_default_canvas() {
             assert_eq!(response.status(), 200, "{query}");
             let png = image::load_from_memory(&response.bytes().unwrap()).unwrap();
             assert_eq!((png.width(), png.height()), size, "{query}");
+            assert_eq!(png.into_luma8().get_pixel(16, 16)[0], 0, "{query}");
         }
     }
 }
@@ -917,4 +918,52 @@ fn an_opt_in_capture_expands_sets_once_and_rejects_over_limit_batches() {
     assert_eq!(failed[0]["labels"], 0);
     server.print(b"^XA^FO12,8^GB48,28,4^FS^PQ2^XZ");
     assert_eq!(server.wait_for(9)[0]["labels"], 2);
+}
+
+#[test]
+fn file_origin_does_not_leak_between_requests() {
+    let server = Server::start(false, &[]);
+    let matrix: Value =
+        serde_json::from_slice(include_bytes!("../testdata/quality/conversions.json")).unwrap();
+    for body in matrix["jobs"].as_array().unwrap() {
+        let job = body.as_str().unwrap();
+        for row in matrix["pixels"].as_array().unwrap() {
+            let query = row["query"].as_str().unwrap();
+            if !cfg!(feature = "vector") && query.starts_with("mode=vector") {
+                continue;
+            }
+            for param in ["&epl_origin=centered", ""] {
+                let url = format!("{}/convert?{query}{param}", server.base);
+                let mut request = server.client.post(url).body(job.to_owned());
+                if !param.is_empty() {
+                    request = request.header("Content-Type", "application/epl");
+                }
+                let response = request.send().unwrap().error_for_status().unwrap();
+                let img = image::load_from_memory(&response.bytes().unwrap())
+                    .unwrap()
+                    .into_luma8();
+                assert_eq!(serde_json::json!(img.dimensions()), row["size"]);
+                let offset = if param.is_empty() || !job.contains("q384") {
+                    0
+                } else {
+                    (img.width() - 384) / 2
+                };
+                let x = (0..img.width()).find(|x| img.get_pixel(*x, 10)[0] == 0);
+                assert_eq!(x, Some(10 + offset), "{query} {param}");
+            }
+        }
+    }
+    for params in [
+        "epl_origin=bad",
+        "epl_origin=",
+        "epl_origin=legacy&epl_origin=centered",
+    ] {
+        let r = server
+            .client
+            .post(format!("{}/convert?{params}", server.base))
+            .body(EPL)
+            .send()
+            .unwrap();
+        assert_eq!(r.status(), 400);
+    }
 }

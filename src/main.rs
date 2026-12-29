@@ -14,7 +14,7 @@ mod template_cli;
 #[cfg(feature = "serve")]
 use labelize::TextOptions;
 #[cfg(any(feature = "cli", feature = "serve"))]
-use labelize::{parse_labels_with_text_options, DrawerOptions, Language, ReverseLanguage};
+use labelize::{parse_labels_with_origin, DrawerOptions, Language, ReverseLanguage};
 
 /// Historical default label dimensions, used when neither an explicit
 /// override nor the label's own declared size (TSPL SIZE) is available.
@@ -100,6 +100,10 @@ enum Commands {
         /// for TSPL, else 102)
         #[arg(long)]
         width: Option<f64>,
+
+        /// Position an EPL q buffer on the configured canvas (legacy or centered)
+        #[arg(long, default_value = "legacy")]
+        epl_origin: labelize::EplOrigin,
 
         /// Label height override in mm (defaults to the label's own SIZE
         /// for TSPL, else 152)
@@ -192,6 +196,7 @@ fn main() {
             format,
             output_type,
             width,
+            epl_origin,
             height,
             dpmm,
             quality,
@@ -206,6 +211,7 @@ fn main() {
                 format,
                 output_type,
                 width,
+                epl_origin,
                 height,
                 dpmm,
                 quality.enabled(output_type),
@@ -357,6 +363,7 @@ fn convert_file(
     format: Option<InputFormat>,
     output_type: OutputType,
     width: Option<f64>,
+    epl_origin: labelize::EplOrigin,
     height: Option<f64>,
     dpmm: i32,
     antialias: bool,
@@ -371,7 +378,7 @@ fn convert_file(
 
     let fmt = detect_format(input, format, &content);
     if output_options.all_pages {
-        let rendered = labelize::render_pdf_with_text_options(
+        let rendered = labelize::render_pdf_with_origin(
             &content,
             labelize::RenderOptions {
                 language: Some(fmt.language()),
@@ -382,6 +389,7 @@ fn convert_file(
             },
             output_options,
             text_options,
+            epl_origin,
         )
         .map_err(|e| e.to_string())?;
         let path = output
@@ -392,9 +400,14 @@ fn convert_file(
         println!("Converted {} labels -> {}", rendered.labels, path.display());
         return Ok(());
     }
-    let labels =
-        parse_labels_with_text_options(fmt.language(), &content, dpmm, text_options.clone())
-            .map_err(|e| e.to_string())?;
+    let labels = parse_labels_with_origin(
+        fmt.language(),
+        &content,
+        dpmm,
+        text_options.clone(),
+        epl_origin,
+    )
+    .map_err(|e| e.to_string())?;
 
     if labels.is_empty() {
         return Err("No labels found in input".to_string());
@@ -554,6 +567,7 @@ async fn serve(
 
     #[derive(serde::Deserialize)]
     struct ConvertParams {
+        epl_origin: Option<String>,
         #[serde(default)]
         width: Option<f64>,
         #[serde(default)]
@@ -621,6 +635,10 @@ async fn serve(
             antialias: params.antialias.unwrap_or(!pdf),
         };
 
+        let origin = match params.epl_origin.as_deref().unwrap_or("legacy").parse() {
+            Ok(origin) => origin,
+            Err(e) => return (StatusCode::BAD_REQUEST, format!("{e}")).into_response(),
+        };
         let output_mode = match params.mode.as_deref().unwrap_or("raster").parse() {
             Ok(mode) => mode,
             Err(e) => return (StatusCode::BAD_REQUEST, format!("{e}")).into_response(),
@@ -653,9 +671,9 @@ async fn serve(
         // Parse failures are user input (400); render/encode failures are
         // engine-side (500) — LabelizeError's variants carry that split.
         let rendered = if pdf {
-            labelize::render_pdf_with_text_options(&body, options, output, text_options)
+            labelize::render_pdf_with_origin(&body, options, output, text_options, origin)
         } else {
-            labelize::render_png_with_text_options(&body, options, output, text_options)
+            labelize::render_png_with_origin(&body, options, output, text_options, origin)
         };
 
         match rendered {

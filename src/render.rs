@@ -13,7 +13,7 @@ use std::io::Cursor;
 
 use crate::elements::drawer_options::DrawerOptions;
 use crate::error::LabelizeError;
-use crate::lang::{detect_language, parse_labels, Language};
+use crate::lang::{detect_language, Language};
 use crate::Renderer;
 
 /// Fallback canvas when neither the caller nor the label declares a size
@@ -72,7 +72,7 @@ pub struct Rendered {
     pub language: Language,
     /// Total labels in the input — a `^PQ` quantity or repeated `^XA` blocks
     /// produce more than one. This call renders the first; use
-    /// [`parse_labels`] to iterate the rest.
+    /// [`crate::parse_labels`] to iterate the rest.
     pub labels: usize,
     /// Encoded bytes: PNG by default, PDF via [`render_pdf`].
     pub bytes: Vec<u8>,
@@ -95,7 +95,13 @@ pub fn render_pdf(bytes: &[u8], options: RenderOptions) -> Result<Rendered, Labe
 
 fn render(bytes: &[u8], options: RenderOptions, want_pdf: bool) -> Result<Rendered, LabelizeError> {
     let language = options.language.unwrap_or_else(|| detect_language(bytes));
-    let labels = parse_labels(language, bytes, options.dpmm)?;
+    let labels = crate::parse_labels_with_origin(
+        language,
+        bytes,
+        options.dpmm,
+        TextOptions::default(),
+        crate::EplOrigin::Legacy,
+    )?;
     let label = labels
         .first()
         .ok_or_else(|| LabelizeError::Parse("No labels found".to_string()))?;

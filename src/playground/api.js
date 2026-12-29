@@ -22,7 +22,7 @@
     "api.copyFailed": "Copy unavailable. Select the example and copy it manually.", "api.sourceCopied": "Playground source and matching settings copied.",
     "api.param.width": "Width (mm)", "api.param.height": "Height (mm)", "api.param.dpmm": "Resolution (dpmm)",
     "api.param.output": "Output", "api.param.mode": "Rendering mode", "api.param.antialias": "Antialias",
-    "api.param.text_mode": "Text mode", "api.param.locale": "Locale (BCP 47)", "api.param.strict_glyphs": "Require all glyphs",
+    "api.param.epl_origin": "EPL origin", "api.param.text_mode": "Text mode", "api.param.locale": "Locale (BCP 47)", "api.param.strict_glyphs": "Require all glyphs",
     "api.param.scale": "PNG scale", "api.param.pages": "PDF pages", "api.param.language": "Language", "api.param.threshold": "Threshold"
   });
   Object.assign(I18N.zh, {
@@ -49,7 +49,7 @@
     "api.copyFailed": "无法自动复制，请选中示例手动复制。", "api.sourceCopied": "已复制 Playground 源码与对应设置。",
     "api.param.width": "宽度（mm）", "api.param.height": "高度（mm）", "api.param.dpmm": "分辨率（dpmm）",
     "api.param.output": "输出格式", "api.param.mode": "渲染模式", "api.param.antialias": "抗锯齿",
-    "api.param.text_mode": "文本模式", "api.param.locale": "文本语言（BCP 47）", "api.param.strict_glyphs": "缺字时报错",
+    "api.param.epl_origin": "EPL 原点", "api.param.text_mode": "文本模式", "api.param.locale": "文本语言（BCP 47）", "api.param.strict_glyphs": "缺字时报错",
     "api.param.scale": "PNG 倍率", "api.param.pages": "PDF 页数", "api.param.language": "语言", "api.param.threshold": "阈值"
   });
 

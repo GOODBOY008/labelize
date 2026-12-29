@@ -89,7 +89,7 @@ pub fn render_png_with_text_options(
     output: OutputOptions,
     text: TextOptions,
 ) -> Result<Rendered, LabelizeError> {
-    render(bytes, options, output, false, text)
+    render_png_with_origin(bytes, options, output, text, Default::default())
 }
 
 /// Render to PDF. The default options encode the first label as a raster page.
@@ -133,7 +133,29 @@ pub fn render_pdf_with_text_options(
     output: OutputOptions,
     text: TextOptions,
 ) -> Result<Rendered, LabelizeError> {
-    render(bytes, options, output, true, text)
+    render_pdf_with_origin(bytes, options, output, text, Default::default())
+}
+
+/// Like [`render_png_with_text_options`], with explicit EPL file positioning.
+pub fn render_png_with_origin(
+    bytes: &[u8],
+    options: RenderOptions,
+    output: OutputOptions,
+    text: TextOptions,
+    origin: crate::EplOrigin,
+) -> Result<Rendered, LabelizeError> {
+    render(bytes, options, output, false, text, origin)
+}
+
+/// Like [`render_pdf_with_text_options`], applying the origin to every selected page.
+pub fn render_pdf_with_origin(
+    bytes: &[u8],
+    options: RenderOptions,
+    output: OutputOptions,
+    text: TextOptions,
+    origin: crate::EplOrigin,
+) -> Result<Rendered, LabelizeError> {
+    render(bytes, options, output, true, text, origin)
 }
 
 fn render(
@@ -142,6 +164,7 @@ fn render(
     output: OutputOptions,
     pdf: bool,
     text: TextOptions,
+    origin: crate::EplOrigin,
 ) -> Result<Rendered, LabelizeError> {
     output.validate(pdf)?;
     if options.dpmm <= 0
@@ -158,7 +181,7 @@ fn render(
         .language
         .unwrap_or_else(|| crate::detect_language(bytes));
     let labels =
-        crate::parse_labels_with_text_options(language, bytes, options.dpmm, text.clone())?;
+        crate::parse_labels_with_origin(language, bytes, options.dpmm, text.clone(), origin)?;
     let first = labels
         .first()
         .ok_or_else(|| LabelizeError::Parse("No labels found".into()))?;
