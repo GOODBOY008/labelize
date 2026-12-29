@@ -315,3 +315,43 @@ fn reverse_text_backing_can_obscure_bars_without_a_single_glyph() {
         assert_eq!(report(&clean, Language::Epl, 8, mode, 1.).warnings, 0);
     }
 }
+
+#[test]
+fn caption_ink_tracks_the_actual_panel_behind_a_reverse_field() {
+    for mode in modes() {
+        for (panel, erase) in [
+            ("^FO40,40^GB500,200,200^FS", "B"),
+            ("", "W"),
+            ("^FO40,100^GB500,140,140^FS", "B"),
+        ] {
+            let source = format!("^XA{panel}^BY2^FO60,60^FR^BCN,40,Y,N^FDABC123^FS");
+            let clean = report(&format!("{source}^XZ"), Language::Zpl, 8, mode, 1.);
+            assert_eq!(clean.warnings, 0, "{mode:?} {source} {clean:?}");
+            let same = if erase == "B" { "W" } else { "B" };
+            let redraw = |color| {
+                report(
+                    &format!("{source}^FO40,100^GB500,140,140,{color}^FS^XZ"),
+                    Language::Zpl,
+                    8,
+                    mode,
+                    1.,
+                )
+            };
+            let erased = redraw(erase);
+            assert_eq!(erased.damaged_barcodes, 0);
+            assert!(
+                matches!(&erased.pages[0].findings[..],[QualityFinding::CaptionOccluded(f)] if f.changed_dots>0),
+                "{mode:?} {source} {erased:?}"
+            );
+            // No change to the actual letter strokes on a nonintersecting frame.
+            let frame = report(
+                &format!("{source}^FO40,100^GB500,140,1,{same}^FS^XZ"),
+                Language::Zpl,
+                8,
+                mode,
+                1.,
+            );
+            assert_eq!(frame.warnings, 0, "{frame:?}");
+        }
+    }
+}
