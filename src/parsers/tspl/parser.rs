@@ -172,7 +172,7 @@ impl TsplParser {
             "REFERENCE" => parse_reference(line, state),
             "SHIFT" => parse_shift(line, state),
             "CLS" => {
-                if !state.elements.is_empty() {
+                if !state.elements.is_empty() || trace.omitted_barcode.is_some() {
                     trace.cursor.opened = trace.cursor.bytes.as_ref().map(|r| r.start);
                 }
                 state.elements.clear();

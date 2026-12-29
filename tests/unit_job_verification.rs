@@ -413,3 +413,44 @@ fn omitting_a_barcode_is_deferred_until_the_buffer_is_printed() {
         assert!(err.error.bytes.unwrap().start > 0);
     }
 }
+
+#[test]
+fn discarded_buffers_do_not_taint_a_later_job_in_file_modes() {
+    let prefix = b"\x02L\r1E1106000100010\r\x02Q\r";
+    let good = b"\x02L\rD11\rm\r1X1100000400005L020005\rE\r";
+    let data = [prefix.as_slice(), good].concat();
+    for framing in [Framing::Preview, Framing::Compatible] {
+        let options = JobOptions {
+            language: Some(Language::Dpl),
+            framing,
+            ..fixed()
+        };
+        let job = prepare(&data, &options).unwrap();
+        assert_eq!(job.pages().len(), 1);
+        assert_eq!(
+            job.pages()[0].source_bytes(),
+            Some(prefix.len()..data.len() - 1)
+        );
+    }
+    assert_eq!(
+        prepare_with_integrity(&data, &fixed(), &AnalysisTarget::default())
+            .unwrap_err()
+            .error
+            .code,
+        "job.incomplete"
+    );
+
+    let ts = b"DMATRIX 10,10,40,40,\"\"\nCLS\nBAR 1,1,10,10\nPRINT 1,1\n";
+    let job = prepare(
+        ts,
+        &JobOptions {
+            language: Some(Language::Tspl),
+            ..fixed()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        job.pages()[0].source_bytes().unwrap().start,
+        ts.iter().position(|b| *b == b'\n').unwrap() + 1
+    );
+}

@@ -165,6 +165,7 @@ impl DplParser {
                     // as leaving it (matches "must be issued outside").
                     in_format = false;
                     trace.cursor.opened = None;
+                    trace.omitted_barcode = None;
                     elements.clear();
                 } else if line == b"\x02qD" || line == b"\x02Q" {
                     state.images.clear();
