@@ -257,6 +257,7 @@ printf '^XA^PW400^LL240^FO20,20^A0N,40,40^FDHello^FS^PQ2^XZ' | nc -w 1 127.0.0.1
 | `--printer-dpmm` | 8 | Resolution of the printer: 6, 8, 12 or 24 dots per mm |
 | `--printer-width` | 102 | Media width in mm for jobs that do not declare one |
 | `--printer-height` | 152 | Media height in mm for jobs that do not declare one |
+| `--printer-declared-copies` | off | Expand declared EPL, TSPL, CPCL and DPL quantities at capture |
 | `--printer-history` | 50 | Maximum recent entries (1–500), subject to the byte limit below |
 
 - The printer detects each job's language. It honors ZPL `^PW` and `^LL`
@@ -275,8 +276,13 @@ printf '^XA^PW400^LL240^FO20,20^A0N,40,40^FDHello^FS^PQ2^XZ' | nc -w 1 127.0.0.1
 - History evicts the oldest entries when it reaches the entry limit or
   128 MiB of source, PNG data and serialized metadata, including diagnostics. A job's source counts once across its
   labels. Only the most recent labels of a large job may remain visible.
-- ZPL `^PQ` copies are shown one by one. Other languages show one image for
-  each label, whatever the number of copies.
+- ZPL `^PQ` expands once in both modes. Other languages show one image per
+  printable format by default. Add `--printer-declared-copies` to expand EPL
+  `P2,3` or TSPL `PRINT 2,3` to six pages, a CPCL label header ending in
+  `2` to two pages, or DPL `Q0002` to two pages. In this mode DPL `X`
+  discards the format. Invalid counts, unsupported counter-driven repeats
+  and totals over 500 pages reject the entire capture before rendering.
+  The flag leaves file conversion and `/convert` unchanged.
 - A parse error rejects the whole job. The page shows the error and the
   received source. Use the source endpoint for binary input.
 - Jobs are independent: downloaded fonts, graphics and stored formats last
@@ -291,7 +297,9 @@ printf '^XA^PW400^LL240^FO20,20^A0N,40,40^FDHello^FS^PQ2^XZ' | nc -w 1 127.0.0.1
 
 For successful captures, each entry includes `geometry` with the effective
 dimensions and per-axis source (`declared`, `inherited` or `fallback`).
-`copy` and `copies` identify expanded copies within a format. A failure
+`copy` and `copies` identify expanded copies within a format. With
+`--printer-declared-copies`, `batch` also reports `sets` and
+`copies_per_set` on successful captures. A failure
 includes an `error_code` and, when available, a one-based `error_page`.
 Approximate previews include structured `diagnostics` alongside the readable
 `warnings`. For example, ZPL variable-length stock (`^MNV`) uses the

@@ -194,6 +194,32 @@ functions such as `render_png` keep their existing behavior. For a barcode
 that encodes successfully but lies outside the paper, `prepare_with_report`
 still returns layout findings.
 
+### Expand declared quantities
+
+When you need one page per physical copy, opt in when preparing the job.
+The usual functions preserve the existing one-page-per-format behavior
+outside ZPL. Both policies expand ZPL `^PQ` exactly once.
+
+```rust
+use labelize::job::{prepare_with_integrity_and_copies, AnalysisTarget, CopyPolicy, JobOptions};
+
+let verified = prepare_with_integrity_and_copies(
+    b"N\nq384\nQ256,24\nLO16,16,80,24\nP2,3\n",
+    &JobOptions::default(), &AnalysisTarget::default(), CopyPolicy::Declared,
+)?;
+let pages = verified.prepared().pages();
+assert_eq!(pages.len(), 6);
+assert_eq!((pages[3].format, pages[3].copy, pages[3].copies), (1, 4, 6));
+assert_eq!((pages[3].batch().sets, pages[3].batch().copies_per_set), (2, 3));
+# Ok::<(), labelize::job::IntegrityError>(())
+```
+
+The parser reads quantities at print boundaries, including TSPL `PRINT`,
+CPCL header quantity and DPL `Q`. Identical copies share the source range
+and label data. Limits apply to the total page count. A rejected job returns
+no prefix. Supply resolved labels for counter-driven repeats. Check the
+integrity and layout reports before delivering any page.
+
 ### Inspect content before export
 
 Use `prepare_with_report` to check the actual content on both fixed and
