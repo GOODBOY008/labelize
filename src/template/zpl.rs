@@ -189,11 +189,13 @@ fn pdf417_params(commands: &str) -> Option<(usize, u8)> {
         _ => return None,
     };
     let columns = match parts.next()? {
-        "" => 30,
-        s if s.bytes().all(|b| b.is_ascii_digit()) => s.parse().ok()?,
+        "" => 0,
+        s if s.bytes().all(|b| b.is_ascii_digit()) => {
+            s.parse().ok().filter(|n| (1..=30).contains(n))?
+        }
         _ => return None,
     };
-    if !(1..=30).contains(&columns) || !parts.eq(["", "N"]) {
+    if !parts.eq(["", "N"]) {
         return None;
     }
     Some((columns, security))

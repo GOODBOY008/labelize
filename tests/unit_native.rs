@@ -116,3 +116,30 @@ fn explicit_modules_and_invalid_sizes_never_silently_change() {
         270
     );
 }
+
+#[test]
+fn pdf417_uses_real_compaction_and_never_widens_a_fixed_template() {
+    use labelize::barcodes::pdf417_encoding::text_layout;
+    use labelize::PrintTemplate;
+    let mixed = "aA".repeat(70);
+    let straight = "A".repeat(140);
+    assert!(text_layout(&mixed, 1, 2).is_err());
+    let fits = text_layout(&straight, 1, 2).unwrap();
+    assert_eq!(fits.correction_words, 8);
+    assert_eq!(fits.columns, 1);
+    assert_eq!(
+        usize::from(fits.rows),
+        fits.data_words + 1 + fits.correction_words
+    );
+    let automatic = text_layout(&mixed, 0, 2).unwrap();
+    assert!(automatic.columns > 1 && automatic.rows <= 90);
+    let tpl = PrintTemplate::load(
+        Zpl,
+        b"^XA\n^FXLabelize field pdf417^FS\n^FO68,24^BY4,3,1^B7N,12,2,1,,N^FH^FD{{value}}^FS\n^XZ",
+    )
+    .unwrap();
+    let errors = tpl.fill(&[("value".into(), mixed)].into()).unwrap_err();
+    assert!(errors.to_string().contains("PDF417"));
+    assert!(tpl.fill(&[("value".into(), straight)].into()).is_ok());
+    assert!(text_layout(&"9".repeat(2711), 0, 2).is_err());
+}

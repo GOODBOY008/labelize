@@ -512,6 +512,46 @@ fn prepare_symbol(
     Ok((payload, level, cols, rows))
 }
 
+/// Capacity information for a text field, before padding. One extra
+/// codeword carries the length descriptor.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TextLayout {
+    pub data_words: usize,
+    pub correction_words: usize,
+    pub columns: u8,
+    pub rows: u8,
+}
+
+/// Plan a full text symbol with automatic rows. A nonzero width is a
+/// binding constraint for a native template, even where a raw printer
+/// command would permit widening the symbol.
+pub fn text_layout(value: &str, columns: u8, security: u8) -> Result<TextLayout, String> {
+    if !value.is_ascii() || columns > 30 || security > 8 {
+        return Err("PDF417 requires ASCII, 0 to 30 columns and security 0 to 8".into());
+    }
+    let (data, level, actual, rows) = prepare_symbol(
+        value.as_bytes(),
+        i32::from(security),
+        i32::from(columns),
+        0,
+        false,
+    )
+    .map_err(|e| e.to_string())?;
+    let correction_words = 2usize << level;
+    if columns != 0 && actual != usize::from(columns) {
+        return Err(format!(
+            "Exceeds PDF417 capacity at {columns} columns and level {security}. {} codewords need {actual} columns or a shorter value.",
+            data.len() + 1 + correction_words,
+        ));
+    }
+    Ok(TextLayout {
+        data_words: data.len(),
+        correction_words,
+        columns: actual as u8,
+        rows: rows as u8,
+    })
+}
+
 /// Return the actual data columns and rows without constructing the matrix.
 pub(crate) fn dimensions(
     data: &[u8],
