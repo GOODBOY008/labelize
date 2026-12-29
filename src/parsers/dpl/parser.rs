@@ -155,6 +155,7 @@ impl DplParser {
                     }
                     trace.finish(first..labels.len(), start);
                     trace.cursor.opened = Some(start);
+                    trace.clear_quantity();
                     in_format = true;
                     state.plain_zero = false;
                     state.xor = false;
@@ -199,12 +200,23 @@ impl DplParser {
                         }
                     }
                 }
-                // X terminates without printing. The image is the same.
+                b'Q' => {
+                    trace.quantity("1", std::str::from_utf8(&line[1..]).unwrap_or(""), 99999);
+                }
+                b'+' | b'-' | b'^' => trace.counter(),
+                // X terminates without printing. Compatible previews retain the image.
+                b'X' | b'x' if trace.declared() => {
+                    elements.clear();
+                    trace.omitted_barcode = None;
+                    trace.clear_quantity();
+                    trace.cursor.opened = None;
+                    in_format = false;
+                }
                 b'E' | b'e' | b'X' | b'x' => {
                     trace.check_barcodes(labels.len() + 1)?;
                     let first = labels.len();
                     if !elements.is_empty() {
-                        policy.check_count(labels.len() + 1, trace)?;
+                        trace.commit_batch(first, policy)?;
                         labels.push(
                             state.take_label(std::mem::take(&mut elements), trace.page(first)),
                         );

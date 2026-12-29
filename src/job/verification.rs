@@ -174,7 +174,19 @@ pub fn prepare_with_integrity(
     options: &JobOptions,
     target: &AnalysisTarget,
 ) -> Result<VerifiedJob, IntegrityError> {
+    prepare_with_integrity_and_copies(bytes, options, target, CopyPolicy::Compatible)
+}
+
+/// Check a complete job with an explicit repeat policy. Existing callers
+/// keep the original desk/file behavior through [prepare_with_integrity].
+pub fn prepare_with_integrity_and_copies(
+    bytes: &[u8],
+    options: &JobOptions,
+    target: &AnalysisTarget,
+    copies: CopyPolicy,
+) -> Result<VerifiedJob, IntegrityError> {
     let mut trace = Trace {
+        quantities: quantity::Quantities::new(copies),
         verify_integrity: true,
         ..Trace::active()
     };

@@ -347,6 +347,7 @@ impl CpclParser {
                     settings.clone(),
                     self.dpmm as f64,
                     self.explicit_qr_masks,
+                    trace,
                 );
                 // A one-line utility session can define a group for later
                 // labels. It must not create a printable page of its own.
@@ -386,6 +387,7 @@ impl CpclParser {
             };
             match parse_line(s, &line, &expanded, &mut lines) {
                 Ok(Flow::Continue) => {}
+                Ok(Flow::Counter) => trace.counter(),
                 Ok(Flow::OmittedBarcode) => trace.barcode_result(false),
                 Ok(Flow::Clear) => trace.omitted_barcode = None,
                 Ok(action @ (Flow::Flush | Flow::Discard)) => {
@@ -422,6 +424,7 @@ impl CpclParser {
 enum Flow {
     Continue,
     OmittedBarcode,
+    Counter,
     Clear,
     Flush,
     Discard,
@@ -432,6 +435,7 @@ fn start_session(
     settings: Persistent,
     dpmm: f64,
     explicit_qr_masks: bool,
+    trace: &mut crate::job::Trace,
 ) -> CpclSession {
     let mut s = CpclSession {
         pattern: 100,
@@ -461,9 +465,9 @@ fn start_session(
     // (`! UTILITIES`, `! U1 setvar`, `! DF name`) are utility / SGD /
     // stored-format sessions with nothing to render — the session stays
     // empty and consumes until its terminator.
-    let fields: Vec<&str> = line[1..].split_whitespace().collect();
+    let mut fields = line[1..].split_whitespace();
     let mut nums = [None; 4];
-    for (slot, field) in nums.iter_mut().zip(fields.iter()) {
+    for (slot, field) in nums.iter_mut().zip(fields.by_ref()) {
         *slot = field.parse::<f64>().ok();
     }
     if let [Some(offset), Some(hdpi), Some(vdpi), Some(height)] = nums {
@@ -471,6 +475,8 @@ fn start_session(
         s.hdpi = if hdpi > 0.0 { hdpi } else { 203.0 };
         s.vdpi = if vdpi > 0.0 { vdpi } else { s.hdpi };
         s.height_raw = Some(height);
+        trace.clear_quantity();
+        trace.quantity("1", fields.next().unwrap_or(""), 1024);
     }
     s
 }
@@ -523,7 +529,7 @@ fn flush(
         trace.cursor.opened = None;
         return Ok(settings);
     }
-    policy.check_count(labels.len() + 1, trace)?;
+    trace.commit_batch(labels.len(), policy)?;
     let dx = settings.shift.0.saturating_add(temp.0);
     let dy = settings.shift.1.saturating_add(temp.1);
     if (dx, dy) != (0, 0) {
@@ -678,6 +684,7 @@ fn parse_line(
             Ok(Flow::Continue)
         }
         "PAGE-WIDTH" | "PW" | "MOVE" | "TEMP-MOVE" | "PERSIST" => s.layout_setting(&cmd, &args),
+        "COUNT" => Ok(Flow::Counter),
         "PRINT" | "END" => Ok(Flow::Flush),
         "ABORT" => Ok(Flow::Discard),
         // Explicitly unsupported constructs — error rather than misrender.

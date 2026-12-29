@@ -175,15 +175,27 @@ impl TsplParser {
                 if !state.elements.is_empty() || trace.omitted_barcode.is_some() {
                     trace.cursor.opened = trace.cursor.bytes.as_ref().map(|r| r.start);
                 }
+                // CLS clears the drawing buffer. SET COUNTER can legally
+                // precede it and applies to later PRINT commands.
                 state.elements.clear();
                 trace.omitted_barcode = None;
+                Ok(())
+            }
+            "SET"
+                if line
+                    .split_whitespace()
+                    .nth(1)
+                    .is_some_and(|word| word.eq_ignore_ascii_case("COUNTER")) =>
+            {
+                trace.persistent_counter();
                 Ok(())
             }
             "PRINT" => {
                 trace.check_barcodes(labels.len() + 1)?;
                 let first = labels.len();
                 if !state.elements.is_empty() {
-                    policy.check_count(labels.len() + 1, trace)?;
+                    trace.sets(&line[name.len()..], 999_999_999);
+                    trace.commit_batch(labels.len(), policy)?;
                     labels.push(state.take_label());
                 }
                 trace.finish(first..labels.len(), end);

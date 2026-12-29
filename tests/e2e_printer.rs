@@ -893,3 +893,28 @@ fn omitted_cpcl_symbol_fails_the_capture_without_publishing_a_prefix() {
     server.print(page.as_bytes());
     assert_eq!(server.wait_for(3)[0]["labels"], 1);
 }
+
+#[test]
+fn an_opt_in_capture_expands_sets_once_and_rejects_over_limit_batches() {
+    let server = Server::start(true, &["--printer-declared-copies"]);
+    server.print(b"N\nq384\nQ256,24\nLO16,16,80,24\nP2,3\n");
+    let entries = server.wait_for(6);
+    assert_eq!(entries.len(), 6);
+    for (i, label) in entries.iter().rev().enumerate() {
+        assert_eq!(label["copy"], i + 1);
+        assert_eq!(label["copies"], 6);
+        assert_eq!(
+            label["batch"],
+            serde_json::json!({"sets":2,"copies_per_set":3})
+        );
+        assert_eq!(label["integrity"]["expected_pages"], 6);
+    }
+    server.print(b"N\nLO1,1,30,15\nP1\nN\nLO1,1,30,15\nP500\n");
+    let failed = server.wait_for(7);
+    assert_eq!(failed.len(), 7);
+    assert_eq!(failed[0]["error_code"], "limit.exceeded");
+    assert_eq!(failed[0]["error_page"], 2);
+    assert_eq!(failed[0]["labels"], 0);
+    server.print(b"^XA^FO12,8^GB48,28,4^FS^PQ2^XZ");
+    assert_eq!(server.wait_for(9)[0]["labels"], 2);
+}

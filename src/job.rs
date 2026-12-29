@@ -21,11 +21,14 @@ pub(crate) use source::ScanError;
 mod verification;
 pub(crate) use report::MAX_DETAILS;
 pub use verification::{
-    prepare_with_integrity, BarcodeOmission, FailureContext, IntegrityError, IntegrityPage,
-    IntegrityReport, VerifiedJob,
+    prepare_with_integrity, prepare_with_integrity_and_copies, BarcodeOmission, FailureContext,
+    IntegrityError, IntegrityPage, IntegrityReport, VerifiedJob,
 };
 mod integrity;
+mod quantity;
 pub(crate) use integrity::PrintPlan;
+pub use quantity::{Batch, CopyPolicy};
+use std::sync::Arc;
 mod report;
 pub use report::{
     prepare_with_report, AnalysisTarget, AnalyzedJob, ElementKind, Evidence, Finding, JobReportV2,
@@ -204,7 +207,7 @@ impl PageGeometry {
 }
 
 /// A page in print order, already expanded exactly once where supported.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct PreparedPage {
     pub number: usize,
     /// One-based index of the printable format before copy expansion.
@@ -214,7 +217,8 @@ pub struct PreparedPage {
     source_bytes: Option<Range<usize>>,
     omissions: Vec<BarcodeOmission>,
     geometry: PageGeometry,
-    label: LabelInfo,
+    label: Arc<LabelInfo>,
+    batch: Batch,
     diagnostics: Vec<Diagnostic>,
     limits: JobLimits,
 }
@@ -224,6 +228,12 @@ impl PreparedPage {
     pub fn source_bytes(&self) -> Option<Range<usize>> {
         self.source_bytes.clone()
     }
+    /// Grouping of a declared batch. ZPL retains the copies already
+    /// expanded by its parser and is never multiplied again.
+    pub fn batch(&self) -> Batch {
+        self.batch
+    }
+
     pub fn geometry(&self) -> &PageGeometry {
         &self.geometry
     }
@@ -256,7 +266,7 @@ impl PreparedPage {
         Ok((width as u32, height as u32))
     }
     pub fn into_label(self) -> LabelInfo {
-        self.label
+        Arc::unwrap_or_clone(self.label)
     }
 }
 
@@ -285,6 +295,7 @@ impl PreparedJob {
 // misinterpret embedded images, custom command delimiters and stored formats.
 #[derive(Default)]
 pub(crate) struct PageTrace {
+    batch: Option<Batch>,
     pub source_bytes: Option<Range<usize>>,
     /// One-based printable format for parsers with an explicit print plan.
     pub format: usize,
@@ -298,6 +309,7 @@ pub(crate) struct PageTrace {
 
 #[derive(Default)]
 pub(crate) struct Trace {
+    quantities: quantity::Quantities,
     pub enabled: bool,
     pub detailed_preview: bool,
     pub verify_integrity: bool,
@@ -506,17 +518,18 @@ fn prepare_traced(
         .parse_with_policy(bytes, options.dpmm, options.text.clone(), policy, trace)
         .map_err(|source| JobError {
             code: trace.cursor.code.unwrap_or("job.invalid"),
-            page: trace.cursor.page,
+            page: trace.cursor.page.map(|page| page + trace.quantities.extra),
             bytes: trace.cursor.bytes.clone(),
             source,
         })?;
-    // ZPL reconciles its expanded print plan in the parser. The other
-    // frontends emit one page per printable format in the job API.
-    trace.parsed_pages.get_or_insert(trace.cursor.completed);
+    // ZPL has already reconciled its batches. The other frontends record
+    // quantity at each actual print boundary, independently of rendering.
+    let expected = trace.cursor.completed + trace.quantities.extra;
+    trace.parsed_pages.get_or_insert(expected);
     if labels.is_empty() {
         return Err(JobError::new("job.empty", "No labels found"));
     }
-    if labels.len() > limits.pages.min(hard.pages) {
+    if labels.len() + trace.quantities.extra > limits.pages.min(hard.pages) {
         return Err(JobError::new(
             "limit.exceeded",
             "Print job exceeds label limit",
@@ -536,23 +549,30 @@ fn prepare_traced(
             format += 1;
         }
         let geometry = page_geometry(&label, &meta, options).map_err(|mut e| {
-            e.page = Some(i + 1);
+            e.page = Some(pages.len() + 1);
             e.bytes = meta.source_bytes.clone();
             e
         })?;
         if options.media == MediaPolicy::Fixed {
             label.print_width = 0;
         }
+        let batch = meta.batch.unwrap_or(Batch {
+            sets: 1,
+            copies_per_set: meta.copies.max(1),
+        });
+        let copies = batch.sets * batch.copies_per_set;
+        let repeat = if meta.batch.is_some() { copies } else { 1 };
         let mut page = PreparedPage {
-            number: i + 1,
+            number: pages.len() + 1,
             format,
             copy: meta.copy.max(1),
-            copies: meta.copies.max(1),
+            copies,
+            batch,
             source_bytes: meta.source_bytes,
             omissions: meta.omitted_pdf417,
             diagnostics: meta.diagnostics,
             geometry,
-            label,
+            label: Arc::new(label),
             limits: JobLimits {
                 output_pixels: limits.output_pixels.min(hard.output_pixels),
                 ..limits
@@ -562,7 +582,20 @@ fn prepare_traced(
         if legacy_clipping && options.media == MediaPolicy::Fixed {
             check_clipping(&mut page);
         }
+        // Share the actual field data even for image-heavy labels.
+        for diagnostic in &mut page.diagnostics {
+            diagnostic.page = page.number;
+        }
         pages.push(page);
+        for copy in 2..=repeat {
+            let mut next = pages.last().unwrap().clone();
+            next.copy = copy;
+            next.number = pages.len() + 1;
+            for diagnostic in &mut next.diagnostics {
+                diagnostic.page = next.number;
+            }
+            pages.push(next);
+        }
     }
     Ok(PreparedJob { language, pages })
 }

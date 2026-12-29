@@ -63,6 +63,9 @@ pub struct PrinterArgs {
     #[arg(long, value_name = "N", default_value_t = 50, requires = "printer_port",
           value_parser = clap::value_parser!(u16).range(1..=500))]
     printer_history: u16,
+    /// Expand declared EPL, TSPL, CPCL and DPL copies before capture
+    #[arg(long, requires = "printer_port")]
+    printer_declared_copies: bool,
 }
 
 fn parse_dpmm(value: &str) -> Result<i32, String> {
@@ -85,6 +88,11 @@ impl PrinterArgs {
         let text = TextOptions::default();
         Some(Printer {
             port: self.printer_port?,
+            copy_policy: if self.printer_declared_copies {
+                job::CopyPolicy::Declared
+            } else {
+                job::CopyPolicy::Compatible
+            },
             dpmm: self.printer_dpmm,
             width_mm: self.printer_width,
             height_mm: self.printer_height,
@@ -101,6 +109,7 @@ impl PrinterArgs {
 
 pub struct Printer {
     port: u16,
+    copy_policy: job::CopyPolicy,
     dpmm: i32,
     width_mm: f64,
     height_mm: f64,
@@ -263,6 +272,8 @@ struct Summary {
     #[serde(skip_serializing_if = "Option::is_none")]
     copies: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    batch: Option<job::Batch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     analysis: Option<Analysis>,
     #[serde(skip_serializing_if = "Option::is_none")]
     integrity: Option<PageIntegrity>,
@@ -393,33 +404,37 @@ impl Printer {
             },
             ..Default::default()
         };
-        let (prepared, report, integrity) =
-            match job::prepare_with_integrity(&job, &options, &job::AnalysisTarget::default()) {
-                Ok(analyzed) => analyzed.into_parts(),
-                Err(rejected) => {
-                    let e = rejected.error;
-                    return self.store_failed_job(
-                        sender,
-                        language,
-                        diagnostic(e.source),
-                        job,
-                        Failure {
-                            integrity: Some(Rejection {
-                                version: 3,
-                                code: e.code,
-                                context: rejected.context,
-                            }),
-                            error_code: if e.code == "job.page_loss" {
-                                "job.invalid"
-                            } else {
-                                e.code
-                            },
-                            error_page: e.page,
-                            error_bytes: e.bytes,
+        let (prepared, report, integrity) = match job::prepare_with_integrity_and_copies(
+            &job,
+            &options,
+            &job::AnalysisTarget::default(),
+            self.copy_policy,
+        ) {
+            Ok(analyzed) => analyzed.into_parts(),
+            Err(rejected) => {
+                let e = rejected.error;
+                return self.store_failed_job(
+                    sender,
+                    language,
+                    diagnostic(e.source),
+                    job,
+                    Failure {
+                        integrity: Some(Rejection {
+                            version: 3,
+                            code: e.code,
+                            context: rejected.context,
+                        }),
+                        error_code: if e.code == "job.page_loss" {
+                            "job.invalid"
+                        } else {
+                            e.code
                         },
-                    );
-                }
-            };
+                        error_page: e.page,
+                        error_bytes: e.bytes,
+                    },
+                );
+            }
+        };
         let labels = prepared.pages();
         println!(
             "Printer: {} label(s) from {sender} ({}, {} bytes)",
@@ -486,6 +501,7 @@ impl Printer {
                     diagnostics: label.diagnostics().to_vec(),
                     copy: Some(label.copy),
                     copies: Some(label.copies),
+                    batch: (self.copy_policy == job::CopyPolicy::Declared).then(|| label.batch()),
                     integrity: Some(PageIntegrity {
                         version: integrity.version,
                         input_complete: integrity.input_complete,
@@ -555,6 +571,7 @@ impl Printer {
                 diagnostics: vec![],
                 copy: None,
                 copies: None,
+                batch: None,
                 integrity: None,
                 analysis: None,
                 failure: Some(failure),
