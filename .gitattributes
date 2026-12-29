@@ -24,6 +24,11 @@
 # Trailing spaces in CONCAT runs advance the next span in the preceding font.
 /testdata/unit/cpcl_text_groups.cpcl text eol=lf whitespace=-blank-at-eol
 
+# The three DPD UK samples retain their original CRLF records.
+/testdata/labels/dpduk.epl -text whitespace=cr-at-eol
+/testdata/labels/dpduk.clp -text whitespace=cr-at-eol
+/testdata/labels/dpduk.html -text whitespace=cr-at-eol
+
 # Counted graphic payloads include literal command prefixes and CR/LF/TAB bytes.
 /testdata/labels/usps_intl.zpl -text
 /testdata/unit/zpl_binary_graphics.zpl binary

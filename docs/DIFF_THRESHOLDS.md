@@ -46,6 +46,10 @@ uses a renderer snapshot as its reference, so its tolerance only guards
 against regressions in the covered EPL paths. Both captures are upright
 image buffers. Only these comparisons disable page inversion. Tests render
 the default printed pages separately and verify a 180° rotation.
+For `dpduk`, the [Code 128 test](../tests/e2e_golden.rs) also decodes the
+original capture and compares the printed bars and quiet zones dot for dot
+after undoing the feed direction. The page tolerance only applies to the
+page score. It cannot hide a mismatch in the barcode strip.
 
 ### Layout and transforms
 

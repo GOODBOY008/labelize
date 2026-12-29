@@ -34,6 +34,60 @@ macro_rules! golden_test {
 include!("golden/labels.rs");
 include!("golden/unit.rs");
 
+#[test]
+fn golden_dpduk_code128_matches_the_upright_capture_dot_for_dot() {
+    use image::imageops::{crop_imm, rotate180};
+    use labelize::{render_png_with_output, Language, OutputMode, OutputOptions, RenderOptions};
+    use rxing::{helpers::detect_in_luma, BarcodeFormat};
+
+    // The whole-page limit allows for differences between resident fonts.
+    // The 200 bar rows, both quiet zones and one blank row on each edge
+    // must agree exactly, including the encoded data and check symbol.
+    let strip = |image: &image::GrayImage| crop_imm(image, 0, 549, 813, 202).to_image();
+    let reference = strip(
+        &image::open("testdata/labels/dpduk.png")
+            .unwrap()
+            .into_luma8(),
+    );
+    let decoded = detect_in_luma(
+        reference.as_raw().clone(),
+        reference.width(),
+        reference.height(),
+        Some(BarcodeFormat::CODE_128),
+    )
+    .unwrap();
+    assert_eq!(decoded.getText(), "%007500122001234567890101901");
+
+    let src = include_bytes!("../testdata/labels/dpduk.epl");
+    for mode in [
+        OutputMode::Raster,
+        #[cfg(feature = "vector")]
+        OutputMode::Vector,
+    ] {
+        let png = render_png_with_output(
+            src,
+            RenderOptions {
+                language: Some(Language::Epl),
+                width_mm: Some(101.625),
+                height_mm: Some(203.25),
+                dpmm: 8,
+                antialias: false,
+            },
+            OutputOptions {
+                mode,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let printed = image::load_from_memory(&png.bytes).unwrap().into_luma8();
+        // ZB rotates the printed sheet. The saved reference precedes it.
+        assert!(
+            strip(&rotate180(&printed)) == reference,
+            "DPD UK Code 128 ({mode:?})"
+        );
+    }
+}
+
 // Keep the scale-one scene path tied to the same whole-page masks as the
 // default output, including binary inputs and partial field coordinates.
 #[cfg(feature = "vector")]
@@ -72,7 +126,7 @@ fn layout_vector_previews_match_the_independent_pages() {
         assert!(actual == reference, "vector layout differs for {name}");
         checked += 1;
     }
-    assert!(checked >= 36);
+    assert!(checked >= 38);
 }
 
 fn check(case: golden::Case) {

@@ -347,7 +347,7 @@ and enforced limits. See [comparison rules](DIFF_THRESHOLDS.md) for details.
 | `dhlparceluk` | DHL Parcel UK production | captured (anonymized) |
 | `dhlparcelit` | DHL Parcel Italy production | captured (anonymized) |
 | `dhlecommercetr` | DHL eCommerce Türkiye production | captured (anonymized) |
-| `dpduk.epl` | DPD UK production (EPL) | captured (anonymized) |
+| `dpduk.epl` | DPD UK production (EPL) | Anonymized. The EPL, CLP and HTML samples use the Code 128 data and grouped caption from the original upright [Go capture](../testdata/labels/dpduk.png). |
 | `pnldpd` | DPD pipeline production | captured (anonymized) |
 | `dpdpl` | DPD Poland production | captured (anonymized) |
 | `glscz`, `glsdk_return` | GLS CZ/DK production | captured (anonymized) |

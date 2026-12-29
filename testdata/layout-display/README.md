@@ -255,16 +255,39 @@ still decode to `000123` for both Code 128 and QR. The [vector snapshots](../vec
 cover device pixels and PDFium output, including the reviewed paths in the
 TSPL reverse region and CPCL barcode overlap.
 
+### DPD UK Code 128
+
+The [original upright capture](../labels/dpduk.png) decodes to
+`%007500122001234567890101901`. The older [EPL](../labels/dpduk.epl)
+sample encoded different digits, even though its postcode, depot and parcel
+fields already used the anonymized values. Both barcodes start at (50, 550)
+and span 211 modules at three dots per module. The EPL, CLP and HTML samples
+now agree with the capture, including the grouped text below the bars.
+The HTML image uses bwip-js 4.11.4 with `bcid=code128`, `scale=2`,
+`height=0.1` and no text.
+
+![DPD UK reference, previous output and corrected Code 128](dpduk-code128.png)
+
+Against [0613087](https://github.com/GOODBOY008/labelize/commit/06130876bf34f8335db2cc58b26a4105adff678b),
+this input correction removes all 25,200 differing bar pixels in both PNG
+modes. The [whole-page raster score](../diffs/labels/epl/dpduk.png) goes
+from 5.287691% to 3.384803%. The [remaining differences](../diffs/labels/epl/dpduk_diff.png)
+are outside the bars. The [golden test](../../tests/e2e_golden.rs) undoes
+the printed page's `ZB` rotation and checks all 200 rows, both quiet zones
+and the adjacent blank rows exactly. The encoder, reference and page
+limit are unchanged.
+
 ### Previous comparisons
 
 Of 285 existing report rows, 272 keep their scores, six improve and seven
-show a small increase. Correcting the pitch changes the placement of some
-substitute glyphs relative to the older captures. All 13 affected rows
+show a small increase. The DPD UK comparison includes the input correction
+above. Correcting the pitch also changes the placement of some substitute
+glyphs relative to the older captures. All 13 affected rows
 still pass their original limits. The following changes are in percentage points.
 
 | Job | Before | After | Change | Limit |
 | --- | ---: | ---: | ---: | ---: |
-| [`dpduk`](../diffs/labels/epl/dpduk.png) | 5.290944% | 5.287691% | -0.003253 | 6.50% |
+| [`dpduk`](../diffs/labels/epl/dpduk.png) | 5.290944% | 3.384803% | -1.906141 | 6.50% |
 | [`epl2_showcase`](../diffs/labels/epl/epl2_showcase.png) | 1.329185% | 1.346357% | +0.017172 | 2.00% |
 | [`text_ft_auto_pos`](../diffs/unit/zpl/text_ft_auto_pos.png) | 0.433606% | 0.335038% | -0.098568 | 2.50% |
 | [`tspl_real_drybox`](../diffs/unit/tspl/tspl_real_drybox.png) | 6.755000% | 6.732813% | -0.022187 | 8.50% |
@@ -298,6 +321,7 @@ or destructure `LabelPosition` exhaustively need the
 ```sh
 cargo test --locked --features vector --test unit_layout_display
 cargo test --locked --features vector --test e2e_golden layout_
+cargo test --locked --features vector --test e2e_golden dpduk
 cargo test --locked --test e2e_diff_report -- --nocapture
 cargo test --locked --test e2e_golden
 ```
