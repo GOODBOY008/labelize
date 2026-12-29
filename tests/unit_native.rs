@@ -143,3 +143,76 @@ fn pdf417_uses_real_compaction_and_never_widens_a_fixed_template() {
     assert!(tpl.fill(&[("value".into(), straight)].into()).is_ok());
     assert!(text_layout(&"9".repeat(2711), 0, 2).is_err());
 }
+
+#[test]
+fn epl_media_round_trips_without_consuming_the_gap() {
+    use labelize::job::{prepare_with_integrity, AnalysisTarget, JobOptions};
+    use labelize::native::Media;
+    for dpmm in [8, 12] {
+        let t = Target::new(Epl, dpmm, 320).unwrap();
+        let opts = JobOptions {
+            dpmm,
+            width_mm: 100.,
+            height_mm: 60.,
+            ..Default::default()
+        };
+        let job = |media| {
+            let page = t.page(480, media).unwrap();
+            let data = format!("{}LO10,10,30,5\r\n{}", page.start, page.end);
+            prepare_with_integrity(data.as_bytes(), &opts, &AnalysisTarget::default()).unwrap()
+        };
+        let gap = job(Media::EplGap(24));
+        assert_eq!(gap.prepared().pages()[0].geometry().size(), (480, 320));
+        assert_eq!(gap.layout().summary.warnings, 0);
+        let continuous = job(Media::EplContinuous);
+        assert_eq!(
+            continuous.prepared().pages()[0].geometry().size(),
+            (480, 60 * dpmm as u32)
+        );
+        assert_eq!(continuous.layout().summary.warnings, 1);
+        let printer = job(Media::Printer);
+        assert_eq!(printer.layout().summary.warnings, 0);
+        assert!(t.page(480, Media::EplGap(1)).is_err());
+        assert!(t.page(480, Media::EplGap(241)).is_err());
+    }
+}
+
+#[test]
+fn binary_rows_keep_polarity_and_padding() {
+    let rows = [0x0a, 0xff, 0x0d, 0x00];
+    for (lang, start, payload) in [
+        (Tspl, "BITMAP 0,0,2,2,0,", [0xf5, 0x7f, 0xf2, 0xff]),
+        (Epl, "GW0,0,2,2,", [0xf5, 0x7f, 0xf2, 0xff]),
+        (Cpcl, "CG 2 2 0 0 ", [0x0a, 0x80, 0x0d, 0x00]),
+    ] {
+        let target = Target::new(lang, 8, 2).unwrap();
+        let field = target.bitmap(9, &rows).unwrap();
+        assert_eq!(field, [start.as_bytes(), &payload, b"\r\n"].concat());
+        assert!(target.bitmap(9, &rows[..3]).is_err());
+    }
+}
+
+#[test]
+fn commands_use_actual_geometry_and_never_interpolate_a_sample() {
+    let t = Target::new(Cpcl, 8, 320).unwrap();
+    let v = Ean13.encode("590123412345").unwrap();
+    assert_eq!(v.caption, "5901234123457");
+    assert!(Ean13.encode("5901234123451").is_err());
+    let field = t.barcode(Ean13, ink(Normal), 3, false).unwrap();
+    assert_eq!(field.head, "BARCODE EAN13 2 3 68 64 80 ");
+    let t = Target::new(Zpl, 8, 320).unwrap();
+    let field = t.barcode(Ean13, ink(Normal), 3, false).unwrap();
+    assert_eq!(field.head, "^FO97,80^BY3,3,1^BEN,67,N,N^FH^FD");
+    let pdf = Pdf417 {
+        columns: 0,
+        security: 2,
+    };
+    let v = pdf.encode("ABC").unwrap();
+    assert!(matches!(
+        v.resolved,
+        Pdf417 {
+            columns: 1..=30,
+            ..
+        }
+    ));
+}
