@@ -175,6 +175,40 @@ fn file_conversions_preserve_historical_grayscale_pixels() {
     assert_eq!(first_dot(&fs::read(png).unwrap()), 226);
 }
 
+#[cfg(feature = "vector")]
+#[test]
+fn file_layout_keeps_the_reference_point_without_the_printer_window() {
+    let input = include_bytes!("../testdata/unit/epl_layout_width.epl");
+    for mode in [labelize::OutputMode::Raster, labelize::OutputMode::Vector] {
+        let png = labelize::render_png_with_output(
+            input,
+            labelize::RenderOptions {
+                language: Some(Language::Epl),
+                width_mm: Some(101.5),
+                height_mm: Some(203.),
+                antialias: false,
+                ..Default::default()
+            },
+            OutputOptions {
+                mode,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let image = image::load_from_memory(&png.bytes).unwrap().into_luma8();
+        let ink = (0..812)
+            .filter(|x| image.get_pixel(*x, 43)[0] == 0)
+            .collect::<Vec<_>>();
+        // R78,27 offsets all fields in file mode. The first LO starts at
+        // -42,16. Its full 197 dots fit, as do the two right-hand marks.
+        let expected = (36..233)
+            .chain(281..322)
+            .chain(390..661)
+            .collect::<Vec<_>>();
+        assert_eq!(ink, expected, "{mode:?}");
+    }
+}
+
 #[test]
 fn reverse_video_is_the_exact_module_complement_even_over_existing_ink() {
     use labelize::job::{prepare_with_quality, CopyPolicy};
