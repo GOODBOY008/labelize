@@ -383,3 +383,24 @@ fn epl_tail_errors_locate_the_unfinished_page_and_cannot_be_approved() {
         assert_eq!(error.bytes, Some(offset..bytes.len()));
     }
 }
+
+#[test]
+fn legacy_desktop_stock_preserves_the_origin_but_file_previews_still_center_q() {
+    use labelize::job::{prepare, JobOptions, MediaPolicy};
+    use labelize::Language;
+    let bytes = b"N\nq384\nQ256,24\nLO16,16,80,24\nP1\n";
+    let legacy = prepare(
+        bytes,
+        &JobOptions {
+            language: Some(Language::Epl),
+            width_mm: 100.,
+            height_mm: 60.,
+            media: MediaPolicy::Compatible,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(legacy.pages()[0].geometry().size(), (800, 480));
+    assert_eq!(legacy.pages()[0].label().print_width, 0);
+    assert_eq!(Language::Epl.parse(bytes, 8).unwrap()[0].print_width, 384);
+}

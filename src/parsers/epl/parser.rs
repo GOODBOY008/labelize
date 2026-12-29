@@ -304,6 +304,12 @@ impl EplParser {
             }
 
             if line.starts_with('q') || policy.use_declared_dimensions && line.starts_with('Q') {
+                // Historical desktop jobs ignore q and Q completely. The
+                // ordinary file parser still centers q on the caller's canvas.
+                if trace.enabled && !policy.use_declared_dimensions {
+                    cursor = next_cursor;
+                    continue;
+                }
                 let (command, parameters) = line.split_at(1);
                 let result = if command == "q" {
                     media.set_width(parameters)
