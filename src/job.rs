@@ -25,8 +25,10 @@ pub use verification::{
     IntegrityError, IntegrityPage, IntegrityReport, VerifiedJob,
 };
 mod integrity;
+mod quality;
 mod quantity;
 pub(crate) use integrity::PrintPlan;
+pub use quality::{prepare_with_quality, CheckedJob, QualityPage, QualityReport};
 pub use quantity::{Batch, CopyPolicy};
 use std::sync::Arc;
 mod report;
