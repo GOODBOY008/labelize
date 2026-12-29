@@ -339,7 +339,13 @@ labels requests two copies and both are lost, `expected_pages` is 4 and
 data or error correction before resending. For a truncated job, check
 `integrity.expected_terminator` and `integrity.format_start` when present.
 An empty source range at the input length means the stream ended there.
-Direct `POST /convert` requests retain their existing rendering behavior.
+Direct `POST /convert` requests keep the configured canvas. EPL file
+conversion uses the original coordinates by default (`epl_origin=legacy`).
+To center the `q` buffer as in 1.16.4, specify `epl_origin=centered`
+or pass `--epl-origin centered` to `labelize convert`. In Rust, use
+`render_png_with_origin` or `render_pdf_with_origin` with
+`EplOrigin::Centered`. In WASM, pass `eplOrigin: "centered"` to
+`lz_render_output_with_text_options`. These settings do not change TCP capture.
 
 #### EPL paper size
 

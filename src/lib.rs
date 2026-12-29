@@ -47,13 +47,13 @@ pub use error::LabelizeError;
 pub use images::monochrome::encode_png;
 pub use images::pdf::encode_pdf;
 pub use lang::{
-    detect_language, format_source, parse_labels, parse_labels_with_text_options, validate,
-    Language, ValidationReport,
+    detect_language, format_source, parse_labels, parse_labels_with_origin,
+    parse_labels_with_text_options, validate, EplOrigin, Language, ValidationReport,
 };
 pub use output::{
-    render_label_with_output, render_label_with_text_options, render_pdf_with_output,
-    render_pdf_with_text_options, render_png_with_output, render_png_with_text_options, OutputMode,
-    OutputOptions,
+    render_label_with_output, render_label_with_text_options, render_pdf_with_origin,
+    render_pdf_with_output, render_pdf_with_text_options, render_png_with_origin,
+    render_png_with_output, render_png_with_text_options, OutputMode, OutputOptions,
 };
 pub use parsers::{CpclParser, DplParser, EplParser, TsplParser, ZplParseOptions, ZplParser};
 pub use render::{

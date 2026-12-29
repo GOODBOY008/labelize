@@ -13,6 +13,32 @@ use crate::parsers::epl::parser::EplParser;
 use crate::parsers::tspl::parser::TsplParser;
 use crate::parsers::{ParsePolicy, ZplParseOptions, ZplParser};
 
+/// Horizontal placement of a declared EPL print buffer on a caller-sized canvas.
+/// This does not change the paper dimensions or affect other languages.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum EplOrigin {
+    /// Keep file coordinates (the ordinary conversion default through 1.16.3).
+    #[default]
+    Legacy,
+    /// Honor the printer's centered `q` buffer as in 1.16.4.
+    Centered,
+}
+
+impl std::str::FromStr for EplOrigin {
+    type Err = LabelizeError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "legacy" => Ok(Self::Legacy),
+            "centered" => Ok(Self::Centered),
+            _ => Err(LabelizeError::Parse(
+                "epl_origin must be legacy or centered".into(),
+            )),
+        }
+    }
+}
+
 /// A label printer language the engine understands.
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
@@ -95,6 +121,7 @@ impl Language {
             dpmm,
             text,
             ParsePolicy {
+                epl_origin: EplOrigin::Centered,
                 require_complete: true,
                 use_declared_dimensions: true,
                 ignore_invalid_media: false,
@@ -244,11 +271,26 @@ pub fn parse_labels_with_text_options(
     dpmm: i32,
     text: crate::TextOptions,
 ) -> Result<Vec<LabelInfo>, LabelizeError> {
+    // Preserve the low-level parser contract for callers inspecting print_width.
+    parse_labels_with_origin(language, bytes, dpmm, text, EplOrigin::Centered)
+}
+
+/// Parse a file for conversion without replacing the caller's canvas dimensions.
+pub fn parse_labels_with_origin(
+    language: Language,
+    bytes: &[u8],
+    dpmm: i32,
+    text: crate::TextOptions,
+    epl_origin: EplOrigin,
+) -> Result<Vec<LabelInfo>, LabelizeError> {
     language.parse_with_policy(
         bytes,
         dpmm,
         text,
-        ParsePolicy::default(),
+        ParsePolicy {
+            epl_origin,
+            ..Default::default()
+        },
         &mut crate::job::Trace::default(),
     )
 }

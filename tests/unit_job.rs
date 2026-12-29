@@ -385,7 +385,7 @@ fn epl_tail_errors_locate_the_unfinished_page_and_cannot_be_approved() {
 }
 
 #[test]
-fn legacy_desktop_stock_preserves_the_origin_but_file_previews_still_center_q() {
+fn legacy_desktop_preserves_origin_and_low_level_parser_exposes_print_width() {
     use labelize::job::{prepare, JobOptions, MediaPolicy};
     use labelize::Language;
     let bytes = b"N\nq384\nQ256,24\nLO16,16,80,24\nP1\n";
