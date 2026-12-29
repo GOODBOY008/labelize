@@ -30,7 +30,7 @@ cases! {
         golden_fedex_express: "fedex_express" => 7.0,
         golden_fedex_ground: "fedex_ground" => 6.0,
         golden_glscz: "glscz" => 3.5,
-        golden_glsdk_return: "glsdk_return" => 5.5,
+        golden_glsdk_return: "glsdk_return" => 1.25,
         golden_icapaket: "icapaket" => 5.5,
         golden_inpost: "inpost" => 5.5,
         golden_jcpenney: "jcpenney" => 6.0,

@@ -1,4 +1,4 @@
-//! Resolve equal-length ECC 200 encodings for printable mixed-case fields.
+//! Choose ECC 200 mode boundaries for printable mixed-case fields.
 use datamatrix::EncodationType::{self, Ascii, Text, C40};
 use datamatrix::{data::encode_data, DataMatrix, Segment};
 
@@ -80,19 +80,38 @@ fn plan(bytes: &[u8]) -> Vec<Step> {
     steps
 }
 
-pub(super) fn mixed_words(bytes: &[u8], auto: &DataMatrix) -> Option<Vec<u8>> {
+// A packed triplet may itself contain 129. Check the full padding sequence.
+fn has_padding(data: &[u8], used: usize) -> bool {
+    data.get(used) == Some(&129)
+        && data[used + 1..]
+            .iter()
+            .copied()
+            .eq((used + 1..data.len()).map(super::randomized_pad))
+}
+
+pub(super) fn mixed_words(bytes: &[u8], auto: &DataMatrix, space_padded: bool) -> Option<Vec<u8>> {
     if !bytes.iter().all(|b| (b' '..=b'~').contains(b))
         || !bytes.iter().any(u8::is_ascii_lowercase)
         || !bytes.iter().any(u8::is_ascii_uppercase)
     {
         return None;
     }
+    // Both space-padded fields in the GLS capture leave the last space in
+    // ASCII after a complete C40/Text triplet. Plan the prefix separately
+    // because this can also change where earlier digit pairs start.
+    let bytes = if space_padded {
+        bytes.strip_suffix(b" ")?
+    } else {
+        bytes
+    };
     let steps = plan(bytes);
     let data = auto.data_codewords();
-    let used = steps[0].words;
-    // Only resolve ties with room for an explicit unlatch and padding.
-    // Keep the automatic encoder's size and its end-of-symbol optimizations.
-    if steps[0].runs == 0 || data.get(used) != Some(&129) {
+    let prefix_words = steps[0].words;
+    let used = prefix_words + usize::from(space_padded);
+    // The final space may cost one extra codeword. Keep at least one PAD
+    // in the selected symbol and require an exact length tie for fixed sizes.
+    let fits = has_padding(data, used) || (space_padded && has_padding(data, prefix_words));
+    if steps[0].runs == 0 || used >= data.len() || !fits {
         return None;
     }
     let symbols = auto.size.into();
@@ -103,6 +122,10 @@ pub(super) fn mixed_words(bytes: &[u8], auto: &DataMatrix) -> Option<Vec<u8>> {
         while end < bytes.len() && steps[end].mode == mode {
             end = steps[end].end;
         }
+        if space_padded && end == bytes.len() && mode == Ascii {
+            // The prefix must end in a compact triplet, not more ASCII spaces.
+            return None;
+        }
         let len = steps[i].words - steps[end].words;
         let (part, _) =
             encode_data(&[Segment::Data(&bytes[i..end])], &symbols, mode, false).ok()?;
@@ -112,8 +135,9 @@ pub(super) fn mixed_words(bytes: &[u8], auto: &DataMatrix) -> Option<Vec<u8>> {
         words.extend_from_slice(&part[..len]);
         i = end;
     }
-    // A packed triplet may itself contain 129. Confirm the entire padding
-    // sequence before accepting this as an equal-length alternative.
+    if space_padded {
+        words.push(b' ' + 1);
+    }
     super::pad_words(&mut words, data.len(), false);
-    (words[used..] == data[used..] && words != data).then_some(words)
+    (words != data).then_some(words)
 }

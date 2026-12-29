@@ -42,6 +42,11 @@ PDFs. Mixed-width Asian fields can produce multiple runs.
 
 ### ZPL Data Matrix
 
+- Automatically sized ECC 200 fields with trailing spaces can now place the
+  final space in ASCII. Both `^BXN,4,200` symbols on the GLS Denmark return
+  label match the reference at 36×36 modules. They still scan as the same
+  123 and 113 bytes, including every trailing space. No input or API changes
+  are needed.
 - Fixed-size ECC 200 fields with mixed-case text can now use different
   ASCII, C40 and Text segments. The Poste Italiane `^BXN,3,200,64,64`
   symbol matches the reference at the same size and position. It scans

@@ -95,6 +95,55 @@ fn fixed_mixed_case_uses_complete_triplets_after_escape_processing() {
 }
 
 #[test]
+fn automatic_space_padding_leaves_one_ascii_space_after_a_complete_triplet() {
+    // The fourth space comes from a decimal escape. The last triplet encodes
+    // three spaces, followed by unlatch, an ASCII space and the original PAD.
+    let text = encode(b"X|Test Example   #d032", b'#');
+    assert_eq!(text.getText(), "X|Test Example    ");
+    assert_eq!(
+        text.getRawBytes(),
+        &[89, 125, 85, 239, 117, 162, 19, 22, 233, 139, 185, 59, 19, 60, 254, 33, 129, 28]
+    );
+
+    // Here the C40 plan uses one more word. PAD moves one place and the
+    // remaining randomized padding stays at its original positions.
+    let data = format!("AAAbbCCCddd12345{}", " ".repeat(13));
+    let raw = datamatrix::encode(&data, 1, 0, 0).unwrap();
+    let field = datamatrix::encode_zpl(data.as_bytes(), 1, 0, 0, b'#').unwrap();
+    assert_eq!(field.dimensions(), raw.dimensions());
+    assert_eq!(
+        &decode_image(&raw, 1).getRawBytes()[24..],
+        &[129, 209, 104, 254, 150, 45]
+    );
+    let c40 = decode_image(&field, 1);
+    assert_eq!(c40.getText(), data);
+    assert_eq!(c40.getRawBytes()[0], 230);
+    assert_eq!(&c40.getRawBytes()[23..], &[254, 33, 129, 104, 254, 150, 45]);
+}
+
+#[test]
+fn automatic_space_padding_respects_tight_symbols_and_partial_dimensions() {
+    let data = "X|Test Example    ";
+    for (rows, cols, escape) in [(18, 0, b'#'), (0, 18, b'#'), (0, 0, 0)] {
+        assert_eq!(
+            datamatrix::encode_zpl(data.as_bytes(), 1, rows, cols, escape).unwrap(),
+            datamatrix::encode(data, 1, rows, cols).unwrap()
+        );
+    }
+    // Six spaces leave only a single PAD. Seven fill the symbol.
+    for data in [
+        "X|Test Example      ",
+        "X|Test Example       ",
+        "X|Test Example\x1d    ",
+    ] {
+        assert_eq!(
+            datamatrix::encode_zpl(data.as_bytes(), 1, 0, 0, b'#').unwrap(),
+            datamatrix::encode(data, 1, 0, 0).unwrap()
+        );
+    }
+}
+
+#[test]
 fn mixed_case_keeps_automatic_sizes_literal_bytes_and_tight_symbols() {
     let data = "A|Ingrid Tester";
     for (rows, cols, escape) in [(0, 0, b'#'), (18, 0, b'#'), (0, 18, b'#'), (18, 18, 0)] {
@@ -118,6 +167,18 @@ fn mixed_case_keeps_automatic_sizes_literal_bytes_and_tight_symbols() {
 }
 
 proptest! {
+    #[test]
+    fn automatic_space_padding_preserves_size_and_bytes(
+        data in "[A-Z]{1,16}[0-9]{1,24}[a-z]{1,16}[ -~]{0,15} {4,64}"
+    ) {
+        let raw = datamatrix::encode(&data, 1, 0, 0).unwrap();
+        let field = datamatrix::encode_zpl(data.as_bytes(), 1, 0, 0, 0x1f).unwrap();
+        prop_assert_eq!(field.dimensions(), raw.dimensions());
+        let scanned = decode_image(&field, 1);
+        prop_assert_eq!(scanned.getText(), data.as_str());
+        prop_assert_eq!(scanned.getSymbologyModifier(), 1);
+    }
+
     #[test]
     fn fixed_mixed_case_preserves_every_byte(
         data in "[A-Z]{7,16}[0-9]{1,9}[|]{1,5}[a-z]{7,16}[ -~]{0,15}"
