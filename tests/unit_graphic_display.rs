@@ -40,6 +40,41 @@ fn zpl(fields: &str, mode: OutputMode, antialias: bool) -> GrayImage {
     )
 }
 
+#[cfg(feature = "vector")]
+#[test]
+fn antialiased_vector_diagonals_stay_inside_the_labelary_field() {
+    let unit = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/unit");
+    for name in ["graphic_flags", "graphic_white_mask", "graphic_anchors"] {
+        let reference = image::open(unit.join(format!("{name}.png")))
+            .unwrap()
+            .into_luma8();
+        let source = std::fs::read(unit.join(format!("{name}.zpl"))).unwrap();
+        let png = render_png_with_output(
+            &source,
+            RenderOptions {
+                language: Some(Language::Zpl),
+                dpmm: 8,
+                width_mm: Some(101.625),
+                height_mm: Some(203.25),
+                antialias: true,
+            },
+            OutputOptions {
+                mode: OutputMode::Vector,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let actual = image::load_from_memory(&png.bytes).unwrap().into_luma8();
+        assert_eq!(actual.dimensions(), reference.dimensions());
+        let changed = actual
+            .iter()
+            .zip(reference.iter())
+            .filter(|(a, b)| a.abs_diff(**b) > 32)
+            .count();
+        assert_eq!(changed, 0, "{name} vector pixels differing by more than 32");
+    }
+}
+
 #[test]
 fn shape_flags_use_the_first_nonblank_character_and_both_cases() {
     for &mode in MODES {
@@ -62,6 +97,27 @@ fn shape_flags_use_the_first_nonblank_character_and_both_cases() {
         assert!(draw(" L ") == draw("\\"));
         assert!(draw("r") == draw("/"));
         assert!(draw("R") != draw("L"));
+    }
+}
+
+#[test]
+fn monochrome_reversed_diagonals_clear_the_original_stroke() {
+    for &mode in MODES {
+        for slope in ["L", "R"] {
+            for thickness in [1, 4] {
+                let stroke = format!("^GD20,20,{thickness},B,{slope}^FS");
+                let first = format!("^FO5,8{stroke}");
+                assert!(zpl(&first, mode, false).iter().any(|&px| px == 0));
+                let overlaid = format!("{first}^FO5,8^FR{stroke}");
+                let output = zpl(&overlaid, mode, false);
+                assert!(output.iter().all(|&px| px == 255), "{mode:?} {overlaid}");
+            }
+        }
+        for line in ["6 10 26 30 3", "26 10 6 30 3", "8 4 97 17 1"] {
+            let job = cpcl(format!("LINE {line}\r\nINVERSE-LINE {line}").as_bytes());
+            let output = render(&job, Language::Cpcl, mode, false);
+            assert!(output.iter().all(|&px| px == 255), "{mode:?} {line}");
+        }
     }
 }
 
@@ -714,6 +770,65 @@ fn delete_patterns_respect_device_and_extension_for_saved_and_downloaded_graphic
         .parse(b"^XA^IDR:*.GRF^FS^IMOTHER^FS^IME:LOGOB^FS^XZ")
         .unwrap();
     assert!(matches!(&labels[0].elements[..], [LabelElement::GraphicField(b)] if b.data == [0x40]));
+}
+
+#[test]
+fn monochrome_pcx_equal_palette_entries_have_their_declared_color() {
+    for (gray, expected_ink) in [(255, 0), (1, 15)] {
+        // Five real pixels on each of three lines, with both bit values.
+        let mut file = pcx();
+        file[16..22].fill(gray);
+        let size = file.len();
+        let jobs = [
+            (
+                Language::Zpl,
+                [
+                    format!("~DYR:I,B,X,{size},,").as_bytes(),
+                    &file,
+                    b"^XA^FO2,3^IMI.PCX^FS^XZ",
+                ]
+                .concat(),
+            ),
+            (
+                Language::Epl,
+                [
+                    format!("GM\"I\"{size}\n").as_bytes(),
+                    &file,
+                    b"\nN\nGG2,3,\"I\"\nP1\n",
+                ]
+                .concat(),
+            ),
+            (
+                Language::Tspl,
+                [
+                    format!("DOWNLOAD \"I.PCX\",{size},").as_bytes(),
+                    &file,
+                    b"\nCLS\nPUTPCX 2,3,\"I.PCX\"\nPRINT 1\n",
+                ]
+                .concat(),
+            ),
+            (
+                Language::Cpcl,
+                cpcl(&[b"PCX 2 3 ".as_slice(), &file].concat()),
+            ),
+            (
+                Language::Dpl,
+                [
+                    b"\x02IDpLogo\r".as_slice(),
+                    &file,
+                    b"\r\x02L\rm\r1Y1100000050010Logo\rE\r",
+                ]
+                .concat(),
+            ),
+        ];
+        for (language, job) in jobs {
+            for &mode in MODES {
+                let image = render(&job, language, mode, false);
+                let count = image.iter().filter(|&&v| v == 0).count();
+                assert_eq!(count, expected_ink, "{language:?} {mode:?} palette {gray}");
+            }
+        }
+    }
 }
 
 #[test]

@@ -28,9 +28,9 @@ pub(crate) fn pcx(bytes: &[u8]) -> Result<(InkBitmap, usize), ScanError> {
         row_bytes,
         bits: vec![0; row_bytes * h],
     };
-    // Many one-plane encoders (including Pillow) leave both header
-    // colours at zero. In the absence of a palette a 1 bit means white.
-    let monochrome = bits == 1 && planes == 1 && bytes[16..19] == bytes[19..22];
+    // Some one-plane encoders leave the palette entirely zeroed.
+    // A nonzero palette is explicit, even when both entries are white.
+    let missing_palette = bits == 1 && planes == 1 && bytes[16..64].iter().all(|&v| v == 0);
     let mut pos = 128;
     // The 256-colour palette follows the last scanline. The remainder
     // of the input can contain other commands or another image.
@@ -68,7 +68,7 @@ pub(crate) fn pcx(bytes: &[u8]) -> Result<(InkBitmap, usize), ScanError> {
                 let idx = (0..planes).fold(0, |v, p| {
                     v | ((((line[p * stride + x / 8] >> (7 - x % 8)) & 1) as usize) << p)
                 });
-                if monochrome {
+                if missing_palette {
                     [255 * idx as u8; 3]
                 } else {
                     palette_entry(&bytes[16..64], idx)

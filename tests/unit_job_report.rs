@@ -168,6 +168,36 @@ fn five_frontends_keep_page_order_and_source_dimensions() {
 
 #[cfg(feature = "vector")]
 #[test]
+fn diagonal_clipping_respects_the_last_row_in_previews_and_prints() {
+    for mode in [labelize::OutputMode::Raster, labelize::OutputMode::Vector] {
+        for antialias in [false, true] {
+            let target = AnalysisTarget {
+                output: labelize::OutputOptions {
+                    mode,
+                    ..Default::default()
+                },
+                antialias,
+                ..Default::default()
+            };
+            let check = |field: &str| {
+                let data = format!("^XA^FO30,260{field}^FS^XZ");
+                prepare_with_report(data.as_bytes(), &fixed(), &target)
+                    .unwrap()
+                    .report()
+                    .summary
+                    .warnings
+            };
+            // A 320-dot page ends at the outer edge of row 319.
+            assert_eq!(check("^GD100,59,5,B,L"), 0);
+            assert_eq!(check("^GD100,60,5,B,L"), if antialias { 0 } else { 1 });
+            assert_eq!(check("^GD100,61,5,B,L"), 1);
+            assert_eq!(check("^FR^GD100,60,5,B,L"), check("^GD100,60,5,B,L"));
+        }
+    }
+}
+
+#[cfg(feature = "vector")]
+#[test]
 fn vector_scaling_does_not_move_source_dots_or_change_diagnostics() {
     let target = AnalysisTarget {
         output: labelize::OutputOptions {

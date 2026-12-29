@@ -102,6 +102,25 @@ describes the sources and the limits of comparisons without a printer.
 - Circle records use the center and radius. A clipped circle keeps its original center. (`dpl_graphic_circles`)
 - PCX and BMP recalls use independent magnifications and the lower-left origin. (`dpl_graphic_files`)
 
+## Vector PNG previews
+
+At 1× with antialiasing, use the field edge for a thick diagonal.
+Adding an inclusive row here stretched the slope. Printer-dot output
+retains its inclusive last row. The clipping report uses the same rule.
+Running the same eight ZPL sources with `--mode vector --scale 1`
+reduces the differing-pixel count on the seven renderable jobs from
+232,026 to 44, all on `graphic_curves`. The Base64 job now matches
+exactly. These are separate measurements of the same inputs.
+
+## Monochrome edge cases
+
+- Drawing the same diagonal normally and in reverse clears every ink
+  dot in ZPL and CPCL. The dot tests include both slopes and a shallow
+  stroke. Paper-edge diagnostics follow the same endpoint rule.
+- A five-by-three PCX image with both palette entries white stays blank.
+  Giving both entries a dark value prints all 15 dots, without row padding.
+  These checks run through all five parsers and both PNG modes.
+
 ## Extra combinations
 
 A separate sweep covered 24 combinations of flags, defaults, sizes,
@@ -131,7 +150,7 @@ reference was replaced.
 Run these from the repository root, one at a time.
 
 ```sh
-cargo test --locked --features vector --test unit_graphic_display
+cargo test --locked --features vector --test unit_graphic_display --test unit_job_report
 cargo test --locked --features vector --test e2e_golden graphic_
 cargo test --locked --test e2e_diff_report -- --nocapture
 cargo test --locked --test e2e_golden

@@ -329,7 +329,7 @@ pub(crate) fn inspect(
                 // A thick band extends horizontally, never by its thickness
                 // below the endpoint. A single stroked line has square caps.
                 if (vector || options.antialias) && g.border_thickness <= 1 {
-                    if let Some(path) = shapes::diagonal(g, g.height.max(1) as f32).finish() {
+                    if let Some(path) = shapes::diagonal(g, options.antialias).finish() {
                         let b = path.bounds();
                         let (x, y) = (b.left().floor() as i64, b.top().floor() as i64);
                         ink.rect(
@@ -344,7 +344,7 @@ pub(crate) fn inspect(
                         i64::from(g.position.x),
                         i64::from(g.position.y),
                         i64::from(g.width) + i64::from(g.border_thickness.max(1)),
-                        i64::from(g.height) + i64::from(vector || !options.antialias),
+                        shapes::band_height(g, options.antialias),
                     );
                 }
                 ink.uncertain = true;

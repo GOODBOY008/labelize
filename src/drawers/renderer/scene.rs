@@ -315,7 +315,7 @@ impl LabelScene {
                         }
                         continue;
                     }
-                    let mut path = shapes::diagonal(g, g.height as f32 + 1.0);
+                    let mut path = shapes::diagonal(g, options.antialias);
                     // Adjacent opaque lines form one ink region. Painting
                     // their coverage separately darkens crossing subpixel
                     // edges differently in PDF and PNG rasterizers.

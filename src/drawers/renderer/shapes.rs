@@ -48,12 +48,12 @@ pub(super) fn draw(
             ),
             g.line_color,
         ),
-        LabelElement::DiagonalLine(g) if distant_endpoints(g) => {
+        LabelElement::DiagonalLine(g) if !antialias || distant_endpoints(g) => {
+            // Ink and its inverse must cover exactly the same printer
+            // dots, including both endpoints of a monochrome stroke.
             return Ok(reverse && g.line_color == crate::elements::line_color::LineColor::White);
         }
-        LabelElement::DiagonalLine(g) if antialias || reverse => {
-            (diagonal(g, g.height.max(1) as f32), g.line_color)
-        }
+        LabelElement::DiagonalLine(g) => (diagonal(g, antialias), g.line_color),
         _ => return Ok(false),
     };
     // White can erase ink in a normal field but has no ink of its own
@@ -202,9 +202,16 @@ pub(super) fn ellipse(x: f32, y: f32, w: f32, h: f32, border: f32) -> PathBuilde
     path
 }
 
+/// An antialiased band ends at the field edge. The integer polygon
+/// renderer includes both endpoint rows, including for inversion masks.
+pub(super) fn band_height(g: &GraphicDiagonalLine, antialias: bool) -> i64 {
+    let inclusive = distant_endpoints(g) || !antialias;
+    i64::from(g.height.max(1)) + i64::from(inclusive)
+}
+
 /// A one-dot stroke passes through pixel centres with square caps. A
 /// thicker diagonal is a horizontal band, with the top edge at y.
-pub(super) fn diagonal(g: &GraphicDiagonalLine, band_height: f32) -> PathBuilder {
+pub(super) fn diagonal(g: &GraphicDiagonalLine, antialias: bool) -> PathBuilder {
     let (x, y, w, h) = (
         g.position.x as f32,
         g.position.y as f32,
@@ -241,6 +248,7 @@ pub(super) fn diagonal(g: &GraphicDiagonalLine, band_height: f32) -> PathBuilder
             path.close();
         }
     } else {
+        let band_height = band_height(g, antialias) as f32;
         path.move_to(top, y);
         path.line_to(top + b, y);
         path.line_to(bottom + b, y + band_height);
