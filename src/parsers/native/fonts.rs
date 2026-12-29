@@ -15,6 +15,7 @@ pub struct ResidentFont {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TextExtent {
     pub width: u32,
     pub height: u32,

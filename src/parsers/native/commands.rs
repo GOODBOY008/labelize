@@ -13,12 +13,26 @@ pub struct Symbol {
     pub caption: String,
     /// PDF417 automatic columns resolved by the encoder for this value.
     pub resolved: Barcode,
+    original: Barcode,
+}
+
+impl Symbol {
+    /// Keep automatic columns when the device can resolve them during
+    /// binding. Other languages need the encoder's explicit column count.
+    pub fn for_target(&self, target: Target) -> Barcode {
+        if target.language == Language::Zpl {
+            self.original
+        } else {
+            self.resolved
+        }
+    }
 }
 
 /// A native field surrounding a slot. Pass the codec and parameters to a
 /// Labelize template, never interpolate unescaped user data into a command.
 /// For ZPL, put the expression between the returned ^FD prefix and ^FS.
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct Command {
     pub head: String,
     pub codec: String,
@@ -84,6 +98,7 @@ impl Barcode {
             _ => img,
         };
         Ok(Symbol {
+            original: self,
             modules,
             caption,
             resolved,
@@ -149,6 +164,7 @@ fn zpl(kind: Barcode, p: Placement, reverse: bool) -> Result<Parts> {
         module: m,
         angle,
         bar_height: h,
+        ..
     } = p;
     let r = ["N", "R", "I", "B"][usize::from(angle / 90)];
     let mut head = format!("^FO{x},{y}");
@@ -191,6 +207,7 @@ fn tspl(kind: Barcode, p: Placement, w: u32, height: u32) -> Result<Parts> {
         module: m,
         angle: r,
         bar_height: h,
+        ..
     } = p;
     let (head, codec, tail) = match kind {
         Qr(level) => (
@@ -246,6 +263,7 @@ fn epl(kind: Barcode, p: Placement) -> Result<Parts> {
         module: m,
         angle,
         bar_height: h,
+        ..
     } = p;
     let r = angle / 90;
     let cmd = match kind {
@@ -282,6 +300,7 @@ fn cpcl(kind: Barcode, p: Placement) -> Result<Parts> {
         module: m,
         angle,
         bar_height: h,
+        ..
     } = p;
     let op = if angle == 0 { "BARCODE" } else { "VBARCODE" };
     let (head, codec, end) = match kind {
@@ -334,6 +353,7 @@ fn dpl(kind: Barcode, p: Placement, target: Target) -> Result<Parts> {
         module: m,
         angle,
         bar_height: h,
+        ..
     } = p;
     let (typ, c, d, bar_h, options, codec) = match kind {
         Qr(level) => ("W1D", m, m, 0, format!("{level:?}A,"), "line".to_owned()),

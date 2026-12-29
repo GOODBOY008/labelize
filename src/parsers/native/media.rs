@@ -15,6 +15,7 @@ pub enum Media {
 
 /// Wrap fields in this prologue and terminator. Bitmap or download data is
 /// inserted *between* these commands (DPL downloads precede the prologue).
+#[non_exhaustive]
 pub struct PageCommands {
     pub start: String,
     pub end: &'static str,
