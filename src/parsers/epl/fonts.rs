@@ -20,7 +20,7 @@ pub fn epl_font_size(font_num: i32) -> (i32, i32) {
 
 /// Body width, cell height and character advance in printer dots. Use
 /// the published characters per inch to include the separator columns.
-pub(super) fn text_cell(id: i32, dpmm: i32) -> (i32, i32, i32) {
+pub(crate) fn text_cell(id: i32, dpmm: i32) -> (i32, i32, i32) {
     if dpmm >= 12 {
         let (w, h) = match id {
             2 => (16, 28),

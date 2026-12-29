@@ -216,3 +216,29 @@ fn commands_use_actual_geometry_and_never_interpolate_a_sample() {
         }
     ));
 }
+
+#[test]
+fn resident_fonts_use_verified_ids_native_cells_and_separator_widths() {
+    for (lang, id, dpmm, advance, cell) in [
+        (Epl, "1", 8, 10, 12),
+        (Epl, "1", 12, 12, 20),
+        (Tspl, "6", 12, 14, 19),
+        (Cpcl, "0", 8, 8, 9),
+        (Cpcl, "7", 12, 12, 24),
+        (Dpl, "1", 12, 13, 19),
+        (Dpl, "2", 8, 12, 18),
+    ] {
+        let t = Target::new(lang, dpmm, 480).unwrap();
+        let font = t.font(id, false).unwrap();
+        let e = font.measure("AB", cell, false).unwrap();
+        assert_eq!((e.width, e.height, e.factor), (2 * advance, cell, 1));
+        assert!(t.font("unsupported", false).is_err());
+        assert!(t.font(id, true).is_err());
+        assert!(font.measure("A\nB", cell, false).is_err());
+    }
+    let chinese = Target::new(Cpcl, 8, 480)
+        .unwrap()
+        .font("GBUNSG24.CPF", true)
+        .unwrap();
+    assert_eq!(chinese.measure("A保B温", 24, false).unwrap().width, 72);
+}
