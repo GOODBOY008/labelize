@@ -22,8 +22,16 @@ fn linear_pitch_and_quiet_space_are_charged_once() {
         (normal.x, normal.y, normal.module, normal.bar_height),
         (64, 80, 2, 68)
     );
+    assert_eq!((normal.ink.left, normal.ink.right), (97, 382));
+    assert_eq!((normal.with_quiet.left, normal.with_quiet.right), (64, 403));
     let vertical = cpcl.place(Ean13, ink(Rotated270), 3).unwrap();
     assert_eq!((vertical.x, vertical.y, vertical.angle), (97, 398, 270));
+    assert_eq!(
+        (vertical.with_quiet.top, vertical.with_quiet.bottom),
+        (59, 398)
+    );
+    assert_eq!((vertical.ink.right, vertical.ink.bottom), (177, 365));
+    assert_eq!(Ean13.symmetric_quiet(), 11);
     let narrow = cpcl.place(Code128, ink(Normal), 1).unwrap();
     assert_eq!(narrow.module, 0);
     assert!(cpcl
@@ -53,6 +61,19 @@ fn bottom_left_follows_the_rotated_field() {
         assert_eq!(field.bar_height, 85);
     }
     let printer = Target::new(Dpl, 12, 800).unwrap();
+    let near_edge = printer
+        .place(
+            Ean13,
+            InkBox {
+                x: 3,
+                y: 1,
+                ..ink(Normal)
+            },
+            3,
+        )
+        .unwrap();
+    assert_eq!(near_edge.ink.left, 4);
+    assert_eq!(near_edge.with_quiet.left, -29);
     assert!(printer
         .module(DataMatrix { rectangular: false }, 4, false)
         .is_err());

@@ -1,6 +1,7 @@
 //! Planning native printer fields in dots. The caller selects a physical
 //! target and positions the ink. Language rules translate it to a device
 //! anchor, dot pitch and bar height. Input printer programs are never edited.
+mod bounds;
 mod commands;
 mod fonts;
 mod media;
@@ -9,6 +10,7 @@ use crate::drawers::renderer::field_anchor;
 use crate::elements::{barcode_qr::QrErrorCorrectionLevel, field_orientation::FieldOrientation};
 use crate::error::Result;
 use crate::{LabelizeError, Language};
+pub use bounds::Bounds;
 pub use commands::{Command, Symbol};
 pub use fonts::{ResidentFont, TextExtent};
 pub use media::{Media, PageCommands};
@@ -59,12 +61,17 @@ pub struct Target {
 /// Native command parameters. DPL uses tenths of a millimetre for its
 /// column, row and linear height. Its module units depend on symbology.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct Placement {
     pub x: u32,
     pub y: u32,
     pub module: u32,
     pub bar_height: u32,
     pub angle: u16,
+    /// Planned ink after rotation and quantization to native device units.
+    pub ink: Bounds,
+    /// Ink plus the required or recommended blank margins, in output dots.
+    pub with_quiet: Bounds,
 }
 
 impl Barcode {
@@ -250,7 +257,10 @@ impl Target {
                 _ => {}
             }
         }
+        let (ink, with_quiet) = self.bounds(ink, kind, module, (x, y, bar_height, guard));
         Ok(Placement {
+            ink,
+            with_quiet,
             x,
             y,
             module: pitch,
