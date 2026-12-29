@@ -5,6 +5,7 @@ Usage: python3 .github/scripts/studio_contract.py ../labelize-studio
 The second repository's dependency pin and lockfile remain untouched.
 """
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -28,8 +29,9 @@ def adapter_copy(studio, dest, version):
     for name in ("Cargo.toml", "Cargo.lock"):
         shutil.copyfile(studio / name, dest / name)
     for name in ("crates", "vendor", "examples", "scripts"):
-        shutil.copytree(studio / name, dest / name, ignore=shutil.ignore_patterns(
-            ".git", "target", "__pycache__", ".codegraph"))
+        # Give the disposable sources fresh mtimes even for archived adapters.
+        shutil.copytree(studio / name, dest / name, copy_function=shutil.copy,
+                        ignore=shutil.ignore_patterns(".git", "target", "__pycache__", ".codegraph"))
     path = dest / "crates/engine/Cargo.toml"
     manifest = path.read_text(encoding="utf8")
     pin = tomllib.loads(manifest)["dependencies"]["labelize"]["version"]
@@ -47,6 +49,11 @@ def adapter_copy(studio, dest, version):
 def run(studio):
     version = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf8"))["package"]["version"]
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target/studio-contract")).resolve()
+    # Cargo can reuse a newer same-version workspace binary from another
+    # checkout. Keep the warm in-tree CI target and isolate shared targets.
+    if not target.is_relative_to(ROOT):
+        key = hashlib.sha256(os.fsencode(ROOT) + b"\0" + os.fsencode(studio)).hexdigest()[:16]
+        target /= f"studio-contract-{key}"
     env = dict(os.environ, CARGO_TARGET_DIR=str(target))
     env.pop("LABELIZE_ENGINE_REVISION", None)
     subprocess.run(["cargo", "build", "--locked", "--features", "serve,vector", "--bin", "labelize"],
