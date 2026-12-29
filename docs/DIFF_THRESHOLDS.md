@@ -50,6 +50,13 @@ For `dpduk`, the [Code 128 test](../tests/e2e_golden.rs) also decodes the
 original capture and compares the printed bars and quiet zones dot for dot
 after undoing the feed direction. The page tolerance only applies to the
 page score. It cannot hide a mismatch in the barcode strip.
+The [routing test](../testdata/layout-display/README.md#dpd-uk-routing-fields)
+requires 16 separate characters before `Service` and five in `75T00`.
+Each edge of the ink bounds must be within eight and four dots of the
+Go capture respectively. The [ink count](../testdata/layout-display/README.md#dpd-uk-stroke-weight)
+must stay within 10% of the original in each field. The regular face
+had only 58% of the original ink. These checks run on both PNG modes
+with the vector feature enabled.
 
 ### Layout and transforms
 

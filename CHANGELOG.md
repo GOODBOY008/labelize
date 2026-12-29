@@ -21,6 +21,11 @@ for page images, decoded values and reference sources.
   PDF417 or MicroPDF417 location, including exclusion.
 - EPL `ZB` now turns the printed sheet 180°. Use `ZT` for an upright job.
   `N` retains the reference point and `R` resets the previous print width.
+- The DPD UK sample prints the full `FR-EXP-0100-TST0` and `75T00` codes
+  clear of the Service heading. Its Code 128 data matches the archived
+  capture. EPL fonts 1–4 use a heavier face in tall cells without changing
+  their pitch. The default plain zero keeps its outer stroke at narrow
+  sizes and its white ink on black PDF backgrounds.
 - TSPL applies `SHIFT` at print time. QR alignment keeps all nine `A12`
   symbols visible in the grid example, up from four. Centered PDF417 fields
   rotate counterclockwise and `U` can print a separate caption.

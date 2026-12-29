@@ -23,7 +23,7 @@ use crate::elements::line_color::LineColor;
 use crate::elements::maxicode::{Maxicode, MaxicodeWithData};
 use crate::elements::reverse_print::ReversePrint;
 use crate::elements::text_field::TextField;
-use crate::elements::text_flow::{TextDirection, TextFlow, TextOrigin};
+use crate::elements::text_flow::{TextCell, TextDirection, TextFlow, TextOrigin};
 
 // EPL Programming Guide, q/Q/R (pp. 137–143). Media settings belong to
 // the job, not to the image buffer cleared by N or consumed by P.
@@ -375,6 +375,14 @@ impl EplParser {
                 cursor = next_cursor;
                 continue;
             }
+            // The resident Latin zero is plain by default. The embedded
+            // mono face uses a dot to distinguish the marked variant.
+            // oR changes subsequent fields, including across a buffer clear.
+            if matches!(line, "oR0" | "oR" | "o") {
+                settings.marked_zero = line == "oR0" && !settings.marked_zero;
+                cursor = next_cursor;
+                continue;
+            }
             if let Some(space) = line.strip_prefix('i') {
                 if let Ok(n @ 0..=9) = space.trim().parse() {
                     settings.asian_spacing = n;
@@ -619,6 +627,11 @@ fn parse_epl_text(
             (24, 26, 24, FontFace::BitmapMono)
         } else if asian {
             (base_w, base_h, advance, FontFace::BitmapSquare)
+        } else if matches!(font_num, 1..=4) && v_mult >= 3 * h_mult {
+            // In very tall cells the regular substitute loses almost
+            // half the stem width. The wide bold face includes the gap
+            // in its side bearings, so fit it to one complete advance.
+            (advance, base_h, advance, FontFace::BitmapBoldWide)
         } else {
             (base_w, base_h, advance, FontFace::BitmapMono)
         };
@@ -641,6 +654,15 @@ fn parse_epl_text(
         output.push(LabelElement::Text(TextField {
             flow: TextFlow {
                 origin: TextOrigin::TopLeft,
+                cell: (face == FontFace::BitmapBoldWide).then(|| {
+                    let cap = cell_height as f32 * 0.75;
+                    TextCell {
+                        cap_height: cap,
+                        baseline: cap,
+                        proportional_unit: 0.,
+                        uppercase_ocr: false,
+                    }
+                }),
                 // EPL guide, A, example 6. The field supplies its own
                 // black rectangle under the white lettering.
                 // Allow a matrix row on either side of the ink. Scale
@@ -661,6 +683,7 @@ fn parse_epl_text(
                 name: font_num.to_string(),
                 face,
                 advance_mult: f64::from(pitch) / f64::from(w),
+                dedot_zero: matches!(font_num, 1..=4) && !settings.marked_zero,
                 width: f64::from(w * h_mult),
                 height: f64::from(cell_height),
                 orientation,

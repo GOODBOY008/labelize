@@ -34,38 +34,18 @@ macro_rules! golden_test {
 include!("golden/labels.rs");
 include!("golden/unit.rs");
 
-#[test]
-fn golden_dpduk_code128_matches_the_upright_capture_dot_for_dot() {
-    use image::imageops::{crop_imm, rotate180};
+fn dpduk_prints() -> impl Iterator<Item = (labelize::OutputMode, image::GrayImage)> {
     use labelize::{render_png_with_output, Language, OutputMode, OutputOptions, RenderOptions};
-    use rxing::{helpers::detect_in_luma, BarcodeFormat};
 
-    // The whole-page limit allows for differences between resident fonts.
-    // The 200 bar rows, both quiet zones and one blank row on each edge
-    // must agree exactly, including the encoded data and check symbol.
-    let strip = |image: &image::GrayImage| crop_imm(image, 0, 549, 813, 202).to_image();
-    let reference = strip(
-        &image::open("testdata/labels/dpduk.png")
-            .unwrap()
-            .into_luma8(),
-    );
-    let decoded = detect_in_luma(
-        reference.as_raw().clone(),
-        reference.width(),
-        reference.height(),
-        Some(BarcodeFormat::CODE_128),
-    )
-    .unwrap();
-    assert_eq!(decoded.getText(), "%007500122001234567890101901");
-
-    let src = include_bytes!("../testdata/labels/dpduk.epl");
-    for mode in [
+    [
         OutputMode::Raster,
         #[cfg(feature = "vector")]
         OutputMode::Vector,
-    ] {
+    ]
+    .into_iter()
+    .map(|mode| {
         let png = render_png_with_output(
-            src,
+            include_bytes!("../testdata/labels/dpduk.epl"),
             RenderOptions {
                 language: Some(Language::Epl),
                 width_mm: Some(101.625),
@@ -81,10 +61,87 @@ fn golden_dpduk_code128_matches_the_upright_capture_dot_for_dot() {
         .unwrap();
         let printed = image::load_from_memory(&png.bytes).unwrap().into_luma8();
         // ZB rotates the printed sheet. The saved reference precedes it.
-        assert!(
-            strip(&rotate180(&printed)) == reference,
-            "DPD UK Code 128 ({mode:?})"
-        );
+        (mode, image::imageops::rotate180(&printed))
+    })
+}
+
+#[test]
+fn golden_dpduk_code128_matches_the_upright_capture_dot_for_dot() {
+    use rxing::{helpers::detect_in_luma, BarcodeFormat};
+
+    // The whole-page limit allows for differences between resident fonts.
+    // The 200 bar rows, both quiet zones and one blank row on each edge
+    // must agree exactly, including the encoded data and check symbol.
+    let strip =
+        |image: &image::GrayImage| image::imageops::crop_imm(image, 0, 549, 813, 202).to_image();
+    let reference = strip(
+        &image::open("testdata/labels/dpduk.png")
+            .unwrap()
+            .into_luma8(),
+    );
+    let decoded = detect_in_luma(
+        reference.as_raw().clone(),
+        reference.width(),
+        reference.height(),
+        Some(BarcodeFormat::CODE_128),
+    )
+    .unwrap();
+    assert_eq!(decoded.getText(), "%007500122001234567890101901");
+    for (mode, page) in dpduk_prints() {
+        assert!(strip(&page) == reference, "DPD UK Code 128 ({mode:?})");
+    }
+}
+
+#[test]
+fn golden_dpduk_routing_fields_fit_beside_service_and_above_the_bars() {
+    let reference = image::open("testdata/labels/dpduk.png")
+        .unwrap()
+        .into_luma8();
+    // These two lines have no spaces. A blank column separates each
+    // character. Also check ink coverage so a correctly positioned but
+    // very thin substitute cannot pass on the whole-page score alone.
+    for (mode, page) in dpduk_prints() {
+        for (text, x, y, end_x, end_y, tolerance) in [
+            ("FR-EXP-0100-TST0", 130, 386, 735, 471, 8),
+            ("75T00", 669, 465, 813, 539, 4),
+        ] {
+            let measure = |image: &image::GrayImage| {
+                let mut bounds = [end_x, end_y, x, y];
+                let mut count = 0;
+                let mut pixels = 0_u32;
+                let mut previous = false;
+                for col in x..end_x {
+                    let mut ink = false;
+                    for row in y..end_y {
+                        if image.get_pixel(col, row)[0] < 128 {
+                            ink = true;
+                            pixels += 1;
+                            bounds[0] = bounds[0].min(col);
+                            bounds[1] = bounds[1].min(row);
+                            bounds[2] = col + 1;
+                            bounds[3] = bounds[3].max(row + 1);
+                        }
+                    }
+                    count += usize::from(ink && !previous);
+                    previous = ink;
+                }
+                assert_eq!(count, text.len(), "{mode:?} {text}");
+                (bounds, pixels)
+            };
+            let (actual, ink) = measure(&page);
+            let (expected, target) = measure(&reference);
+            assert!(
+                ink.abs_diff(target) * 10 <= target,
+                "{mode:?} {text} ink {ink} vs {target} dots"
+            );
+            assert!(
+                actual
+                    .iter()
+                    .zip(expected)
+                    .all(|(&a, b)| a.abs_diff(b) <= tolerance),
+                "{mode:?} {text} {actual:?} vs {expected:?}"
+            );
+        }
     }
 }
 

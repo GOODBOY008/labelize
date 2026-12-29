@@ -39,45 +39,53 @@ pub(super) fn outline_placement(font: &FontRef, g: &text_layout::PlacedGlyph) ->
     )
 }
 
-pub(super) fn path(font: &FontRef, glyph: &text_layout::PlacedGlyph) -> Option<Path> {
-    let outline = font.outline(glyph.glyph.id)?;
-    let mut contours = Vec::<Vec<OutlineCurve>>::new();
-    let mut previous = None;
-    for curve in outline.curves {
-        let (start, end) = match curve {
-            OutlineCurve::Line(a, b) => (a, b),
-            OutlineCurve::Quad(a, _, c) => (a, c),
-            OutlineCurve::Cubic(a, _, _, d) => (a, d),
-        };
-        if previous != Some(start) {
-            contours.push(Vec::new());
+fn connected(a: &OutlineCurve, b: &OutlineCurve) -> bool {
+    let end = match a {
+        OutlineCurve::Line(_, p)
+        | OutlineCurve::Quad(_, _, p)
+        | OutlineCurve::Cubic(_, _, _, p) => p,
+    };
+    let start = match b {
+        OutlineCurve::Line(p, _)
+        | OutlineCurve::Quad(p, _, _)
+        | OutlineCurve::Cubic(p, _, _, _) => p,
+    };
+    end == start
+}
+
+/// The embedded mono zero has three contours, the outer stroke, the
+/// counter and a small central dot. Drop only the dot before scaling.
+/// In a narrow or tall cell the ink may never touch the pixel bounds,
+/// so a flood fill from the edges can erase the whole character.
+pub(super) fn outline(
+    font: &FontRef,
+    glyph: &text_layout::PlacedGlyph,
+) -> Option<ab_glyph::Outline> {
+    let mut outline = font.outline(glyph.glyph.id)?;
+    if glyph.dedot && glyph.glyph.id == font.glyph_id('0') {
+        let mut start = 0;
+        let mut contours = outline.curves.chunk_by(connected).map(|curves| {
+            let range = start..start + curves.len();
+            start = range.end;
+            (range, contour_area(curves))
+        });
+        if let (Some(a), Some(b), Some(c), None) = (
+            contours.next(),
+            contours.next(),
+            contours.next(),
+            contours.next(),
+        ) {
+            let (dot, _) = [a, b, c].into_iter().min_by(|a, b| a.1.total_cmp(&b.1))?;
+            outline.curves.drain(dot);
         }
-        contours.last_mut()?.push(curve);
-        previous = Some(end);
     }
-    // The substitute monospace zero has an outer contour, counter, and dot.
-    // Keep the existing size-dependent decision: at tiny sizes the dot can
-    // merge into the ring and the legacy consumer leaves it intact. When the
-    // old coverage test removes an island, remove its smallest contour here.
-    let remove_dot = glyph.dedot
-        && contours.len() == 3
-        && font
-            .outline_glyph(glyph.glyph.clone())
-            .is_some_and(|g| dedotted_pixels(&g).iter().any(|v| *v));
-    let dot = remove_dot
-        .then(|| {
-            contours
-                .iter()
-                .enumerate()
-                .min_by(|(_, a), (_, b)| contour_area(a).total_cmp(&contour_area(b)))
-                .map(|(i, _)| i)
-        })
-        .flatten();
+    Some(outline)
+}
+
+pub(super) fn path(font: &FontRef, glyph: &text_layout::PlacedGlyph) -> Option<Path> {
+    let outline = outline(font, glyph)?;
     let mut builder = PathBuilder::new();
-    for (index, contour) in contours.iter().enumerate() {
-        if dot == Some(index) {
-            continue;
-        }
+    for contour in outline.curves.chunk_by(connected) {
         for (n, curve) in contour.iter().enumerate() {
             let start = match curve {
                 OutlineCurve::Line(a, _)
@@ -159,7 +167,7 @@ pub(super) fn visit(
                 })?;
                 continue;
             }
-            let Some(outline) = text_layout::raster_outline(&font, &g.glyph) else {
+            let Some(outline) = text_layout::raster_outline(&font, g) else {
                 continue;
             };
             let bounds = outline.px_bounds();
@@ -169,34 +177,27 @@ pub(super) fn visit(
                     "Glyph exceeds analysis bounds".into(),
                 ));
             }
-            text_layout::visit_glyph(
-                &outline,
-                g.x,
-                g.y,
-                g.dedot,
-                g.color[3],
-                |mut x, mut y, alpha| {
-                    if alpha == 0 {
+            text_layout::visit_glyph(&outline, g.x, g.y, g.color[3], |mut x, mut y, alpha| {
+                if alpha == 0 {
+                    return;
+                }
+                if let Some(buf) = &run.buffer {
+                    if !(0..i64::from(buf.width)).contains(&x)
+                        || !(0..i64::from(buf.height)).contains(&y)
+                    {
                         return;
                     }
-                    if let Some(buf) = &run.buffer {
-                        if !(0..i64::from(buf.width)).contains(&x)
-                            || !(0..i64::from(buf.height)).contains(&y)
-                        {
-                            return;
-                        }
-                        (x, y) = rotate_dot(x, y, buf.width, buf.height, buf.orientation);
-                        x += i64::from(buf.x);
-                        y += i64::from(buf.y);
-                    }
-                    if position.transform == FieldTransform::MirrorX {
-                        x = 2 * i64::from(position.x) - 1 - x;
-                    }
-                    let mut color = g.color;
-                    color[3] = alpha;
-                    put(x, y, color);
-                },
-            );
+                    (x, y) = rotate_dot(x, y, buf.width, buf.height, buf.orientation);
+                    x += i64::from(buf.x);
+                    y += i64::from(buf.y);
+                }
+                if position.transform == FieldTransform::MirrorX {
+                    x = 2 * i64::from(position.x) - 1 - x;
+                }
+                let mut color = g.color;
+                color[3] = alpha;
+                put(x, y, color);
+            });
         }
     }
     Ok(())

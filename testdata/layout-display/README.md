@@ -10,6 +10,10 @@ The left column uses [16abfeb](https://github.com/GOODBOY008/labelize/commit/16a
 The right column uses the same bytes, density, antialias setting and paper.
 Each pair shows the same crop. Open the sheet at full size to inspect the dots.
 
+The DPD UK sample has two separate checks using the original Go capture.
+See the [routing fields](#dpd-uk-routing-fields) and [Code 128](#dpd-uk-code-128)
+for the sample edits and individual measurements.
+
 ![Seven examples of origin, margin, rotation and reflection fixes](before-after.png)
 
 ## Reading the tables
@@ -246,11 +250,14 @@ error of the rightmost ink at column 41. A negative value means left of target.
 | DPL | 24 | −1 | −1 | 0 |
 
 Thirteen local renderer snapshots changed. Twelve include fixed-width text.
+Of those, `epl_text_cells` and `epl_text_pages` also use plain zeros.
 In the [TSPL text snapshot](../unit/tspl_text_styles.tspl) the page also moves
 down 10 dots. Correcting the pitch changes 912 pixels relative to that
 translation. In [DPL artwork](../unit/dpl_2d_graphics.dpl), moving only the
 two QR regions down 64 dots reproduces the new snapshot exactly. The DPL
-homepage example moves its QR down 32 dots. All five homepage previews
+homepage example moves its QR down 32 dots. In the EPL homepage
+preview only the centers of the three zeros in `000123` changed.
+All five homepage previews
 still decode to `000123` for both Code 128 and QR. The [vector snapshots](../vector/README.md)
 cover device pixels and PDFium output, including the reviewed paths in the
 TSPL reverse region and CPCL barcode overlap.
@@ -285,26 +292,85 @@ The HTML image uses bwip-js 4.11.4 with `bcid=code128`, `scale=2`,
 
 Against [0613087](https://github.com/GOODBOY008/labelize/commit/06130876bf34f8335db2cc58b26a4105adff678b),
 this input correction removes all 25,200 differing bar pixels in both PNG
-modes. The [whole-page raster score](../diffs/labels/epl/dpduk.png) goes
-from 5.287691% to 3.384803%. The [remaining differences](../diffs/labels/epl/dpduk_diff.png)
-are outside the bars. The [golden test](../../tests/e2e_golden.rs) undoes
+modes. At `d4a5ee5` the whole-page raster score fell from 5.287691%
+to 3.384803%. The [golden test](../../tests/e2e_golden.rs) undoes
 the printed page's `ZB` rotation and checks all 200 rows, both quiet zones
 and the adjacent blank rows exactly. The encoder, reference and page
 limit are unchanged.
 
+### DPD UK routing fields
+
+The two fields in the [EPL sample](../labels/dpduk.epl) exceeded the
+available width at the original 203 dpi pitch. The 16 cells of
+`FR-EXP-0100-TST0` used 768 dots, with only 673 left on the sheet.
+They covered `Service` and ran off the right edge. `75T00` needed 160
+dots in a 128-dot space. Its final zero disappeared.
+
+![DPD UK routing fields in the reference, before and after](dpduk-routing.png)
+
+The template now uses `A105,390,0,2,2,6,N` and `A645,472,0,3,1,4,N`.
+These select 24- and 14-dot advances, so the fields occupy 384 and
+70 dots. Both strings, the page origin and normal fixed-pitch clipping
+are unchanged. The [EPL guide](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/epl2-pm-en.pdf#page=44)
+gives the resident font sizes. EPL fonts 1–4 default to plain zeros.
+The renderer removes the substitute's center dot from the outline before
+scaling. This keeps the outer stroke intact even in a tall, narrow cell.
+
+| Upright region, left and top inclusive | Raster at `d4a5ee5` | Raster now | Vector PNG at `d4a5ee5` | Vector PNG now |
+| --- | ---: | ---: | ---: | ---: |
+| Route and Service (130, 386) to (813, 471) | 17,648 | 8,373 | 17,878 | 8,366 |
+| `75T00` (669, 471) to (813, 539) | 2,713 | 551 | 2,726 | 537 |
+| Code 128 and quiet zones | 0 | 0 | 0 | 0 |
+| Whole page | 3.384803% | 2.512977% | 3.452961% | 2.560408% |
+
+Counts use the carrier report's grayscale threshold of 32. The new
+[test](../../tests/e2e_golden.rs) also counts all 16 characters to the
+left of `Service` and all five in the shorter line. Each ink edge must
+be within eight and four dots of the reference respectively. Both strings
+remain searchable in vector PDF. The [current page](../diffs/labels/epl/dpduk.png)
+and [difference mask](../diffs/labels/epl/dpduk_diff.png) still show
+differences in outlines and character spacing outside the bars.
+
+### DPD UK stroke weight
+
+The first layout correction fit both strings using the regular face.
+They had only 58% of the reference ink. The preview now uses a bold
+monospace face for resident fonts 1–4 when the vertical multiplier is
+at least three times the horizontal multiplier. This is a substitute-font
+calibration. The advance stays fixed, including the gap. Other sizes
+keep their previous weight.
+
+![DPD UK reference, regular and bold at twice the original size](dpduk-weight.png)
+
+| Black pixels at 8 dots/mm | Go capture | Regular raster | Final raster | Final vector PNG |
+| --- | ---: | ---: | ---: | ---: |
+| `FR-EXP-0100-TST0` | 10,826 | 6,276 | 10,614 (98.0%) | 10,870 (100.4%) |
+| `75T00` | 1,856 | 1,073 | 1,839 (99.1%) | 1,919 (103.4%) |
+
+The [golden check](../../tests/e2e_golden.rs) measures the two codes
+separately, excluding the Service heading. It allows 10% variation from
+the reference ink count in each field. This catches thin text even when
+all the characters fit. [Rotation tests](../../tests/unit_text_cell_geometry.rs)
+also verify the pitch and mixed case at all four turns.
+
 ### Previous comparisons
 
-Of 285 existing report rows, 272 keep their scores, six improve and seven
-show a small increase. The DPD UK comparison includes the input correction
-above. Correcting the pitch also changes the placement of some substitute
-glyphs relative to the older captures. All 13 affected rows
-still pass their original limits. The following changes are in percentage points.
+Of 285 existing report rows, 268 keep their scores, ten improve and seven
+show a small increase. DPD UK includes the sample edits above. Correcting
+the pitch changes the placement of some substitute glyphs. The shared
+plain-zero correction reduces differences in four ZPL jobs. All 16
+affected rows with a limit still pass. `bitmap_font_advance` remains
+report-only. Changes are in percentage points.
 
 | Job | Before | After | Change | Limit |
 | --- | ---: | ---: | ---: | ---: |
-| [`dpduk`](../diffs/labels/epl/dpduk.png) | 5.290944% | 3.384803% | -1.906141 | 6.50% |
-| [`epl2_showcase`](../diffs/labels/epl/epl2_showcase.png) | 1.329185% | 1.346357% | +0.017172 | 2.00% |
+| [`dpduk`](../diffs/labels/epl/dpduk.png) | 5.290944% | 2.512977% | -2.777967 | 6.50% |
+| [`epl2_showcase`](../diffs/labels/epl/epl2_showcase.png) | 1.329185% | 1.344087% | +0.014902 | 2.00% |
+| [`bitmap_font_advance`](../diffs/unit/zpl/bitmap_font_advance.png) | 1.043468% | 1.036584% | -0.006884 | — |
+| [`fb_bitmap_line_pitch`](../diffs/unit/zpl/fb_bitmap_line_pitch.png) | 1.870663% | 1.870057% | -0.000606 | 3.00% |
+| [`text_box_pitch`](../diffs/unit/zpl/text_box_pitch.png) | 2.846805% | 2.845519% | -0.001286 | 3.00% |
 | [`text_ft_auto_pos`](../diffs/unit/zpl/text_ft_auto_pos.png) | 0.433606% | 0.335038% | -0.098568 | 2.50% |
+| [`text_named_ocr`](../diffs/unit/zpl/text_named_ocr.png) | 2.685376% | 2.679324% | -0.006052 | 2.80% |
 | [`tspl_real_drybox`](../diffs/unit/tspl/tspl_real_drybox.png) | 6.755000% | 6.732813% | -0.022187 | 8.50% |
 | [`tspl_real_probe_full`](../diffs/unit/tspl/tspl_real_probe_full.png) | 10.908854% | 10.897812% | -0.011042 | 12.50% |
 | [`tspl_real_probe_text`](../diffs/unit/tspl/tspl_real_probe_text.png) | 0.535625% | 0.535000% | -0.000625 | 2.00% |

@@ -209,15 +209,8 @@ impl TextLayout {
         for (face, glyphs) in self.fonts.runs(&self.glyphs) {
             let font = FontRef::try_from_slice(face.ttf_data()).map_err(|e| e.to_string())?;
             for placed in glyphs {
-                if let Some(outline) = raster_outline(&font, &placed.glyph) {
-                    blit_glyph(
-                        canvas,
-                        placed.color,
-                        &outline,
-                        placed.x,
-                        placed.y,
-                        placed.dedot,
-                    );
+                if let Some(outline) = raster_outline(&font, placed) {
+                    blit_glyph(canvas, placed.color, &outline, placed.x, placed.y);
                 }
             }
         }
@@ -616,7 +609,7 @@ impl ResidentMetrics {
         // substitute's nominal width ratio can miss the next cell by
         // several dots on long rows. Field fonts retain their calibrated
         // advances. Keep the separator in the advance multiplier.
-        if face == FontFace::BitmapMono
+        if matches!(face, FontFace::BitmapMono | FontFace::BitmapBoldWide)
             && face == text.font.face
             && text.flow.origin != TextOrigin::Field
         {
@@ -2053,9 +2046,10 @@ fn draw_justified_line(
 /// zero, leaving an unbalanced winding count in all subsequent rows.
 pub(super) fn raster_outline(
     font: &FontRef,
-    glyph: &ab_glyph::Glyph,
+    placed: &PlacedGlyph,
 ) -> Option<ab_glyph::OutlinedGlyph> {
-    let mut outline = font.outline(glyph.id)?;
+    let mut outline = glyphs::outline(font, placed)?;
+    let glyph = &placed.glyph;
     let scale = font.as_scaled(glyph.scale).scale_factor();
     let bounds = outline.px_bounds(scale, glyph.position);
     let offset = glyph.position.x - bounds.min.x;
@@ -2072,11 +2066,10 @@ fn blit_glyph(
     g: &ab_glyph::OutlinedGlyph,
     x: i32,
     y: i32,
-    dedot: bool,
 ) {
     use image::Pixel;
     let (cw, ch) = (canvas.width() as i32, canvas.height() as i32);
-    visit_glyph(g, x, y, dedot, color[3], |px, py, a| {
+    visit_glyph(g, x, y, color[3], |px, py, a| {
         if (0..i64::from(cw)).contains(&px) && (0..i64::from(ch)).contains(&py) {
             let mut pixel = *canvas.get_pixel(px as u32, py as u32);
             let src = Rgba([color[0], color[1], color[2], a]);
@@ -2092,28 +2085,13 @@ pub(super) fn visit_glyph(
     g: &ab_glyph::OutlinedGlyph,
     x: i32,
     y: i32,
-    dedot: bool,
     alpha: u8,
     mut visit: impl FnMut(i64, i64, u8),
 ) {
     let bb = g.px_bounds();
     let x_shift = i64::from(x) + bb.min.x.round() as i64;
     let y_shift = i64::from(y) + bb.min.y.round() as i64;
-    // Which pixels to drop: when de-dotting a bitmap-font zero, ink not
-    // connected to the raster border is skipped entirely (see
-    // `dedotted_pixels`). Computed once as a coverage grid.
-    let dropped = if dedot {
-        Some(dedotted_pixels(g))
-    } else {
-        None
-    };
-    let raster_w = dropped_w(&bb);
     g.draw(|gx, gy, gv| {
-        if let Some(dropped) = &dropped
-            && dropped[(gy as usize) * raster_w + gx as usize]
-        {
-            return;
-        }
         let px = i64::from(gx) + x_shift;
         let py = i64::from(gy) + y_shift;
         let gv = gv.clamp(0.0, 1.0);

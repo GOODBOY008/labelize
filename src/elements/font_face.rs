@@ -30,7 +30,7 @@ pub enum FontFace {
     /// Fixed-cell monospace substitute, bold, no lowercase glyphs — input is
     /// uppercased (ZPL font B: 9-dot advance, full-height caps).
     BitmapBold,
-    /// Wide bold monospace face retained for callers that select it directly.
+    /// Wide bold monospace face that preserves mixed case in tall cells.
     BitmapBoldWide,
     /// Resident bitmap matrices with proportional metrics (ZPL P–V).
     ResidentBitmap,

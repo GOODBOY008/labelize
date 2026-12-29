@@ -18,6 +18,7 @@ from verify_pdf import OUTPUT, check_searchable
 
 CASES = {
     "bold": "SAVE17", "fit": "PRICE49", "shrink": "ROAST", "mixed": "Māket", "column": "有机绿茶",
+    "route": "FR-EXP-0100-TST0", "route-reverse": "75T00",
     "h": "FIELDGAP", "r": "REVERSE", "v": "VERTICAL",
     "shaped-r": "REVERSE", "shaped-v": "VERTICAL",
     "r-block": "REVERSE", "r-wrapped": "REVERSE",
@@ -64,7 +65,13 @@ class FieldParameterPdf(unittest.TestCase):
             self.assertEqual(len(summary["pages"]), 1)
             page = summary["pages"][0]
             self.assertGreater(page["painted_text_runs"], 0, "native painting text required")
-            self.assertEqual(page["nonpainting_text_runs"], 0, "hidden text is not a substitute")
+            if name in ("route", "route-reverse"):
+                # The resident zero needs a corrected outline and a searchable
+                # character. Its neighbors must keep their native ink.
+                self.assertEqual(page["nonpainting_text_runs"], text.count("0"))
+                self.assertEqual(page["painted_text_runs"], len(text) - text.count("0"))
+            else:
+                self.assertEqual(page["nonpainting_text_runs"], 0, "hidden text is not a substitute")
             self.assertEqual(page["image_draws"], 0, "text-only probe must not rasterize")
             self.assertTrue(page["fonts"], "used native fonts required")
             # inspect_pdf validates embedding and ToUnicode for every USED font,
@@ -143,6 +150,11 @@ class FieldParameterPdf(unittest.TestCase):
 
     def test_asian_column_keeps_its_reading_order(self):
         self.verify_flow("column")
+
+    def test_plain_zeros_keep_search_and_reverse_ink(self):
+        for name in ("route", "route-reverse"):
+            with self.subTest(name=name):
+                self.verify_flow(name)
 
     def test_rotated_epl_backings_do_not_bleed_one_device_pixel(self):
         path = OUTPUT / "field-parameter-reverse-column.pdf"

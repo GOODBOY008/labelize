@@ -96,7 +96,9 @@ PDF417 symbols use independent encoders. Compare decoded samples if the PNG
 compressor differs. No Labelize output is used to generate these references.
 
 Thirteen local renderer snapshots changed. The corrected pitch affects
-eleven `*_text_*` examples and `tspl_shipping`. In `tspl_text_styles`,
+eleven `*_text_*` examples and `tspl_shipping`. Two of these, `epl_text_cells`
+and `epl_text_pages`, also use plain zeros in the resident Latin faces.
+In `tspl_text_styles`,
 `SHIFT` first moves the page down 10 dots. Correcting the pitch changes
 912 pixels relative to that translation. Moving only the two QR rectangles
 in `dpl_2d_graphics` down 64 dots reproduces the new image exactly.
@@ -347,7 +349,7 @@ and enforced limits. See [comparison rules](DIFF_THRESHOLDS.md) for details.
 | `dhlparceluk` | DHL Parcel UK production | captured (anonymized) |
 | `dhlparcelit` | DHL Parcel Italy production | captured (anonymized) |
 | `dhlecommercetr` | DHL eCommerce Türkiye production | captured (anonymized) |
-| `dpduk.epl` | DPD UK production (EPL) | Anonymized. The EPL, CLP and HTML samples use the Code 128 data and grouped caption from the original upright [Go capture](../testdata/labels/dpduk.png). |
+| `dpduk.epl` | DPD UK production (EPL) | Anonymized. The EPL, CLP and HTML samples use the Code 128 data and grouped caption from the original upright [Go capture](../testdata/labels/dpduk.png). The [EPL routing fields](../testdata/layout-display/README.md#dpd-uk-routing-fields) use smaller fixed-width cells to keep both codes on the label. The capture is unchanged. |
 | `pnldpd` | DPD pipeline production | captured (anonymized) |
 | `dpdpl` | DPD Poland production | captured (anonymized) |
 | `glscz`, `glsdk_return` | GLS CZ/DK production | captured (anonymized) |

@@ -8,7 +8,7 @@ probe and PDF structural baselines extend that coverage without changing the
 original images. They preserve the reviewed implementation; they are not new
 printer-vendor reference images.
 
-The layout change based on `16abfeb` refreshes 18 local images at 1×
+The layout change based on `16abfeb` refreshes 20 local images at 1×
 and 3×. In the FedEx scene PNGs 94 and 26,586 pixel values change,
 respectively. Each is now the exact 180° rotation of the same scene
 with `^PON`. PDF output for this case is unchanged. The two EPL showcase
@@ -17,10 +17,22 @@ also change with `ZB`. In the DPL 2D case translating only the two QR
 regions down by 64 source dots reproduces all four new PNG and PDFium
 baselines exactly. Fixed-width text changes the EPL showcase, TSPL real
 probe and CPCL manual examples. The latter two account for eight of the
-updated images. The PDF structure expectations change only for two
-pixel-defined regions. The TSPL reverse block uses 102 rectangles instead
-of 104. The CPCL text overlapping UPC-A uses 50 instead of 49. Both keep
-the same fonts, painted text counts, page sizes and decoded payload sets. See [independent layout checks](../../docs/TEST_CORPUS.md#layout-and-transform-fixtures).
+updated images. Two pixel-defined regions change their rectangle counts.
+The TSPL reverse block uses 102 rectangles instead of 104. The CPCL text
+overlapping UPC-A uses 50 instead of 49. Both keep
+the same fonts, painted text counts, page sizes and decoded payload sets.
+
+In the EPL showcase, the PDF draws ten plain zeros as outlines. Of the
+325 text runs, ten supply search text for those zeros and 315 paint ink.
+Viewer tests search for `2026-0906-0417` and `010-0100` across the
+corrected digits. All seven barcode payloads still decode at both scales.
+
+The remaining two PDFium images cover `100200` in `unicode-text`. Its
+`1` and `2` now use native painted text beside the four corrected zeros.
+The field keeps all six searchable characters and both scene PNGs.
+The [field probes](../../e2e/vector/test_field_parameters.py) also
+compare a tall EPL code and white digits on black in PDFium and Poppler.
+See [independent layout checks](../../docs/TEST_CORPUS.md#layout-and-transform-fixtures).
 
 The graphics update based on `1a074db` replaces polygon approximations
 with shared cubic paths for circles, ellipses and rounded boxes. The

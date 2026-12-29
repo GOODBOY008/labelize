@@ -72,5 +72,5 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 
 | Fixture | Result | Diff | Limit | Rendered | Reference | Images |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
-| [dpduk.epl](../../labels/dpduk.epl) | PASS | 3.384803% | 6.50% | 813x1626 | [813x1626](../../labels/dpduk.png) | [Pair](epl/dpduk.png) · [Mask](epl/dpduk_diff.png) |
-| [epl2_showcase.epl](../../labels/epl2_showcase.epl) | PASS | 1.346357% | 2.00% | 813x1626 | [813x1626](../../labels/epl2_showcase.png) | [Pair](epl/epl2_showcase.png) · [Mask](epl/epl2_showcase_diff.png) |
+| [dpduk.epl](../../labels/dpduk.epl) | PASS | 2.512977% | 6.50% | 813x1626 | [813x1626](../../labels/dpduk.png) | [Pair](epl/dpduk.png) · [Mask](epl/dpduk_diff.png) |
+| [epl2_showcase.epl](../../labels/epl2_showcase.epl) | PASS | 1.344087% | 2.00% | 813x1626 | [813x1626](../../labels/epl2_showcase.png) | [Pair](epl/epl2_showcase.png) · [Mask](epl/epl2_showcase_diff.png) |

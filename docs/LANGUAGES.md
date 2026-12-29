@@ -128,6 +128,21 @@ A rotation leaves the first cell's
 top left at the specified origin. Font 5 uses capitals. Use fonts 6
 and 7 for digits.
 
+Fonts 1–4 use a plain zero by default. `oR0` toggles the marked form
+for subsequent fields, including after `P1` and `N`. `oR` or `o` resets
+the choice. The preview uses the embedded font's center dot for the
+printer's slash and keeps this setting within one job.
+[Zebra EPL guide, p. 129](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/epl2-pm-en.pdf#page=129)
+
+Allow for the gap after each character when sizing a field. At 203 dpi,
+font 4 with 3× horizontal magnification advances 48 dots per character.
+A 16-character code needs 768 dots. The [DPD UK sample](../testdata/layout-display/README.md#dpd-uk-routing-fields)
+uses font 2 at 2× horizontally to fit the same text in 384 dots.
+For fonts 1–4, the preview uses a bold monospace substitute when the
+vertical multiplier is at least three times the horizontal multiplier.
+The side bearings fit inside the existing pitch. This is a rendering
+approximation for tall text, with no change to the printer commands.
+
 Use `I7` for national substitutions and `I8` for a DOS or Windows
 page. With Asian fonts 8 and 9, rotations 4–7 stack upright characters
 first and then turn the column by 0°, 90°, 180° or 270°. `i3` adds

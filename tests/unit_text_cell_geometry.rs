@@ -446,6 +446,52 @@ fn cpcl_alignment_preserves_the_entire_line_and_falls_back_on_invalid_ranges() {
 }
 
 #[test]
+fn epl_tall_latin_cells_keep_mixed_case_and_advance_in_each_direction() {
+    for &mode in MODES {
+        for (font, sx, sy, pitch) in [(1, 1, 3, 10), (2, 2, 6, 24), (3, 1, 4, 14), (4, 3, 9, 48)] {
+            for (turn, dx, dy) in [(0, 1, 0), (1, 0, 1), (2, -1, 0), (3, 0, -1)] {
+                let print = |x, y, text: &str| {
+                    let sample = format!("N\nA{x},{y},{turn},{font},{sx},{sy},N,\"{text}\"\nP1\n");
+                    page(Language::Epl, &sample, mode)
+                };
+                let a = print(240, 240, "   n0");
+                let b = print(240 + dx * 3 * pitch, 240 + dy * 3 * pitch, "n0");
+                assert!(a == b, "{mode:?} font {font}, turn {turn}");
+                assert!(a != print(240, 240, "   N0"));
+            }
+        }
+    }
+}
+
+#[test]
+fn epl_route_numbers_use_plain_zeros_without_changing_the_character_pitch() {
+    // The default zero is unmarked. oR0 switches to the marked variant.
+    // The setting survives N and P but is local to the print job.
+    let job = "N\nA30,45,0,2,2,6,N,\"0100\"\noR0\nP1\n\
+               N\nA30,45,0,3,1,4,N,\"75T00\"\noR0\nA30,140,0,3,1,4,N,\"75T00\"\n\
+               oR0\noR\nA30,235,0,4,1,2,N,\"04\"\nP1\n";
+    let text = fields(Language::Epl, job, 8);
+    assert_eq!(text.len(), 4);
+    assert!(text[0].font.dedot_zero);
+    assert!(!text[1].font.dedot_zero);
+    assert!(text[2].font.dedot_zero && text[3].font.dedot_zero);
+    assert_eq!(text[1].text, text[2].text);
+    for &mode in MODES {
+        for matrix in ["1,3,6", "2,2,6", "3,1,4", "4,2,3"] {
+            let print = |option: &str| {
+                let src = format!("N\n{option}A30,45,0,{matrix},N,\"00\"\nP1\n");
+                page(Language::Epl, &src, mode)
+            };
+            let plain = print("");
+            let marked = print("oR0\n");
+            assert_eq!(bounds(&plain), bounds(&marked), "{mode:?} {matrix}");
+            assert!(plain != marked, "{mode:?} {matrix}");
+            assert!(plain == print("oR0\noR0\n"));
+        }
+    }
+}
+
+#[test]
 fn epl_reverse_uses_the_rotated_cell_background_and_knocks_out_glyphs() {
     for &mode in MODES {
         for (r, expected) in [

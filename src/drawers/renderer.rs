@@ -35,14 +35,12 @@ pub(crate) mod text_layout;
 static FONT_ZERO: &[u8] = crate::assets::FONT_ZERO_SUBSTITUTE;
 static FONT_DEJAVU_MONO: &[u8] = crate::assets::FONT_DEJAVU_SANS_MONO;
 
-/// Substitute-face layout knobs for one text field, derived from the ZPL font
-/// name and threaded through the pen walks (this supersedes the bare `f0`
-/// flag those walks used to take). `f0` selects the font-0 corrections;
+/// Substitute-face layout settings for one text field, resolved by the
+/// parser. `f0` selects the font-0 corrections.
 /// `adv_mult` rescales the substitute's cell advance for the resident bitmap
 /// fonts whose real cells advance wider than the coded width (see
-/// `tuning::bitmap_advance_mult`); `dedot_zero` marks faces standing in for
-/// Zebra bitmap fonts, whose zeros are clean ovals — the DejaVu substitute's
-/// dotted zero gets its interior island removed at raster time.
+/// `tuning::bitmap_advance_mult`). `dedot_zero` requests a plain zero.
+/// Raster and vector output share the corrected glyph outline.
 #[derive(Clone, Copy)]
 struct SubstMetrics {
     f0: bool,
@@ -1062,71 +1060,6 @@ fn block_ink_overhangs(text: &str, font: &FontRef, scale: PxScale, m: SubstMetri
         max_over = max_over.max(bb.max.x - adv);
     }
     (min_lsb, max_over)
-}
-
-/// Raster width of an outlined glyph's pixel grid (matches `OutlinedGlyph::draw`
-/// coordinates, which run `0..ceil(width)`).
-fn dropped_w(bb: &ab_glyph::Rect) -> usize {
-    (bb.width().ceil() as usize).max(1)
-}
-
-/// Ink mask of the glyph raster with interior islands cleared: a flood fill
-/// from the raster border marks every ink pixel (coverage above the 1-bit
-/// threshold) reachable via 8-connectivity; unreachable ink — the DejaVu
-/// substitute's dotted zero's center dot, an island surrounded by the ring's
-/// counter — is dropped. Ring strokes always touch the raster border, so a
-/// clean zero is returned untouched and small sizes whose dot merges with the
-/// ring lose nothing.
-fn dedotted_pixels(g: &ab_glyph::OutlinedGlyph) -> Vec<bool> {
-    let bb = g.px_bounds();
-    let w = dropped_w(&bb);
-    let h = (bb.height().ceil() as usize).max(1);
-    let mut ink = vec![false; w * h];
-    g.draw(|gx, gy, gv| {
-        if gv.clamp(0.0, 1.0) > 0.5 {
-            ink[gy as usize * w + gx as usize] = true;
-        }
-    });
-    let mut keep = vec![false; w * h];
-    let mut queue = std::collections::VecDeque::new();
-    let border = (0..w).chain((w * (h - 1))..(w * h));
-    for i in border {
-        if ink[i] && !keep[i] {
-            keep[i] = true;
-            queue.push_back(i);
-        }
-    }
-    for r in 0..h {
-        for c in [0, w - 1] {
-            let i = r * w + c;
-            if ink[i] && !keep[i] {
-                keep[i] = true;
-                queue.push_back(i);
-            }
-        }
-    }
-    while let Some(i) = queue.pop_front() {
-        let (r, c) = (i / w, i % w);
-        for dr in [-1i64, 0, 1] {
-            for dc in [-1i64, 0, 1] {
-                if (dr == 0 && dc == 0) || !(0..h as i64).contains(&(r as i64 + dr)) {
-                    continue;
-                }
-                let nc = c as i64 + dc;
-                if !(0..w as i64).contains(&nc) {
-                    continue;
-                }
-                let n = (r as i64 + dr) as usize * w + nc as usize;
-                if ink[n] && !keep[n] {
-                    keep[n] = true;
-                    queue.push_back(n);
-                }
-            }
-        }
-    }
-    // The caller skips what this returns: inked but never reached by the
-    // border flood — the zero's interior island.
-    ink.iter().zip(&keep).map(|(&i, &k)| i && !k).collect()
 }
 
 /// Each hard break starts a new paragraph, in source order. Within a

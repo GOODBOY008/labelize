@@ -49,6 +49,7 @@ use crate::parsers::text_encoding::TextEncoding;
 pub(super) struct TextSettings {
     pub(super) encoding: TextEncoding,
     pub(super) asian_spacing: i32,
+    pub(super) marked_zero: bool,
 }
 
 impl TextSettings {

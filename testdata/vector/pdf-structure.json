@@ -136,23 +136,23 @@
           288.0709,
           576.1417
         ],
-        "painted_text_runs": 325,
-        "nonpainting_text_runs": 0,
-        "painted_paths": 24,
-        "curved_paths": 4,
+        "painted_text_runs": 315,
+        "nonpainting_text_runs": 10,
+        "painted_paths": 34,
+        "curved_paths": 14,
         "image_draws": 0,
         "inline_image_draws": 0,
         "path_segments": {
-          "c": 3008,
-          "h": 1414,
-          "l": 3123,
-          "m": 1414
+          "c": 3168,
+          "h": 1434,
+          "l": 3143,
+          "m": 1434
         },
         "fonts": [
           {
             "name": "DejaVuSansMono",
-            "painted_runs": 325,
-            "nonpainting_runs": 0
+            "painted_runs": 315,
+            "nonpainting_runs": 10
           }
         ],
         "images": []
@@ -312,23 +312,23 @@
           226.7716,
           226.7716
         ],
-        "painted_text_runs": 74,
-        "nonpainting_text_runs": 6,
-        "painted_paths": 6,
-        "curved_paths": 5,
+        "painted_text_runs": 76,
+        "nonpainting_text_runs": 4,
+        "painted_paths": 4,
+        "curved_paths": 4,
         "image_draws": 0,
         "inline_image_draws": 0,
         "path_segments": {
-          "c": 80,
-          "h": 10,
-          "l": 26,
-          "m": 10
+          "c": 64,
+          "h": 8,
+          "l": 8,
+          "m": 8
         },
         "fonts": [
           {
             "name": "DejaVuSansMono",
-            "painted_runs": 0,
-            "nonpainting_runs": 6
+            "painted_runs": 2,
+            "nonpainting_runs": 4
           },
           {
             "name": "LabelizeFlex-675-60-34",
