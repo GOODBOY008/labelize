@@ -145,12 +145,14 @@ fn golden_dpduk_routing_fields_fit_beside_service_and_above_the_bars() {
     }
 }
 
-// Keep the scale-one scene path tied to the same whole-page masks as the
-// default output, including binary inputs and partial field coordinates.
+// These printer-layout masks include an explicitly centered print buffer.
+// Keep them independent of the ordinary file conversion default.
 #[cfg(feature = "vector")]
 #[test]
 fn layout_vector_previews_match_the_independent_pages() {
-    use labelize::{render_png_with_output, Language, OutputMode, OutputOptions, RenderOptions};
+    use labelize::{
+        render_png_with_origin, EplOrigin, Language, OutputMode, OutputOptions, RenderOptions,
+    };
 
     let mut checked = 0;
     for &(extension, name, limit) in language_goldens::FIXED_REFERENCES {
@@ -163,7 +165,7 @@ fn layout_vector_previews_match_the_independent_pages() {
         let reference = image::open(input.with_extension("png"))
             .unwrap()
             .into_luma8();
-        let png = render_png_with_output(
+        let png = render_png_with_origin(
             &std::fs::read(input).unwrap(),
             RenderOptions {
                 language: Some(language),
@@ -177,6 +179,8 @@ fn layout_vector_previews_match_the_independent_pages() {
                 scale: 1.,
                 all_pages: false,
             },
+            Default::default(),
+            EplOrigin::Centered,
         )
         .unwrap();
         let actual = image::load_from_memory(&png.bytes).unwrap().into_luma8();
