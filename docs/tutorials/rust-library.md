@@ -321,6 +321,62 @@ pages and copies start at one. Ranges use zero-based original bytes with
 an exclusive end. At a missing terminator the range is `len..len`, with
 `context.format_start` and `context.expected_terminator` when known.
 
+### Check printed barcode dots
+
+Call `prepare_with_quality` with the same paper, clock, copies and rendering
+settings as the final output. It parses once and retains both reports above.
+Compare actual printer dots after composition to distinguish an overlap
+from an overwritten module. A white background or another mark over an
+already black bar can leave the entire symbol intact.
+
+```rust
+use labelize::job::{prepare_with_quality, AnalysisTarget, CopyPolicy, JobOptions, QualityFinding};
+
+let data = b"N\nq384\nQ256,24\nB60,60,0,1,2,4,40,N,\"ABC123\"\nLO80,60,20,20\nP1\n";
+let checked = prepare_with_quality(
+    data, &JobOptions::default(), &AnalysisTarget::default(), CopyPolicy::Declared,
+)?;
+let report = checked.quality();
+assert_eq!(report.damaged_barcodes, 1);
+assert_eq!(report.missing_barcodes, 0);
+let page = &report.pages[0];
+assert!(matches!(&page.findings[0], QualityFinding::BarcodeOccluded(b)
+    if b.changed_dots > 0 && b.intersection_dots == Some([80, 60, 100, 80])));
+# Ok::<(), labelize::job::IntegrityError>(())
+```
+
+Quality counts include every physical copy. `damaged_barcodes` counts
+each affected symbol once per page, including partially clipped symbols.
+Whole missing symbols remain in `missing_barcodes`. For a paper cut, use
+the layout report. For a composition problem, `bounds_dots` describes the
+symbol and `affected_dots` encloses changed dots. `changed_dots` counts
+the individual dots, which can have gaps. `intersection_dots` and
+`other_element` are optional if a single overlapping object cannot be
+identified. Element numbers start at one and refer to the prepared page.
+A field's optional `bytes` range is half-open in the original input.
+The analysis never needs to echo barcode data.
+
+`checked_barcodes` counts placed symbols. `quiet_zones_checked` counts
+visible symbols with known scanning margins. The check covers artwork
+on this sheet, at printer resolution. It cannot certify a physical scan
+or inspect a code already flattened into a bitmap. A caption loss,
+intrusion into a quiet zone or uncertain grayscale conflict can merit a
+review even when all data modules are intact. A returned report can have
+warnings. The caller decides whether to proceed.
+
+Layout, integrity and quality share the limits of 64 details per page
+and 1 MiB of detail storage per job. An incomplete warning record fails
+the check. Work across pages is capped at 256 × 1024 × 1024 dot visits,
+1,000,000 candidate comparisons and 100,000 recorded objects. For
+`limit.exceeded`, split the job or simplify the artwork. These extra
+checks are opt-in for Rust callers.
+
+If you maintain a client limited to page diagnostics or the layout v2
+report, `prepare_with_layout_guard` keeps the selected framing and rejects
+new composition or presentation findings with `job.invalid`. It can still
+show incomplete editing previews. Always recheck with complete framing
+before delivery.
+
 ## 4. Validate without rendering
 
 Before you spend a render — or before you show a user an error — check the

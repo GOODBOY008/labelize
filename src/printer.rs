@@ -217,6 +217,41 @@ struct PageIntegrity {
 }
 
 #[derive(Clone, serde::Serialize)]
+struct PageQuality {
+    version: u32,
+    warnings: usize,
+    missing_barcodes: usize,
+    damaged_barcodes: usize,
+    uncertain_barcodes: usize,
+    page: job::QualityPage,
+}
+
+impl PageQuality {
+    fn warnings(&self, messages: &mut Vec<&'static str>) {
+        use job::QualityFinding::*;
+        for finding in &self.page.findings {
+            let message = match finding {
+                BarcodeOccluded(_) => "Artwork changed a printed barcode. It may not scan.",
+                QuietZoneIntrusion(_) => "Another mark enters a barcode's quiet zone.",
+                CaptionOccluded(_) => "Part of a barcode caption was erased.",
+                Uncertain(_) => "Check a possible conflict with a printed barcode.",
+                CommandApproximate { .. } => "A printer command is only approximated.",
+                _ => "Review this page's print quality details.",
+            };
+            if !messages.contains(&message) {
+                messages.push(message);
+            }
+        }
+        if self.damaged_barcodes > self.page.damaged_barcodes {
+            messages.push("Another page contains a damaged barcode.");
+        }
+        if self.uncertain_barcodes > self.page.uncertain_barcodes {
+            messages.push("Another page has a possible barcode conflict.");
+        }
+    }
+}
+
+#[derive(Clone, serde::Serialize)]
 struct Rejection {
     version: u32,
     code: &'static str,
@@ -277,6 +312,8 @@ struct Summary {
     analysis: Option<Analysis>,
     #[serde(skip_serializing_if = "Option::is_none")]
     integrity: Option<PageIntegrity>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    quality: Option<PageQuality>,
     #[serde(flatten)]
     failure: Option<Failure>,
     error: Option<String>,
@@ -404,7 +441,7 @@ impl Printer {
             },
             ..Default::default()
         };
-        let (prepared, report, integrity) = match job::prepare_with_integrity_and_copies(
+        let (verified, quality) = match job::prepare_with_quality(
             &job,
             &options,
             &job::AnalysisTarget::default(),
@@ -435,6 +472,7 @@ impl Printer {
                 );
             }
         };
+        let (prepared, report, integrity) = verified.into_parts();
         let labels = prepared.pages();
         println!(
             "Printer: {} label(s) from {sender} ({}, {} bytes)",
@@ -445,12 +483,14 @@ impl Printer {
 
         let source = Bytes::from(job.into_boxed_slice());
         let received_at = unix_millis();
-        // Older labels of a long job would leave the history straight away.
-        for ((label, page), facts) in labels
+        // Encoding failures on a page beyond the history window still
+        // invalidate the batch. Only stage the newest requested previews.
+        let skip = labels.len().saturating_sub(self.keep);
+        for (((label, page), facts), check) in labels
             .iter()
             .zip(report.pages)
             .zip(integrity.pages)
-            .skip(labels.len().saturating_sub(self.keep))
+            .zip(quality.pages)
         {
             let geometry = *label.geometry();
             let png = match draw(label) {
@@ -465,6 +505,17 @@ impl Printer {
                         Failure::new("render.failed", Some(label.number)),
                     );
                 }
+            };
+            if label.number <= skip {
+                continue;
+            }
+            let review = PageQuality {
+                version: quality.version,
+                warnings: quality.warnings,
+                missing_barcodes: quality.missing_barcodes,
+                damaged_barcodes: quality.damaged_barcodes,
+                uncertain_barcodes: quality.uncertain_barcodes,
+                page: check,
             };
             // Keep old media diagnostics intact. The readable list also
             // includes layout warnings, once per distinct message.
@@ -481,6 +532,7 @@ impl Printer {
                     warnings.push(finding.message);
                 }
             }
+            review.warnings(&mut warnings);
             if page.summary.omitted > 0 && page.summary.warnings > 0 {
                 warnings.push("Additional warnings are included in the page totals.");
             }
@@ -514,6 +566,7 @@ impl Printer {
                         details_complete: integrity.details_complete,
                         page: facts,
                     }),
+                    quality: Some(review),
                     analysis: Some(Analysis {
                         version: report.version,
                         page,
@@ -574,6 +627,7 @@ impl Printer {
                 batch: None,
                 integrity: None,
                 analysis: None,
+                quality: None,
                 failure: Some(failure),
                 error: Some(error),
             },
@@ -749,6 +803,31 @@ mod tests {
         assert_eq!(history.labels.len(), 3);
         assert_eq!(history.labels[0].summary.label, 2);
         assert_eq!(history.labels[1].summary.label, 1);
+    }
+
+    #[test]
+    fn failure_on_a_page_older_than_the_window_also_prevents_publication() {
+        let printer = serve(&["--printer-port", "9100", "--printer-history", "1"])
+            .1
+            .unwrap();
+        printer.render_with(
+            b"^XA^PW64^LL64^FO4,4^GB8,8,2^FS^PQ2^XZ".to_vec(),
+            "sender",
+            |page| {
+                if page.number == 1 {
+                    return Err(labelize::LabelizeError::Render("injected failure".into()));
+                }
+                Ok(vec![1])
+            },
+        );
+        let h = lock(&printer.history);
+        assert_eq!(h.labels.len(), 1);
+        assert!(h.labels[0].png.is_none());
+        assert!(h.labels[0].summary.quality.is_none());
+        assert_eq!(
+            h.labels[0].summary.failure.as_ref().unwrap().error_page,
+            Some(1)
+        );
     }
 
     #[test]

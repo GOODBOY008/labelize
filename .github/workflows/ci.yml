@@ -70,7 +70,7 @@ jobs:
         timeout-minutes: 15
       # CLI/HTTP process tests need the feature-gated binary.
       - name: CLI and HTTP output e2e
-        run: cargo test --bin labelize --test e2e_cli_encode --test e2e_http_encode --test e2e_vector_output --test e2e_templates --test e2e_text_interfaces --test e2e_png_quality --test e2e_printer --features serve,vector -- --test-threads=4
+        run: cargo test --bin labelize --test e2e_cli_encode --test e2e_http_encode --test e2e_vector_output --test e2e_templates --test e2e_text_interfaces --test e2e_png_quality --test e2e_printer --test e2e_quality --features serve,vector -- --test-threads=4
         timeout-minutes: 8
       # e2e_diff_report regenerates testdata/diffs/* and auto-bootstraps missing
       # reference PNGs; anything left dirty means the author forgot to commit
@@ -90,7 +90,7 @@ jobs:
         id: studio
         run: |
           if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet HEAD^1 HEAD -- \
-            src tests testdata/quality Cargo.toml Cargo.lock build.rs .cargo e2e/vector/requirements.txt \
+            src tests testdata/quality e2e/job Cargo.toml Cargo.lock build.rs .cargo e2e/vector/requirements.txt \
             .github/scripts/studio_contract.py .github/workflows/ci.yml; then
             echo "required=true" >> "$GITHUB_OUTPUT"
           fi

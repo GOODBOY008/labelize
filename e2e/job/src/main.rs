@@ -18,6 +18,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(proof.quality().warnings, 0);
     assert_eq!(proof.quality().pages[3].copy, 4);
     assert_eq!(proof.verified().prepared().pages().len(), 4);
+    let historical = include_bytes!("../../../testdata/quality/bytes/cpcl-legacy-mark.job");
+    let quality = labelize::job::prepare_with_quality(
+        historical,
+        &JobOptions::default(),
+        &AnalysisTarget::default(),
+        labelize::job::CopyPolicy::Compatible,
+    )?;
+    assert_eq!(quality.quality().damaged_barcodes, 1);
+    assert_eq!(quality.quality().missing_barcodes, 0);
+    let labelize::job::QualityFinding::BarcodeOccluded(damage) =
+        &quality.quality().pages[0].findings[0]
+    else {
+        panic!("Expected damage at the original coordinates");
+    };
+    assert_eq!(damage.intersection_dots, Some([336, 80, 382, 160]));
+    assert!(damage.changed_dots > 0);
     let page = &job.pages()[0];
     let geometry = page.geometry();
     assert_eq!(geometry.size(), (384, 256));

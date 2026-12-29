@@ -29,7 +29,8 @@ mod quality;
 mod quantity;
 pub(crate) use integrity::PrintPlan;
 pub use quality::{
-    prepare_with_quality, BarcodeImpact, CheckedJob, QualityFinding, QualityPage, QualityReport,
+    prepare_with_layout_guard, prepare_with_quality, BarcodeImpact, CheckedJob, QualityFinding,
+    QualityPage, QualityReport,
 };
 pub use quantity::{Batch, CopyPolicy};
 use std::sync::Arc;
