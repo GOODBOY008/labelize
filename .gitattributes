@@ -6,6 +6,15 @@
 /testdata/diffs/*/README.md text eol=lf
 
 # The ZPL capture manifest hashes the exact bytes sent to Labelary.
+/testdata/unit/*.zpl -text
+/testdata/labels/*.zpl -text
+/testdata/field-parameters/*.zpl -text
+/testdata/page-order/two_pages.zpl text eol=lf
+/testdata/unit/zpl_named_font.reference.txt text eol=lf
+/testdata/syntax-display/zpl-controls/*.zpl text eol=lf
+/testdata/syntax-display/labelary/*.csv text eol=lf
+/testdata/syntax-display/labelary/*.tsv text eol=lf
+/testdata/labelary/forward.tsv text eol=lf
 /testdata/unit/zpl_spec_*.zpl text eol=lf
 /testdata/unit/text_*.zpl text eol=lf
 /testdata/unit/graphic_*.zpl text eol=lf

@@ -70,7 +70,7 @@ def epl_fields():
         kinds[prefix + str(len(supplement))] = digits + supplement
     for kind, data in kinds.items():
         yield "barcode", f"B65,36,0,{kind},2,4,54,B,", data
-    for params in ["A,d3,e208", "D,h4", "P,c2", "M,m4", "Q,s4,eH"]:
+    for params in ["A,d3,e208", "D,h4", "P,s1,c0,x6,y24,r5,l2", "M,m4", "Q,s4,eH"]:
         yield "barcode", f"b65,36,{params},", "ITEM42"
     for font, rotation in product("123456789", range(4)):
         origin = ["55,25", "410,25", "540,360", "48,360"][rotation]
@@ -105,7 +105,7 @@ def jobs():
         }
 
 
-def render(binary, folder, lang, job):
+def render(binary, folder, lang, job, mode="L"):
     src = folder / f"source.{lang}"
     png = folder / "label.png"
     src.write_bytes(job.encode())
@@ -118,7 +118,7 @@ def render(binary, folder, lang, job):
     with Image.open(png) as image:
         if image.size != (800, 440):
             raise ValueError(f"Unexpected dimensions {image.size} for {job!r}")
-        return image.convert("L")
+        return image.convert(mode)
 
 
 def verify_captures():
@@ -128,10 +128,10 @@ def verify_captures():
         path = here.parents[1] / relative
         if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
             raise ValueError(f"Capture or input changed: {relative}")
-        if path.suffix == ".png":
-            with Image.open(path) as img:
-                if list(img.size) != manifest["size_px"]:
-                    raise ValueError(f"Unexpected dimensions for {relative}")
+    for row in manifest["captures"]:
+        with Image.open(here.parents[1] / row["response"]) as img:
+            if list(img.size) != row["size_px"]:
+                raise ValueError(f"Unexpected dimensions for {row['response']}")
 
 
 def main():
@@ -158,7 +158,7 @@ def main():
                 if pixels:
                     print(lang, cmd, name, pixels, "differing pixels")
                     failed += 1
-    print(f"{total - failed}/{total} exact matches")
+    print(f"{total - failed}/{total} exact matches with native literal controls")
     return int(failed > 0)
 
 

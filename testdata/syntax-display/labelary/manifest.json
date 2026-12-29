@@ -1,39 +1,360 @@
 {
   "source": "Labelary public API",
-  "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
   "date_utc": "2026-12-29",
-  "size_px": [
-    813,
-    1626
+  "captures": [
+    {
+      "kind": "direct",
+      "request": "testdata/unit/zpl_syntax_charset.zpl",
+      "response": "testdata/unit/zpl_syntax_charset.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "literal",
+      "request": "testdata/syntax-display/controls/zpl_syntax_charset.zpl",
+      "response": "testdata/syntax-display/labelary/zpl_syntax_charset-control.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "direct",
+      "request": "testdata/unit/zpl_syntax_clock.zpl",
+      "response": "testdata/unit/zpl_syntax_clock.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "literal",
+      "request": "testdata/syntax-display/controls/zpl_syntax_clock.zpl",
+      "response": "testdata/syntax-display/labelary/zpl_syntax_clock-control.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "direct",
+      "request": "testdata/unit/zpl_syntax_fields.zpl",
+      "response": "testdata/unit/zpl_syntax_fields.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "literal",
+      "request": "testdata/syntax-display/controls/zpl_syntax_fields.zpl",
+      "response": "testdata/syntax-display/labelary/zpl_syntax_fields-control.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "direct",
+      "request": "testdata/unit/zpl_syntax_inline.zpl",
+      "response": "testdata/unit/zpl_syntax_inline.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "literal",
+      "request": "testdata/syntax-display/controls/zpl_syntax_inline.zpl",
+      "response": "testdata/syntax-display/labelary/zpl_syntax_inline-control.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "direct",
+      "request": "testdata/unit/zpl_syntax_lookup.zpl",
+      "response": "testdata/unit/zpl_syntax_lookup.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "literal",
+      "request": "testdata/syntax-display/controls/zpl_syntax_lookup.zpl",
+      "response": "testdata/syntax-display/labelary/zpl_syntax_lookup-control.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "direct",
+      "request": "testdata/unit/zpl_syntax_recall.zpl",
+      "response": "testdata/unit/zpl_syntax_recall.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "literal",
+      "request": "testdata/syntax-display/controls/zpl_syntax_recall.zpl",
+      "response": "testdata/syntax-display/labelary/zpl_syntax_recall-control.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "direct",
+      "request": "testdata/unit/zpl_syntax_replace.zpl",
+      "response": "testdata/unit/zpl_syntax_replace.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "literal",
+      "request": "testdata/syntax-display/controls/zpl_syntax_replace.zpl",
+      "response": "testdata/syntax-display/labelary/zpl_syntax_replace-control.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "indirect",
+      "request": "testdata/syntax-display/zpl-controls/epl_syntax_items.zpl",
+      "response": "testdata/unit/epl_syntax_items.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4x8/0/",
+      "size_px": [
+        812,
+        1624
+      ]
+    },
+    {
+      "kind": "indirect",
+      "request": "testdata/syntax-display/zpl-controls/epl_syntax_answers.zpl",
+      "response": "testdata/unit/epl_syntax_answers.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4x8/0/",
+      "size_px": [
+        812,
+        1624
+      ]
+    },
+    {
+      "kind": "indirect",
+      "request": "testdata/syntax-display/zpl-controls/epl_syntax_recall.zpl",
+      "response": "testdata/unit/epl_syntax_recall.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4x8/0/",
+      "size_px": [
+        812,
+        1624
+      ]
+    },
+    {
+      "kind": "indirect",
+      "request": "testdata/syntax-display/zpl-controls/epl_syntax_codes.zpl",
+      "response": "testdata/unit/epl_syntax_codes.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4x8/0/",
+      "size_px": [
+        812,
+        1624
+      ]
+    },
+    {
+      "kind": "indirect",
+      "request": "testdata/syntax-display/zpl-controls/epl_syntax_literals.zpl",
+      "response": "testdata/unit/epl_syntax_literals.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4x8/0/",
+      "size_px": [
+        812,
+        1624
+      ]
+    },
+    {
+      "kind": "indirect",
+      "request": "testdata/syntax-display/zpl-controls/epl_syntax_numbers.zpl",
+      "response": "testdata/unit/epl_syntax_numbers.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4x8/0/",
+      "size_px": [
+        812,
+        1624
+      ]
+    },
+    {
+      "kind": "indirect",
+      "request": "testdata/syntax-display/zpl-controls/epl_syntax_clock.zpl",
+      "response": "testdata/unit/epl_syntax_clock.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4x8/0/",
+      "size_px": [
+        812,
+        1624
+      ]
+    },
+    {
+      "kind": "indirect",
+      "request": "testdata/syntax-display/zpl-controls/epl_syntax_batch.zpl",
+      "response": "testdata/unit/epl_syntax_batch.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4x8/0/",
+      "size_px": [
+        812,
+        1624
+      ]
+    },
+    {
+      "kind": "indirect",
+      "request": "testdata/syntax-display/zpl-controls/epl_syntax_batch.zpl",
+      "response": "testdata/syntax-display/labelary/epl_syntax_batch-2.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4x8/1/",
+      "size_px": [
+        812,
+        1624
+      ]
+    },
+    {
+      "kind": "indirect",
+      "request": "testdata/syntax-display/zpl-controls/cpcl_syntax_clock.zpl",
+      "response": "testdata/unit/cpcl_syntax_clock.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/3.35x1.51/0/",
+      "size_px": [
+        680,
+        306
+      ]
+    },
+    {
+      "kind": "indirect",
+      "request": "testdata/syntax-display/zpl-controls/tspl_syntax_clock.zpl",
+      "response": "testdata/unit/tspl_syntax_clock.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/3.35x1.54/0/",
+      "size_px": [
+        680,
+        312
+      ]
+    },
+    {
+      "kind": "indirect",
+      "request": "testdata/syntax-display/zpl-controls/dpl_syntax_clock.zpl",
+      "response": "testdata/unit/dpl_syntax_clock.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4x8/0/",
+      "size_px": [
+        812,
+        1624
+      ]
+    }
   ],
   "sha256": {
-    "testdata/unit/zpl_syntax_fields.zpl": "593c1b7712e05d6393008861263a865be660ceaca0daae1f9c9dd5e547997251",
-    "testdata/syntax-display/controls/zpl_syntax_fields.zpl": "1597022f122294571780bb6a25d4f7c896efcb37ee30420578132c95d753aa00",
-    "testdata/syntax-display/labelary/zpl_syntax_fields.png": "004623ca7a15a53e90d51aec6d0e07b704ecbd1fbfce7bf7059d93355f1352d2",
-    "testdata/syntax-display/labelary/zpl_syntax_fields-control.png": "5c4d0a062a9bb6c5b3497002fbb1c90c422a5aa36be0b11767368a109a36ebbe",
-    "testdata/unit/zpl_syntax_recall.zpl": "3b33986d54246578436d3ecafdd5a0cb8a7d749a320d42ae740e7e6ed308622a",
-    "testdata/syntax-display/controls/zpl_syntax_recall.zpl": "7314aac7e79c719b6b4aa5b9ad6e48ee8c656eea4aaa9e41e39e04a48e8285b7",
-    "testdata/syntax-display/labelary/zpl_syntax_recall.png": "87aa5362de03fc92297ebca1f0d86cb57a87c523dc5acfc272ef7c68497c8277",
-    "testdata/syntax-display/labelary/zpl_syntax_recall-control.png": "e7f2a5ba9e68be50ed0b1738f7c875a3c2da36b386074e298ca9a5228393543d",
-    "testdata/unit/zpl_syntax_replace.zpl": "eb04b010cba0f4c8e1a970e0f9490df6d683233c75519fdd57d047a3d9e15db1",
-    "testdata/syntax-display/controls/zpl_syntax_replace.zpl": "217075ba09398e71a4741e4651e38a68f765977d0c5e95d68c34137e6080d7aa",
-    "testdata/syntax-display/labelary/zpl_syntax_replace.png": "01b413c660b2027e35a6564b2080f256d77f1968c44c664f16c8e09ba3a38939",
-    "testdata/syntax-display/labelary/zpl_syntax_replace-control.png": "65ef9d821eeb39d18c303ba3c2c7f259af8e3833a7131f514eb0488295740c06",
-    "testdata/unit/zpl_syntax_inline.zpl": "fd632e549e50b1d5e3c974e2cf29a16aeab541309bf99c368b6e360bf5850c55",
-    "testdata/syntax-display/controls/zpl_syntax_inline.zpl": "334c199fd41725225ba89a41f2728bf737c32f95a3f8fb4526710fe8ee917d20",
-    "testdata/syntax-display/labelary/zpl_syntax_inline.png": "712993ec901baa2b3c2792dec8843b5b98e6efd6446d4046adc274b07d3efccb",
-    "testdata/syntax-display/labelary/zpl_syntax_inline-control.png": "d429a5ab3191d70681104972b0758f4e5a136a3d5c3d1b130141663dbdc1f386",
-    "testdata/unit/zpl_syntax_clock.zpl": "3a1dbb9d3937dbac5297947e0af965c7dbd2a89603ab1a66508552c2385b34fd",
-    "testdata/syntax-display/controls/zpl_syntax_clock.zpl": "5e636bd3d91427fafad3c1963c27ce0e7112d6eac8b775fa011fffcda26a9a20",
-    "testdata/syntax-display/labelary/zpl_syntax_clock.png": "cfedabe286f17e18876b3d42b3c21e1213745289af7c6c0b473a688605b5bf12",
-    "testdata/syntax-display/labelary/zpl_syntax_clock-control.png": "f65e6397560370d0f16605775cf014d13fdb9ff3852ee8036be1e415a6b6b5c9",
+    "testdata/unit/cpcl_syntax_clock.cpcl": "9e80986cf3c48620c046b6030c014e36b88a4a556a7873b2f9d3cd5095514129",
+    "testdata/syntax-display/controls/cpcl_syntax_clock.cpcl": "e99ef1aa0ec7c59f243f1d46613c18146a16a792c564076223dcc0497ebfd7c2",
+    "testdata/unit/dpl_syntax_clock.dpl": "dd573240db4a0bd9eeb8e4825ac29aef84818b247527af4e73cecdf5f03679c8",
+    "testdata/syntax-display/controls/dpl_syntax_clock.dpl": "831305429c1666b31f784458db844df9cd3437f083d5c11bcbe522472ad1688b",
+    "testdata/unit/epl_syntax_answers.epl": "4cd6472a2df77890ae9e2435872dd14dba02f3aa696530d5604d28428614400b",
+    "testdata/syntax-display/controls/epl_syntax_answers.epl": "b6d8c5ebef00452fe5b3ea21b2fdc0acc88457731fc8a138a6c4fc577701ec52",
+    "testdata/unit/epl_syntax_batch.epl": "b98536f95feedbfc29d71c8f1101e07d709a9e26c481f555240dc35b73d40c2c",
+    "testdata/syntax-display/controls/epl_syntax_batch.epl": "5613ac58f1026d3717f2110e9b63ab495eab4373b04be41f43c7f574d95afe26",
+    "testdata/unit/epl_syntax_clock.epl": "93a30e95687abbbf0cd02a7c445c2a396c59f23976792ca4cfd4dbc0da45bc72",
+    "testdata/syntax-display/controls/epl_syntax_clock.epl": "6e63eab7f1bd23ca921be3c0f6f9d4c87bfb0985fddb819a3aa87c08e77f9054",
+    "testdata/unit/epl_syntax_codes.epl": "da7c572c2f57649c4ff32825a606c065f86ed3bad35e988fe653c1b63882a724",
+    "testdata/syntax-display/controls/epl_syntax_codes.epl": "799f1caaa4f9d0e9130eaa21532eed3a2b5214984b43a795fae37f409b403a58",
+    "testdata/unit/epl_syntax_items.epl": "55d772e7eb748ce455c0bd9a30dc1b262abc3c1b156607be0536ed8056dfd596",
+    "testdata/syntax-display/controls/epl_syntax_items.epl": "7180b8b0691e4d81f9d4cfedeaebed69c7c7acc367be17a369cb7678dc8fca57",
+    "testdata/unit/epl_syntax_literals.epl": "a968ac00c0a0fd11989c38be08194d54fd30d712e8591daf2412bde2095f32da",
+    "testdata/syntax-display/controls/epl_syntax_literals.epl": "36f988bffb9bafc363c4223cba5be203f8c52f6353009ecd1180c45ac4209437",
+    "testdata/unit/epl_syntax_numbers.epl": "dffcc3981f329b6f01815516265c14d6ff9aa00b082dc58a5c2327be6cb4fd55",
+    "testdata/syntax-display/controls/epl_syntax_numbers.epl": "64bb4c76c3eacc0fa4aa701068f726fddff42e1d2803b2f0d1466f6df74537fb",
+    "testdata/unit/epl_syntax_recall.epl": "ad5f1bb3f9d06a46dd1e74eb734fc1f4de1472459ad3e2ba5b2e43732b99539b",
+    "testdata/syntax-display/controls/epl_syntax_recall.epl": "23f6fed0db60cb31b265869c37644f4a783d616ef3572a91aafd0ce13363b69c",
+    "testdata/unit/tspl_syntax_clock.tspl": "f8ec8819a5b03a82ecf0ac00341b5e76e406d25818bcfc76a41bca96a19345be",
+    "testdata/syntax-display/controls/tspl_syntax_clock.tspl": "ca01d0b3b5ad3b7d167960915be1718866a17da4315751499a68702c2ead037a",
     "testdata/unit/zpl_syntax_charset.zpl": "ec6f36f15978e7d1f526199851525d849fad916e2e7fdaebde8b19dc308e83c3",
     "testdata/syntax-display/controls/zpl_syntax_charset.zpl": "cd2da8e77ba711663e5b763acf24519b0e174953caa2d608c2b840a99750b370",
-    "testdata/syntax-display/labelary/zpl_syntax_charset.png": "87c004b2887ae0ba8a5243f097ff9658dc63bfdb87d2822a75d377c4dc7e42d7",
+    "testdata/unit/zpl_syntax_charset.png": "87c004b2887ae0ba8a5243f097ff9658dc63bfdb87d2822a75d377c4dc7e42d7",
     "testdata/syntax-display/labelary/zpl_syntax_charset-control.png": "f92371c6436a3ebbe48f7ce03326a0befe54b1e56508553fa778950677b87c70",
+    "testdata/syntax-display/local/zpl_syntax_charset.png": "d8f76c880ac206231d3fcf66f045706373f47f057d85ad5576cf6a695c0a262b",
+    "testdata/unit/zpl_syntax_clock.zpl": "3a1dbb9d3937dbac5297947e0af965c7dbd2a89603ab1a66508552c2385b34fd",
+    "testdata/syntax-display/controls/zpl_syntax_clock.zpl": "5e636bd3d91427fafad3c1963c27ce0e7112d6eac8b775fa011fffcda26a9a20",
+    "testdata/unit/zpl_syntax_clock.png": "cfedabe286f17e18876b3d42b3c21e1213745289af7c6c0b473a688605b5bf12",
+    "testdata/syntax-display/labelary/zpl_syntax_clock-control.png": "f65e6397560370d0f16605775cf014d13fdb9ff3852ee8036be1e415a6b6b5c9",
+    "testdata/syntax-display/local/zpl_syntax_clock.png": "1d07090aa452583f5eafeca354d9ee37788cf6f151e69fac0e1a87d095844a08",
+    "testdata/unit/zpl_syntax_fields.zpl": "593c1b7712e05d6393008861263a865be660ceaca0daae1f9c9dd5e547997251",
+    "testdata/syntax-display/controls/zpl_syntax_fields.zpl": "1597022f122294571780bb6a25d4f7c896efcb37ee30420578132c95d753aa00",
+    "testdata/unit/zpl_syntax_fields.png": "004623ca7a15a53e90d51aec6d0e07b704ecbd1fbfce7bf7059d93355f1352d2",
+    "testdata/syntax-display/labelary/zpl_syntax_fields-control.png": "5c4d0a062a9bb6c5b3497002fbb1c90c422a5aa36be0b11767368a109a36ebbe",
+    "testdata/syntax-display/local/zpl_syntax_fields.png": "114651a3f80f936171282529132bdcd6e0118c65891667b058dae8f63a3a7136",
+    "testdata/unit/zpl_syntax_inline.zpl": "fd632e549e50b1d5e3c974e2cf29a16aeab541309bf99c368b6e360bf5850c55",
+    "testdata/syntax-display/controls/zpl_syntax_inline.zpl": "334c199fd41725225ba89a41f2728bf737c32f95a3f8fb4526710fe8ee917d20",
+    "testdata/unit/zpl_syntax_inline.png": "712993ec901baa2b3c2792dec8843b5b98e6efd6446d4046adc274b07d3efccb",
+    "testdata/syntax-display/labelary/zpl_syntax_inline-control.png": "d429a5ab3191d70681104972b0758f4e5a136a3d5c3d1b130141663dbdc1f386",
+    "testdata/syntax-display/local/zpl_syntax_inline.png": "773caa7c9e00a7c68dafb891945f62abf620828a313c6a3ed455521ca0631954",
     "testdata/unit/zpl_syntax_lookup.zpl": "2d6d2590767d68fd823853188a3f9a87a854e481e6b4686e800d26d01b06687e",
     "testdata/syntax-display/controls/zpl_syntax_lookup.zpl": "20faf8a805af491c1b18e0d54be1ba57d88f2aa2374435c4e99802f5749be0f8",
-    "testdata/syntax-display/labelary/zpl_syntax_lookup.png": "01c1ce77054a4156488f13bb34610b2343a996b23bb1210110066beb7aa56919",
-    "testdata/syntax-display/labelary/zpl_syntax_lookup-control.png": "6d3644746967c3ddaaa64757ae49d5d0768808613a8163949959e6caf290f457"
+    "testdata/unit/zpl_syntax_lookup.png": "01c1ce77054a4156488f13bb34610b2343a996b23bb1210110066beb7aa56919",
+    "testdata/syntax-display/labelary/zpl_syntax_lookup-control.png": "6d3644746967c3ddaaa64757ae49d5d0768808613a8163949959e6caf290f457",
+    "testdata/syntax-display/local/zpl_syntax_lookup.png": "d30f4f6e8a7f1611e32c8eab632abf57025594e39c87f52f6d281ae9db1aed8f",
+    "testdata/unit/zpl_syntax_recall.zpl": "3b33986d54246578436d3ecafdd5a0cb8a7d749a320d42ae740e7e6ed308622a",
+    "testdata/syntax-display/controls/zpl_syntax_recall.zpl": "7314aac7e79c719b6b4aa5b9ad6e48ee8c656eea4aaa9e41e39e04a48e8285b7",
+    "testdata/unit/zpl_syntax_recall.png": "87aa5362de03fc92297ebca1f0d86cb57a87c523dc5acfc272ef7c68497c8277",
+    "testdata/syntax-display/labelary/zpl_syntax_recall-control.png": "e7f2a5ba9e68be50ed0b1738f7c875a3c2da36b386074e298ca9a5228393543d",
+    "testdata/syntax-display/local/zpl_syntax_recall.png": "279a82d48432cd28ca57412fc1953131e7751fc960ef544bbe03b611f4bf9955",
+    "testdata/unit/zpl_syntax_replace.zpl": "eb04b010cba0f4c8e1a970e0f9490df6d683233c75519fdd57d047a3d9e15db1",
+    "testdata/syntax-display/controls/zpl_syntax_replace.zpl": "217075ba09398e71a4741e4651e38a68f765977d0c5e95d68c34137e6080d7aa",
+    "testdata/unit/zpl_syntax_replace.png": "01b413c660b2027e35a6564b2080f256d77f1968c44c664f16c8e09ba3a38939",
+    "testdata/syntax-display/labelary/zpl_syntax_replace-control.png": "65ef9d821eeb39d18c303ba3c2c7f259af8e3833a7131f514eb0488295740c06",
+    "testdata/syntax-display/local/zpl_syntax_replace.png": "01a55f6093931b020aa8ee75488b81bd7fb792d0525494b85f9200108148fe56",
+    "testdata/syntax-display/zpl-controls/epl_syntax_items.zpl": "d7f994bbbdb45a9c09c509f106f10ec4e91ad0c72dad403bce6acb232bc7f7c7",
+    "testdata/unit/epl_syntax_items.png": "d1d49e9f7e7a127f3d0796203083deba65b7da684d412ac8b63d5215cdd0d32f",
+    "testdata/syntax-display/local/epl_syntax_items.png": "61b3f97879823e3b3a03ae4e5ca7bbf8c12c82b690d55a3dce84c74c1e4fe8fe",
+    "testdata/syntax-display/zpl-controls/epl_syntax_answers.zpl": "20f1103dba31adc96d807faa131bfc40ddabcec7915817e81d5ea7f9c7bfe378",
+    "testdata/unit/epl_syntax_answers.png": "cdea5ad4de338c21b1d924303b998d194dafeb2938f70a518993c187f416b3b1",
+    "testdata/syntax-display/local/epl_syntax_answers.png": "93e646167da30047d76a65252cea47ec15cf90390cf64d248d27eb3b4fa9d009",
+    "testdata/syntax-display/zpl-controls/epl_syntax_recall.zpl": "332e5c09ae8b25395a4299f4fa069d38e4db4eadd6f1975215d200b6763b5d29",
+    "testdata/unit/epl_syntax_recall.png": "ef6431e3afa0845776e643a611180c8344415c34313c81589b2dfd7f0ff77dc5",
+    "testdata/syntax-display/local/epl_syntax_recall.png": "641bd88ef1abdf220e95a1984f9b684d5ff14d4b33df1ac550e2e20d9c880d87",
+    "testdata/syntax-display/zpl-controls/epl_syntax_codes.zpl": "d2e05083729c036a65de6a9dcf05da5d5c7f150c570cc79e1c69e5beb3cf7f87",
+    "testdata/unit/epl_syntax_codes.png": "8de14b89aaf7fdb39f55af65115a3ac54141e31874c22b099fed1c820678476e",
+    "testdata/syntax-display/local/epl_syntax_codes.png": "26e5fa33684505b5ed8259a4150f97b77568196bc7311dfa79c5921f7c947b43",
+    "testdata/syntax-display/zpl-controls/epl_syntax_literals.zpl": "35f737fc94df12adef19e31483135eb645d7203eb11a148f99319d4d1b26f713",
+    "testdata/unit/epl_syntax_literals.png": "30fb616147b337aaf496a66b892c553f9dd5c29fa73527468224cc933f9fece7",
+    "testdata/syntax-display/local/epl_syntax_literals.png": "63c9794980d91dadfcf9e50972c1ebae81f8977cb58e3ab8d2e7f0a91f2ec34e",
+    "testdata/syntax-display/zpl-controls/epl_syntax_numbers.zpl": "bccebb9bafe482f3bbfb5c29fafc8abe097d78c5ba37dd5e4f4f1cdb8e6afb31",
+    "testdata/unit/epl_syntax_numbers.png": "77e1ca62d1da112d6650420b4c2bd9ebb0414465370412019c0c34eea497cc96",
+    "testdata/syntax-display/local/epl_syntax_numbers.png": "d571084cd0bc008482f3f51918612eaadc4c4aac767f78037f0e60717f1d80f3",
+    "testdata/syntax-display/zpl-controls/epl_syntax_clock.zpl": "2121b2eb299b5f2753ef92d2dc91e105339d269c64cd7835bc5b0ed775da8828",
+    "testdata/unit/epl_syntax_clock.png": "38ebf3b7b0e3e409e866223a5542c85b4f77ab69406358268632c2822c81c88a",
+    "testdata/syntax-display/local/epl_syntax_clock.png": "58a9d5cc0c1e8b86c8f6773a1e88eb68f784e334f5623eea700053b84634b37e",
+    "testdata/syntax-display/zpl-controls/epl_syntax_batch.zpl": "0c0d406e4fbed91b33c01487c379cd5441637ceba77bf3d02689e47d9f39bdc5",
+    "testdata/unit/epl_syntax_batch.png": "a14ea911bebd858224a175881a503c924c8a370494508429f1e2244e364f1690",
+    "testdata/syntax-display/local/epl_syntax_batch.png": "045969a12fe4fe1ce949804b2076df6db76eeb721423594a48207b3a3b6b86dd",
+    "testdata/syntax-display/labelary/epl_syntax_batch-2.png": "6ae44052334d49809776b29a0b2e1bfbbfdb04fefbd2be100bd69d05552f9e5b",
+    "testdata/syntax-display/local/epl_syntax_batch-2.png": "3ef0fb818f4f7481575c57d33152b18843ce56f7d1875588018372d34eb4dd2e",
+    "testdata/syntax-display/zpl-controls/cpcl_syntax_clock.zpl": "46180c57f63137bf1c524130840edefc136abd546019d627011604787023e698",
+    "testdata/unit/cpcl_syntax_clock.png": "80112ac0a92d329ff065dab06bb28cd3cbfd9de4ca9fcd2a74f4ed89d8d282ec",
+    "testdata/syntax-display/local/cpcl_syntax_clock.png": "8eddfcf2ca8712bcf4e3964b3adb25272c9ad529d3943aa5141b6902016f8ef9",
+    "testdata/syntax-display/zpl-controls/tspl_syntax_clock.zpl": "37686ca6f1c31c9227190caef46f3b0ab33ada6b8d04d8132152cf7b5df54c42",
+    "testdata/unit/tspl_syntax_clock.png": "fd0e1d007af88206b4a6457c8c34a6c76e6a2831766847447edbe97a796f87aa",
+    "testdata/syntax-display/local/tspl_syntax_clock.png": "31a2926fd26a14ec3d8fc316516830a2affd0cc1395c8ca04f54e7877e0711eb",
+    "testdata/syntax-display/zpl-controls/dpl_syntax_clock.zpl": "fc236385962623ce72c3b7bc70a9eb03b23eede40283ce4dc19411b2172ccf07",
+    "testdata/unit/dpl_syntax_clock.png": "19557eaef9481dbb3625af108f4f9e58f57fad59fbf9b9fc79b2c999961c8773",
+    "testdata/syntax-display/local/dpl_syntax_clock.png": "28486da0fe2039094d115cdf7c519f171804a58c118fc3ba86ed9cc3539bb66d"
   }
 }

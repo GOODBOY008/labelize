@@ -61,8 +61,9 @@ fn formatted_inputs_match_literal_controls_on_every_page() {
 }
 
 #[test]
-fn labelary_comparisons_pin_both_inputs_and_both_captures() {
+fn labelary_comparisons_pin_sources_responses_and_local_controls() {
     use sha2::{Digest, Sha256};
+    use std::collections::BTreeSet;
     use std::fs;
 
     let manifest: serde_json::Value = serde_json::from_str(include_str!(
@@ -70,33 +71,79 @@ fn labelary_comparisons_pin_both_inputs_and_both_captures() {
     ))
     .unwrap();
     let hashes = manifest["sha256"].as_object().unwrap();
-    let mut checked = 0;
-    for file in fs::read_dir("testdata/syntax-display/controls").unwrap() {
-        let path = file.unwrap().path();
-        if path.extension().is_none_or(|ext| ext != "zpl") {
-            continue;
-        }
-        let stem = path.file_stem().unwrap().to_str().unwrap();
-        for path in [
-            format!("testdata/unit/{stem}.zpl"),
-            format!("testdata/syntax-display/controls/{stem}.zpl"),
-            format!("testdata/syntax-display/labelary/{stem}.png"),
-            format!("testdata/syntax-display/labelary/{stem}-control.png"),
-        ] {
-            let bytes = fs::read(&path).unwrap();
-            let digest = Sha256::digest(&bytes)
+    for (path, digest) in hashes {
+        let bytes = fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        assert_eq!(
+            digest,
+            &Sha256::digest(&bytes)
                 .iter()
                 .map(|b| format!("{b:02x}"))
-                .collect::<String>();
-            assert_eq!(hashes[&path], digest, "{path}");
-            if path.ends_with(".png") {
-                let image = image::load_from_memory(&bytes).unwrap();
-                assert_eq!((image.width(), image.height()), (813, 1626), "{path}");
-            }
-            checked += 1;
+                .collect::<String>(),
+            "{path}"
+        );
+    }
+    let captures = manifest["captures"].as_array().unwrap();
+    let mut responses = BTreeSet::new();
+    for capture in captures {
+        let request = capture["request"].as_str().unwrap();
+        let response = capture["response"].as_str().unwrap();
+        assert!(request.ends_with(".zpl") && hashes.contains_key(request));
+        assert!(hashes.contains_key(response) && responses.insert(response));
+        let (w, h) = image::image_dimensions(response).unwrap();
+        assert_eq!(capture["size_px"], serde_json::json!([w, h]), "{response}");
+        let endpoint = capture["endpoint"].as_str().unwrap();
+        assert!(endpoint.starts_with("https://api.labelary.com/v1/printers/8dpmm/labels/"));
+        if response.ends_with("/epl_syntax_batch-2.png") {
+            assert!(endpoint.ends_with("/4x8/1/"));
+            assert_eq!(
+                request,
+                "testdata/syntax-display/zpl-controls/epl_syntax_batch.zpl"
+            );
+            assert_eq!(capture["kind"], "indirect");
+        } else {
+            assert!(endpoint.ends_with("/0/"));
         }
     }
-    assert_eq!(checked, hashes.len());
+    for file in fs::read_dir("testdata/syntax-display/controls").unwrap() {
+        let path = file.unwrap().path();
+        let name = path.file_name().unwrap().to_str().unwrap();
+        let stem = path.file_stem().unwrap().to_str().unwrap();
+        let direct = name.ends_with(".zpl");
+        let request = if direct {
+            format!("testdata/unit/{name}")
+        } else {
+            format!("testdata/syntax-display/zpl-controls/{stem}.zpl")
+        };
+        let png = format!("testdata/unit/{stem}.png");
+        assert!(
+            captures.iter().any(|c| c["request"] == request
+                && c["response"] == png
+                && c["kind"] == if direct { "direct" } else { "indirect" }),
+            "{name}"
+        );
+        assert!(responses.remove(png.as_str()));
+        for key in [
+            format!("testdata/unit/{name}"),
+            format!("testdata/syntax-display/controls/{name}"),
+            format!("testdata/syntax-display/local/{stem}.png"),
+        ] {
+            assert!(hashes.contains_key(&key), "{key}");
+        }
+        if direct {
+            let literal = format!("testdata/syntax-display/controls/{name}");
+            let response = format!("testdata/syntax-display/labelary/{stem}-control.png");
+            assert!(
+                captures.iter().any(|c| c["request"] == literal
+                    && c["response"] == response
+                    && c["kind"] == "literal"),
+                "{name}"
+            );
+            assert!(responses.remove(response.as_str()));
+        }
+    }
+    assert!(hashes.contains_key("testdata/syntax-display/local/epl_syntax_batch-2.png"));
+    assert!(responses.remove("testdata/syntax-display/labelary/epl_syntax_batch-2.png"));
+    assert!(responses.is_empty());
 }
 
 fn scan(png: &[u8], kind: BarcodeFormat, region: Option<(u32, u32, u32, u32)>) -> String {
@@ -145,6 +192,14 @@ fn clock_and_form_barcodes_scan_after_substitution() {
         )
         .unwrap();
         assert_eq!(scan(&page.bytes, format, region), expected, "{name}");
+        // Cross-language overlays are only meaningful if they encode the same data.
+        if !name.ends_with(".zpl") {
+            let path = std::path::Path::new("testdata/unit")
+                .join(name)
+                .with_extension("png");
+            let capture = std::fs::read(path).unwrap();
+            assert_eq!(scan(&capture, format, region), expected, "Labelary: {name}");
+        }
     }
 }
 

@@ -98,6 +98,11 @@ cargo test --test e2e_labelary bootstrap_golden_pngs -- --ignored --nocapture
 ```
 
 This requires network access and does not overwrite existing references.
+After reviewing the PNG for a sanitized ZPL input, record the
+[Labelary request and response hashes](../testdata/labelary/README.md)
+with `python3 testdata/labelary/audit.py --live --record unit/foo.zpl`
+(replace the example path). A failed request leaves the hashes unchanged.
+ZPL cases reject local snapshot updates.
 Register the case in the [label](../tests/golden/labels.rs) or
 [unit](../tests/golden/unit.rs) registry in the appropriate language group.
 For example, `golden_foo: "foo" => 1.5,` gives `foo` a maximum difference

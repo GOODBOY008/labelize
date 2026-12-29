@@ -27,7 +27,7 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [dbs.zpl](../../labels/dbs.zpl) | PASS | 1.793579% | 5.00% | 813x1626 | [813x1626](../../labels/dbs.png) | [Pair](zpl/dbs.png) · [Mask](zpl/dbs_diff.png) |
 | [dbschenker.zpl](../../labels/dbschenker.zpl) | PASS | 1.862568% | 5.50% | 813x1626 | [813x1626](../../labels/dbschenker.png) | [Pair](zpl/dbschenker.png) · [Mask](zpl/dbschenker_diff.png) |
 | [dhl_express.zpl](../../labels/dhl_express.zpl) | REPORT ONLY | 2.101611% | — | 813x1626 | [813x1626](../../labels/dhl_express.png) | [Pair](zpl/dhl_express.png) · [Mask](zpl/dhl_express_diff.png) |
-| [dhl_home_delivery.zpl](../../labels/dhl_home_delivery.zpl) | REPORT ONLY | 1.852961% | — | 813x1626 | [813x1626](../../labels/dhl_home_delivery.png) | [Pair](zpl/dhl_home_delivery.png) · [Mask](zpl/dhl_home_delivery_diff.png) |
+| [dhl_home_delivery.zpl](../../labels/dhl_home_delivery.zpl) | REPORT ONLY | 1.744409% | — | 813x1626 | [813x1626](../../labels/dhl_home_delivery.png) | [Pair](zpl/dhl_home_delivery.png) · [Mask](zpl/dhl_home_delivery_diff.png) |
 | [dhlecommercetr.zpl](../../labels/dhlecommercetr.zpl) | PASS | 1.647581% | 1.75% | 813x1626 | [813x1626](../../labels/dhlecommercetr.png) | [Pair](zpl/dhlecommercetr.png) · [Mask](zpl/dhlecommercetr_diff.png) |
 | [dhlpaket.zpl](../../labels/dhlpaket.zpl) | PASS | 1.095891% | 3.50% | 813x1626 | [813x1626](../../labels/dhlpaket.png) | [Pair](zpl/dhlpaket.png) · [Mask](zpl/dhlpaket_diff.png) |
 | [dhlparcelit.zpl](../../labels/dhlparcelit.zpl) | PASS | 1.778828% | 2.50% | 813x1626 | [813x1626](../../labels/dhlparcelit.png) | [Pair](zpl/dhlparcelit.png) · [Mask](zpl/dhlparcelit_diff.png) |

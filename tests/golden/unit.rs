@@ -173,7 +173,7 @@ cases! {
         golden_zpl_extended_barcodes: "zpl_extended_barcodes" => 0.0,
         golden_zpl_image_recall: "zpl_image_recall" => 0.0,
         golden_zpl_image_save: "zpl_image_save" => 0.0,
-        golden_zpl_named_font: "zpl_named_font" => 0.5,
+        golden_zpl_named_font: "zpl_named_font" => Fixed,
         golden_zpl_saved_image_edges: "zpl_saved_image_edges" => 0.0,
         golden_zpl_saved_image_move: "zpl_saved_image_move" => 0.0,
         golden_zpl_spec_by_defaults: "zpl_spec_by_defaults" => Fixed,

@@ -189,6 +189,34 @@ fn layout_vector_previews_match_the_independent_pages() {
 fn check(case: golden::Case) {
     let limit = case.limit.expect("named golden requires a limit");
     let (result, actual) = case.compare();
+    if case.name.contains("_syntax_") {
+        // The report uses the original Labelary response. Independently
+        // check every pixel against the old build's hand-expanded job.
+        let control = common::render_helpers::testdata_dir()
+            .join("syntax-display/local")
+            .join(format!("{}.png", case.name));
+        let expected = image::open(&control).unwrap().into_rgba8();
+        assert!(
+            result.dimensions_match,
+            "{}: Labelary canvas mismatch",
+            case.name
+        );
+        assert!(
+            result.actual_image == expected,
+            "{}: differs from the literal control {}",
+            case.name,
+            control.display()
+        );
+    }
+    if case.name == "zpl_named_font" {
+        let fallback = include_bytes!("../testdata/labelary/zpl_named_font-fallback.png");
+        let control = common::image_compare::compare_images(&actual, fallback);
+        assert!(
+            control.diff_percent <= 0.5,
+            "^A0 fallback differs by {}%",
+            control.diff_percent
+        );
+    }
     if case.can_update()
         && result.diff_percent > 0.0
         && std::env::var("LABELIZE_UPDATE_GOLDEN").is_ok()
@@ -201,6 +229,26 @@ fn check(case: golden::Case) {
         "{}: {:.6}% difference (limit {}%), rendered {:?}, reference {:?}. Run cargo test --test e2e_diff_report diff_report_{} to inspect.",
         case.input().display(), result.diff_percent, limit, result.actual_dims,
         result.expected_dims, case.suite,
+    );
+}
+
+#[test]
+fn golden_epl_syntax_batch_second_page() {
+    let pages = labelize::Language::Epl
+        .parse(include_bytes!("../testdata/unit/epl_syntax_batch.epl"), 8)
+        .unwrap();
+    assert_eq!(pages.len(), 2);
+    let actual = common::render_helpers::render_label_to_png(
+        &pages[1],
+        common::render_helpers::unit_options(),
+    );
+    let reference = include_bytes!("../testdata/syntax-display/labelary/epl_syntax_batch-2.png");
+    let local = include_bytes!("../testdata/syntax-display/local/epl_syntax_batch-2.png");
+    let result = common::image_compare::compare_images(&actual, reference);
+    assert!(result.dimensions_match && result.diff_percent <= 0.5024);
+    assert_eq!(
+        common::image_compare::compare_images_exact(&actual, local).diff_percent,
+        0.0
     );
 }
 

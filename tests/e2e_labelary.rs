@@ -134,10 +134,10 @@ fn update_unit_golden_pngs() {
             language_goldens::require_fixture(&unit_dir, "zpl", &name);
             continue;
         }
-        let zpl = std::fs::read_to_string(zpl_path).expect("read zpl");
+        let zpl = std::fs::read(zpl_path).expect("read zpl");
         eprint!("  {}: ", name);
 
-        match labelary_client::labelary_render(&zpl, opts.dpmm as u8, width_in, height_in) {
+        match labelary_client::labelary_bytes(&zpl, opts.dpmm as u8, width_in, height_in) {
             Some(png) => {
                 let out = unit_dir.join(format!("{}.png", name));
                 std::fs::write(&out, &png).expect("write png");
@@ -225,10 +225,10 @@ fn bootstrap_golden_pngs() {
                 continue;
             }
 
-            let zpl = std::fs::read_to_string(zpl_path).expect("read zpl");
+            let zpl = std::fs::read(zpl_path).expect("read zpl");
             eprint!("  {} [NEW]: ", name);
 
-            match labelary_client::labelary_render(&zpl, cfg.opts.dpmm as u8, width_in, height_in) {
+            match labelary_client::labelary_bytes(&zpl, cfg.opts.dpmm as u8, width_in, height_in) {
                 Some(png) => {
                     std::fs::write(&png_path, &png).expect("write png");
                     eprintln!("OK ({} bytes)", png.len());
@@ -251,4 +251,55 @@ fn bootstrap_golden_pngs() {
         "{} golden PNGs could not be fetched from Labelary",
         failed
     );
+}
+
+/// Offline provenance check. Never accept a Labelize-rendered PNG as the
+/// expected image for a ZPL job, even when updating other local snapshots.
+#[test]
+fn forward_zpl_captures_match_the_audited_requests() {
+    use sha2::{Digest, Sha256};
+    use std::collections::BTreeSet;
+    use std::fs;
+
+    let dir = render_helpers::testdata_dir();
+    let mut pending = BTreeSet::new();
+    for group in ["labels", "unit"] {
+        for entry in fs::read_dir(dir.join(group)).unwrap() {
+            let source = entry.unwrap().path();
+            if source.extension().is_some_and(|ext| ext == "zpl") {
+                pending.insert(source);
+            }
+        }
+    }
+    let manifest = include_str!("../testdata/labelary/forward.tsv");
+    for line in manifest.lines().skip(1) {
+        let fields: Vec<_> = line.split('\t').collect();
+        let [name, source_hash, png_hash] = fields.as_slice() else {
+            panic!("invalid Labelary capture row {line}");
+        };
+        let source = dir.join(name);
+        assert!(
+            pending.remove(&source),
+            "unknown or duplicate request {name}"
+        );
+        let png = source.with_extension("png");
+        for (path, expected) in [(&source, source_hash), (&png, png_hash)] {
+            let bytes = fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            assert_eq!(
+                Sha256::digest(&bytes)
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect::<String>(),
+                **expected,
+                "{}",
+                path.display()
+            );
+        }
+        assert_eq!(
+            image::image_dimensions(&png).unwrap(),
+            (813, 1626),
+            "{name}"
+        );
+    }
+    assert!(pending.is_empty(), "missing Labelary records: {pending:?}");
 }
