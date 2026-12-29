@@ -171,6 +171,28 @@ fn draw_local_glyph(
     Ok(())
 }
 
+/// Printer-dot coverage for this caption only. The scene paints glyph
+/// outlines, whose edges can differ from the legacy font rasterizer.
+/// Bound the temporary target to the existing caption layout.
+pub(in crate::drawers::renderer) fn caption_mask(
+    layout: &text_layout::TextLayout,
+    element: &LabelElement,
+    (x, y): (i32, i32),
+    (width, height): (u32, u32),
+    preview: bool,
+) -> Result<RgbaImage, LabelizeError> {
+    let mut image = Pixmap::new(width, height)
+        .ok_or_else(|| LabelizeError::Render("Invalid caption dimensions".into()))?;
+    let mut transform = Transform::from_translate(-(x as f32), -(y as f32));
+    if let Some(local) = element.position().and_then(glyphs::transform) {
+        transform = transform.pre_concat(local);
+    }
+    let op = text_op(layout.clone(), false, TextCoverage::Barcode);
+    draw_ops(&[op], &mut image, transform, None, preview)?;
+    RgbaImage::from_raw(width, height, image.take())
+        .ok_or_else(|| LabelizeError::Render("Invalid caption mask".into()))
+}
+
 fn draw_ops(
     ops: &[Op],
     pixmap: &mut Pixmap,
