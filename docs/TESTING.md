@@ -22,6 +22,29 @@ trips. The `serve` feature enables tests that launch the real HTTP server;
 `vector` enables scene/PDF coverage. Ignored bootstrap and diagnostic tests
 are explicit operations, not part of the ordinary passing-test count.
 
+## Studio compatibility
+
+For changes to printer semantics, run the Studio checks in the
+[required Test job](../.github/workflows/ci.yml) against the exact Studio revision
+pinned there. With both checkouts side by
+side, Python 3.11+ and the workflow's Pillow, pypdfium2 and zxing-cpp
+versions from [the pinned requirements](../e2e/vector/requirements.txt)
+installed, run the following from the Labelize root.
+
+```bash
+python3 .github/scripts/studio_contract.py ../labelize-studio
+```
+
+The script copies the Studio adapter to a temporary directory. It replaces
+the copy's exact SDK pin, verifies Cargo selected this checkout, and checks
+that the host still uses the separate engine. It exercises the CLI, real
+daemon, engine, native template offsets and scans, PNG and PDF delivery,
+declared copies, loopback capture and whole-job rejection. It never registers
+a system printer. Both repositories keep their own manifests and lockfiles.
+Update the workflow's immutable Studio revision when the adapter changes.
+Use a reviewed commit containing the matching adapter, including when
+testing a new SDK before its registry release.
+
 ## Raster goldens
 
 | Fixture directory | Canvas | Purpose |
