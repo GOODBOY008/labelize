@@ -178,6 +178,17 @@ impl Renderer {
         context: &mut RenderContext,
         background: Option<&saved_images::SavedBitmap>,
     ) -> Result<RgbaImage, LabelizeError> {
+        self.compose_canvas(label, options, context, background, |_, _| {})
+    }
+
+    fn compose_canvas(
+        &self,
+        label: &LabelInfo,
+        options: &DrawerOptions,
+        context: &mut RenderContext,
+        background: Option<&saved_images::SavedBitmap>,
+        mut after_reverse: impl FnMut(usize, &RgbaImage),
+    ) -> Result<RgbaImage, LabelizeError> {
         let mut state = DrawerState::new();
         let label_width = canvas_dots(options.label_width_mm, options.dpmm) as u32;
         let image_width = if label.print_width > 0 {
@@ -211,7 +222,7 @@ impl Renderer {
             })
             .collect();
 
-        for element in &label.elements {
+        for (index, element) in label.elements.iter().enumerate() {
             if matches!(element, LabelElement::InvertRegion(_)) {
                 continue;
             }
@@ -227,6 +238,7 @@ impl Renderer {
                 }
                 self.draw_element(buf, element, options, &mut state, context, &mut symbols)?;
                 images::reverse_print::reverse_print(buf, &mut canvas);
+                after_reverse(index + 1, &canvas);
             } else {
                 self.draw_element(
                     &mut canvas,

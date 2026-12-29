@@ -407,7 +407,9 @@ pub(crate) fn inspect(
                         } => {
                             if let Some(ref mut check) = review {
                                 #[cfg(feature = "vector")]
-                                let mask = if vector {
+                                // Reversed glyphs use the pixel compositor
+                                // in both output backends.
+                                let mask = if vector && !needs_inversion(item) {
                                     Some(scene::caption_mask(
                                         &layout,
                                         item,

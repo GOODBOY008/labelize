@@ -92,6 +92,7 @@ impl Work {
 }
 
 struct Probe {
+    page: Page,
     element: usize,
     symbology: &'static str,
     caption: bool,
@@ -100,11 +101,39 @@ struct Probe {
     zone: Rect,
     visible: Rect,
     bits: Vec<u64>,
+    light_strokes: Vec<u64>,
 }
 
 impl Probe {
     fn index(&self, x: i64, y: i64) -> usize {
         ((y - self.visible[1]) * (self.visible[2] - self.visible[0]) + x - self.visible[0]) as usize
+    }
+    // Reverse printing flips the background at each individual stroke.
+    // Capture that polarity at the original paint step, before later marks.
+    fn remember_strokes(&mut self, canvas: &RgbaImage) {
+        let page = self.page;
+        let [l, _, r, _] = page.physical([0, 0, page.width, page.height]);
+        self.light_strokes.resize(self.bits.len(), 0);
+        for y in self.visible[1]..self.visible[3] {
+            for x in self.visible[0]..self.visible[2] {
+                if self.ink(x, y) {
+                    let px = if page.inverted ^ page.mirrored {
+                        r - x - 1
+                    } else {
+                        x - l
+                    };
+                    let py = if page.inverted {
+                        page.height - y - 1
+                    } else {
+                        y
+                    };
+                    if canvas.get_pixel(px as u32, py as u32)[0] >= 128 {
+                        let bit = self.index(x, y);
+                        self.light_strokes[bit / 64] |= 1 << (bit % 64);
+                    }
+                }
+            }
+        }
     }
     fn ink(&self, x: i64, y: i64) -> bool {
         let index = self.index(x, y);
@@ -326,6 +355,8 @@ impl<'a> Review<'a> {
             Rotation::Rotated270 => 3,
         });
         let mut probe = Probe {
+            page,
+            light_strokes: Vec::new(),
             element,
             symbology,
             caption: rotation.is_none(),
@@ -341,7 +372,12 @@ impl<'a> Review<'a> {
             bits: vec![0; area(visible).div_ceil(64) as usize],
         };
         for (u, v, p) in image.enumerate_pixels() {
-            if p[3] < 127 || p[0] >= 128 {
+            let threshold = if probe.caption && probe.reverse {
+                30
+            } else {
+                127
+            };
+            if p[3] < threshold || p[0] >= 128 {
                 continue;
             }
             let (dx, dy) = glyphs::rotate_dot(i64::from(u), i64::from(v), w, h, turn);
@@ -368,6 +404,31 @@ impl<'a> Review<'a> {
         let height = canvas_dots(options.label_height_mm, options.dpmm) as i64;
         let sheet = [0, 0, width, height];
         let mut frame = None;
+        if self.probes.iter().any(|p| p.caption && p.reverse) {
+            self.work.charge(area(sheet), 0, 0)?;
+            // Both backends use this same compositor for reversed fields.
+            // One pass supplies every caption, even on mixed backgrounds.
+            let canvas = Renderer::new().compose_canvas(
+                label,
+                options,
+                &mut RenderContext::new(text.clone()),
+                None,
+                |element, buffer| {
+                    let first = self.probes.partition_point(|p| p.element < element);
+                    for p in self.probes[first..]
+                        .iter_mut()
+                        .take_while(|p| p.element == element)
+                    {
+                        if p.caption && p.reverse {
+                            p.remember_strokes(buffer);
+                        }
+                    }
+                },
+            )?;
+            if !vector {
+                frame = Some(canvas.pixels().map(|p| p[0]).collect::<Vec<u8>>());
+            }
+        }
         self.candidates.sort_unstable_by_key(|c| c.bounds[0]);
         for probe in &self.probes {
             let Some(region) = intersect(probe.zone, sheet) else {
@@ -502,7 +563,12 @@ impl Probe {
                     if self.caption && !expected {
                         continue;
                     }
-                    if expected != dark {
+                    let bit = self.index(x, y);
+                    let white = self
+                        .light_strokes
+                        .get(bit / 64)
+                        .is_some_and(|word| word & (1 << (bit % 64)) != 0);
+                    if (expected && !white) != dark {
                         changed.add(x, y);
                     } else {
                         unchanged.add(x, y);
@@ -552,12 +618,10 @@ impl Probe {
         };
         if self.caption {
             // Compare only solid strokes that another mark could erase.
-            if !self.reverse
-                && hits.iter().any(|c| {
-                    (c.at_print || c.element > self.element)
-                        && intersect(c.bounds, changed.bounds).is_some()
-                })
-            {
+            if hits.iter().any(|c| {
+                (c.at_print || c.element > self.element)
+                    && intersect(c.bounds, changed.bounds).is_some()
+            }) {
                 add(&changed, Damage::Caption, report);
             }
             return;
