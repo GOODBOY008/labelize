@@ -57,6 +57,7 @@
       node.append(element('div', 'error', `Not drawn: ${label.error}`));
     } else {
       const analysis = label.analysis;
+      const inDetails = new Set();
       if (analysis?.version === 2 && analysis.summary.affected_pages) {
         const counts = analysis.summary;
         if (counts.outside_barcodes) {
@@ -71,13 +72,19 @@
         for (const item of analysis.findings) {
           const part = item.element ? item.kind + ' #' + item.element + ' · ' : '';
           findings.append(element('div', 'warning', part + item.message));
+          inDetails.add(item.message);
         }
         if (counts.omitted) {
           findings.append(element('div', 'meta', 'Additional findings in totals · ' + counts.omitted));
         }
         node.append(findings);
-      } else if (label.warnings?.length) {
-        node.append(element('div', 'warning', 'Approximate preview. ' + label.warnings.join(' ')));
+      }
+      // Quality, missing-symbol and job-wide messages can coexist with layout findings.
+      const extra = label.warnings?.filter(message => !inDetails.has(message));
+      if (extra?.length) {
+        const risk = label.quality?.damaged_barcodes || label.quality?.missing_barcodes;
+        const prefix = label.quality ? '' : 'Approximate preview. ';
+        node.append(element('div', risk ? 'warning error' : 'warning', prefix + extra.join(' ')));
       }
       const image = element('img');
       image.src = `/printer/labels/${label.id}/image`;
