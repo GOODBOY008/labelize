@@ -223,13 +223,7 @@ pub(super) fn place_retail(
     bars: i32,
     supplement: bool,
 ) {
-    use crate::parsers::retail::Retail;
-    let (left, right) = match kind {
-        Retail::Ean13 => (11, 7),
-        Retail::Ean8 => (7, 7),
-        Retail::Upca => (9, 9),
-        Retail::Upce { .. } => (9, 7),
-    };
+    let (left, right) = kind.quiet_zones();
     let right = if supplement { 5 } else { right };
     let width = bars.saturating_add(module.saturating_mul(left + right));
     place(s, position, vertical, width);
