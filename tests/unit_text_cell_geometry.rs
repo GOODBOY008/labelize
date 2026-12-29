@@ -242,6 +242,53 @@ fn tspl_shrinks_only_when_requested_and_clips_before_rotation() {
 }
 
 #[test]
+fn tspl_shrink_counts_empty_rows_before_clipping() {
+    use labelize::{render_png_with_text_options, RenderOptions, TextOptions};
+
+    for &mode in MODES {
+        for (text, options, expected) in [
+            (r"A\[L]\[L]B", TextOptions::default(), [true, false, true]),
+            (r"\[L]\[L]B", TextOptions::default(), [false, false, true]),
+            // The CJK character selects the fallback layout path.
+            (r"A\[L]\[L]B中", TextOptions::unicode(), [true, false, true]),
+            (r"A\[L]\[L]", TextOptions::default(), [true, false, false]),
+        ] {
+            let job = format!(
+                "CODEPAGE UTF-8\nDIRECTION 1\nBLOCK 0,0,80,24,\"3\",0,1,1,0,0,1,\"{text}\"\nPRINT 1\n"
+            );
+            let png = render_png_with_text_options(
+                job.as_bytes(),
+                RenderOptions {
+                    language: Some(Language::Tspl),
+                    width_mm: Some(10.),
+                    height_mm: Some(3.),
+                    antialias: false,
+                    ..Default::default()
+                },
+                OutputOptions {
+                    mode,
+                    ..Default::default()
+                },
+                options,
+            )
+            .unwrap();
+            // Each of the three rows gets eight dots. Sample the interiors
+            // so a rounded outline on a cell boundary does not count twice.
+            let page = image::load_from_memory(&png.bytes).unwrap().into_luma8();
+            assert_eq!(page.dimensions(), (80, 24));
+            let ink = [0, 8, 16].map(|y| {
+                page.rows()
+                    .skip(y + 1)
+                    .take(6)
+                    .flatten()
+                    .any(|p| p[0] < 128)
+            });
+            assert_eq!(ink, expected, "{mode:?} {text}");
+        }
+    }
+}
+
+#[test]
 fn tspl_text_and_block_select_the_same_emulation_files() {
     for (file, w, h) in [
         ("1.eft", 10, 12),

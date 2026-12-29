@@ -223,6 +223,8 @@ impl TextLayout {
 }
 
 pub(crate) struct FieldLayout {
+    /// Rows before clipping, including blank rows that emit no glyphs.
+    pub wrapped_rows: usize,
     /// Solid backing of a reverse field, in rotated page coordinates.
     pub backing: Option<(i32, i32, i32, i32)>,
     #[cfg(feature = "vector")]
@@ -419,7 +421,7 @@ fn overstrike(field: &mut FieldLayout, text: &TextField) -> Result<(), LabelizeE
 
 /// Find the largest whole-dot cell height that keeps all the paragraph's
 /// cells in the box. Measure with the same shaping and grapheme wrapping
-/// used for painting. The probe retains one overflow row to detect clipping.
+/// used for painting, including empty rows between explicit line breaks.
 fn fit_paragraph(
     local: &mut TextField,
     width: u32,
@@ -443,24 +445,27 @@ fn fit_paragraph(
         let pitch = (i64::from(h) + i64::from(block.line_spacing)).max(1);
         field.flow.line_height = Some((pitch - i64::from(block.line_spacing)) as f64);
         block.max_lines = 1 + (i64::from(height - h) / pitch) as i32;
+        block.max_lines as usize
     };
     let mut low = 1;
     let mut high = height.min(original as u32);
     while low < high {
         let h = low + (high - low).div_ceil(2);
-        adjust(local, h);
-        let block = local.block.as_mut().unwrap();
-        let lines = block.max_lines as usize;
-        block.max_lines += 1;
+        let max_rows = adjust(local, h);
         let layout = layout_unclipped(local, &mut DrawerState::new(), options)?;
+        if layout.wrapped_rows > max_rows {
+            high = h - 1;
+            continue;
+        }
         let mut fits = true;
         for run in &layout.runs {
             let font = FontRef::try_from_slice(run.fonts.base.ttf_data())
                 .map_err(|e| LabelizeError::Render(e.to_string()))?;
-            if run.glyphs.iter().any(|g| {
-                g.logical_line >= lines
-                    || font.as_scaled(g.glyph.scale).h_advance(g.glyph.id) > width as f32 + 0.01
-            }) {
+            if run
+                .glyphs
+                .iter()
+                .any(|g| font.as_scaled(g.glyph.scale).h_advance(g.glyph.id) > width as f32 + 0.01)
+            {
                 fits = false;
                 break;
             }
@@ -563,6 +568,7 @@ fn resident_field(text: &TextField, state: &mut DrawerState) -> Result<FieldLayo
         }
     });
     Ok(FieldLayout {
+        wrapped_rows: lines.len().max(1),
         backing: None,
         #[cfg(feature = "vector")]
         prefer_native_runs: false,
@@ -1406,6 +1412,7 @@ fn layout_directed_block(
     }
     expand_buffer_to_ink(&mut result, font)?;
     Ok(FieldLayout {
+        wrapped_rows: lines.len(),
         backing: None,
         #[cfg(feature = "vector")]
         prefer_native_runs: false,

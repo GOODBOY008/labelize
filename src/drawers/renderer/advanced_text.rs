@@ -406,7 +406,8 @@ pub(super) fn layout(
         source.split('\n').collect()
     };
     let limit = block.map_or(usize::MAX, |b| b.line_limit());
-    let retained = lines.len().min(limit);
+    let wrapped_rows = lines.len();
+    let retained = wrapped_rows.min(limit);
     let bounded = block.is_some_and(|b| b.wrap_long_words && !b.overwrite_last_line);
     let shaped: Vec<_> = lines
         .iter()
@@ -598,6 +599,7 @@ pub(super) fn layout(
         }
     }
     Ok(FieldLayout {
+        wrapped_rows,
         backing: None,
         #[cfg(feature = "vector")]
         prefer_native_runs,
