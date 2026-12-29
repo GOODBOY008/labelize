@@ -1049,7 +1049,7 @@ dependencies = [
 
 [[package]]
 name = "labelize"
-version = "1.16.3"
+version = "1.16.4"
 dependencies = [
  "ab_glyph",
  "anyd",
