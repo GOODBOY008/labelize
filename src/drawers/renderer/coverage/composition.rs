@@ -114,6 +114,7 @@ impl Probe {
 
 struct Candidate {
     element: usize,
+    at_print: bool,
     bounds: Rect,
     ink: Option<Rect>,
 }
@@ -228,6 +229,7 @@ impl<'a> Review<'a> {
         element: usize,
         ink: &Ink,
         bitmap: Option<BitmapExtent>,
+        at_print: bool,
     ) -> Result<(), LabelizeError> {
         let page = ink.page;
         let regular = (ink.inside || ink.outside).then_some(ink.bounds);
@@ -244,6 +246,7 @@ impl<'a> Review<'a> {
         self.work.charge(0, 0, 1)?;
         self.candidates.push(Candidate {
             element,
+            at_print,
             bounds: page.physical(bounds),
             ink: painted.ink.map(|r| page.physical(r)),
         });
@@ -338,7 +341,7 @@ impl<'a> Review<'a> {
             bits: vec![0; area(visible).div_ceil(64) as usize],
         };
         for (u, v, p) in image.enumerate_pixels() {
-            if p[3] < 128 || p[0] >= 128 {
+            if p[3] < 127 || p[0] >= 128 {
                 continue;
             }
             let (dx, dy) = glyphs::rotate_dot(i64::from(u), i64::from(v), w, h, turn);
@@ -394,7 +397,18 @@ impl<'a> Review<'a> {
                 }
                 frame.insert(dots)
             };
-            probe.compare(&hits, region, width, pixels, &mut self.proof.impacts);
+            // A retail caption occupies transparent dots between guard
+            // extensions. Group by the same placed element, never by text.
+            let first = self.probes.partition_point(|p| p.element < probe.element);
+            let end = self.probes.partition_point(|p| p.element <= probe.element);
+            probe.compare(
+                &hits,
+                &self.probes[first..end],
+                region,
+                width,
+                pixels,
+                &mut self.proof.impacts,
+            );
             if self.proof.impacts.len() > limit {
                 self.work.exhausted = true;
                 return Err(LabelizeError::Render("Too many affected symbols".into()));
@@ -454,6 +468,7 @@ impl Probe {
     fn compare(
         &self,
         hits: &[&Candidate],
+        siblings: &[Probe],
         region: Rect,
         width: i64,
         pixels: &[u8],
@@ -468,6 +483,18 @@ impl Probe {
             for x in region[0]..region[2] {
                 let dot = pixels[(y * width + x) as usize];
                 let dark = dot < 128;
+                // The layout supplied this caption's actual ink. Do not
+                // mistake it for another object, including in the margin.
+                // A dark guard is always checked even under the caption.
+                if !self.caption
+                    && siblings.len() > 1
+                    && (!contains(self.visible, x, y) || !self.ink(x, y))
+                    && siblings
+                        .iter()
+                        .any(|p| p.caption && contains(p.visible, x, y) && p.ink(x, y))
+                {
+                    continue;
+                }
                 if contains(self.visible, x, y) {
                     let expected = self.ink(x, y);
                     // Captions have no fixed light modules. Only missing
@@ -527,7 +554,8 @@ impl Probe {
             // Compare only solid strokes that another mark could erase.
             if !self.reverse
                 && hits.iter().any(|c| {
-                    c.element > self.element && intersect(c.bounds, changed.bounds).is_some()
+                    (c.at_print || c.element > self.element)
+                        && intersect(c.bounds, changed.bounds).is_some()
                 })
             {
                 add(&changed, Damage::Caption, report);

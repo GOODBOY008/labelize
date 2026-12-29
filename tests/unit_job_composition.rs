@@ -260,3 +260,58 @@ fn a_mixed_batch_never_approves_off_sheet_or_silently_truncated_details() {
         }
     }
 }
+
+#[test]
+fn a_retail_caption_in_the_guard_band_belongs_to_its_own_symbol() {
+    for mode in modes() {
+        for (name, data) in [
+            ("BE", "400638133393"),
+            ("BU", "01234567890"),
+            ("B8", "1234567"),
+            ("B9", "2300000451"),
+        ] {
+            for orientation in ["N", "R", "I", "B"] {
+                let job=format!("^XA^FO10,10^GB760,760,2^FS^BY3^FO140,140^{name}{orientation},80,Y,N^FD{data}^FS^XZ");
+                let q = report(&job, Language::Zpl, 8, mode, 1.);
+                assert_eq!(q.warnings, 0, "{job} {mode:?} {q:?}");
+            }
+        }
+        // Only the dark guard extends below the eighty data rows here.
+        let job = "^XA^BY3^FO140,140^BEN,80,Y,N^FD400638133393^FS^FO140,220^GB3,6,3,W^FS^XZ";
+        let q = report(job, Language::Zpl, 8, mode, 1.);
+        assert_eq!(q.damaged_barcodes, 1, "{mode:?} {q:?}");
+        assert!(q.pages[0].findings.iter().any(
+            |f| matches!(f,QualityFinding::BarcodeOccluded(b) if b.affected_dots==[140,220,143,226])
+        ));
+    }
+}
+
+#[test]
+fn caption_inversion_is_applied_at_print_time_in_both_orders() {
+    let code = "BARCODE 60,60,\"128\",40,1,0,2,4,\"ABC123\"";
+    let inverse = "REVERSE 90,100,80,40";
+    for mode in modes() {
+        let mut evidence = Vec::new();
+        for commands in [format!("{inverse}\n{code}"), format!("{code}\n{inverse}")] {
+            let input = format!("SIZE 100 mm,100 mm\nDIRECTION 1\nCLS\n{commands}\nPRINT 1\n");
+            let q = report(&input, Language::Tspl, 8, mode, 1.);
+            assert_eq!(q.damaged_barcodes, 0);
+            let [QualityFinding::CaptionOccluded(c)] = &q.pages[0].findings[..] else {
+                panic!("{mode:?} {commands} {q:?}")
+            };
+            evidence.push((c.affected_dots, c.changed_dots));
+        }
+        assert_eq!(evidence[0], evidence[1]);
+    }
+}
+
+#[test]
+fn reverse_text_backing_can_obscure_bars_without_a_single_glyph() {
+    for mode in modes() {
+        let input = format!("N\n{BAR}\nA70,70,0,2,1,1,R,\"   \"\nP1\n");
+        let q = report(&input, Language::Epl, 8, mode, 1.);
+        assert_eq!(q.damaged_barcodes, 1, "{q:?}");
+        let clean = input.replace(",R,", ",N,");
+        assert_eq!(report(&clean, Language::Epl, 8, mode, 1.).warnings, 0);
+    }
+}

@@ -236,7 +236,13 @@ pub(crate) fn inspect(
         }
         let kind = match item {
             LabelElement::Text(t) => {
-                for run in text_layout::layouts(t, &mut state, text)?.runs {
+                let layout = text_layout::layouts(t, &mut state, text)?;
+                // A reverse field paints its backing even when every glyph
+                // is a space. The shared layout has already rotated it.
+                if let Some((x, y, w, h)) = layout.backing {
+                    ink.rect(x.into(), y.into(), w.into(), h.into());
+                }
+                for run in layout.runs {
                     glyphs::visit(&run, &t.position, |x, y, color| {
                         if color[3] > 0 && (options.antialias || vector || color[3] >= 127) {
                             ink.rect(x, y, 1, 1);
@@ -400,7 +406,28 @@ pub(crate) fn inspect(
                             layout,
                         } => {
                             if let Some(ref mut check) = review {
-                                check.caption(page, element, item, &raster, x, y)?;
+                                #[cfg(feature = "vector")]
+                                let mask = if vector {
+                                    Some(scene::caption_mask(
+                                        &layout,
+                                        item,
+                                        (x, y),
+                                        raster.dimensions(),
+                                        options.antialias,
+                                    )?)
+                                } else {
+                                    None
+                                };
+                                #[cfg(not(feature = "vector"))]
+                                let mask: Option<RgbaImage> = None;
+                                check.caption(
+                                    page,
+                                    element,
+                                    item,
+                                    mask.as_ref().unwrap_or(&raster),
+                                    x,
+                                    y,
+                                )?;
                             }
                             if vector {
                                 if let Some(position) = item.position() {
@@ -415,7 +442,7 @@ pub(crate) fn inspect(
                     }
                 }
                 if let Some(ref mut check) = review {
-                    check.extent(element, &caption, None)?;
+                    check.extent(element, &caption, None, false)?;
                 }
                 // A visible caption is not evidence that its symbol is visible.
                 if let Some(loss) = caption.loss(element, ElementKind::Caption) {
@@ -426,7 +453,12 @@ pub(crate) fn inspect(
             _ => continue,
         };
         if let Some(ref mut check) = review {
-            check.extent(element, &ink, bitmap_extent)?;
+            check.extent(
+                element,
+                &ink,
+                bitmap_extent,
+                matches!(item, LabelElement::InvertRegion(_)),
+            )?;
         }
         if raw.is_reverse_print() && kind != ElementKind::Barcode {
             ink.uncertain = true;
