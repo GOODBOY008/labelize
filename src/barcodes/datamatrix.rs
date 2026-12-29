@@ -270,11 +270,15 @@ fn encode_zpl_inner(
         if let Some(words) = zpl_c40_words(&bytes, &auto) {
             return render_words(words, auto.size, magnification);
         }
-        // Mixed-case run boundaries are calibrated for explicitly sized fields.
-        // Leave automatic and partially constrained symbols to the size planner.
-        if rows > 0
-            && columns > 0
-            && let Some(words) = compact::mixed_words(&bytes, &auto)
+        let fixed = rows > 0 && columns > 0;
+        // For automatic squares, require a full triplet of spaces followed
+        // by a final ASCII space. Keep partial dimensions on the size planner.
+        let space_padded = rows == 0
+            && columns == 0
+            && ratio != Some(DatamatrixRatio::Rectangular)
+            && bytes.ends_with(&[b' '; 4]);
+        if (fixed || space_padded)
+            && let Some(words) = compact::mixed_words(&bytes, &auto, space_padded)
         {
             return render_words(words, auto.size, magnification);
         }
@@ -308,13 +312,15 @@ fn pad_words(words: &mut Vec<u8>, capacity: usize, terminal_pad: bool) {
     if words.len() < capacity && !terminal_pad {
         words.push(129);
     }
-    while words.len() < capacity {
-        let randomized = 129 + (149 * (words.len() + 1) % 253) + 1;
-        words.push(if randomized > 254 {
-            randomized - 254
-        } else {
-            randomized
-        } as u8);
+    words.extend((words.len()..capacity).map(randomized_pad));
+}
+
+fn randomized_pad(index: usize) -> u8 {
+    let randomized = 129 + (149 * (index + 1) % 253) + 1;
+    if randomized > 254 {
+        (randomized - 254) as u8
+    } else {
+        randomized as u8
     }
 }
 
