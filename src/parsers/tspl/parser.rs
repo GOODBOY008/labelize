@@ -97,6 +97,11 @@ impl TsplParser {
                 .map_err(|error| trace.cursor.scan_error(error, tspl_data, start))?;
             trace.cursor.at(Some(labels.len() + 1), start..end);
             offset = end;
+            let before_fields = state.elements.len();
+            let barcode = matches!(
+                &command,
+                TsplCommand::Aztec { .. } | TsplCommand::Qr { .. } | TsplCommand::Pdf417 { .. }
+            );
             match command {
                 TsplCommand::Download(file) => file
                     .store(tspl_data, &mut state.images)
@@ -120,8 +125,12 @@ impl TsplParser {
                 }
                 TsplCommand::Qr { header, data } => parse_qrcode(&header, data, &mut state)?,
             }
+            if barcode {
+                trace.barcode_result(state.elements.len() > before_fields);
+            }
         }
 
+        trace.check_barcodes(labels.len() + 1)?;
         if !state.elements.is_empty() {
             if policy.require_complete {
                 trace.cursor.unfinished(
@@ -167,9 +176,11 @@ impl TsplParser {
                     trace.cursor.opened = trace.cursor.bytes.as_ref().map(|r| r.start);
                 }
                 state.elements.clear();
+                trace.omitted_barcode = None;
                 Ok(())
             }
             "PRINT" => {
+                trace.check_barcodes(labels.len() + 1)?;
                 let first = labels.len();
                 if !state.elements.is_empty() {
                     policy.check_count(labels.len() + 1, trace)?;
@@ -186,8 +197,16 @@ impl TsplParser {
             "ELLIPSE" => parse_ellipse(line, state),
             "ERASE" => parse_region_box(line, state, LineColor::White, false),
             "REVERSE" => parse_reverse_region(line, state),
-            "BARCODE" => parse_barcode(line, state),
-            "DMATRIX" => parse_dmatrix(line, state),
+            "BARCODE" | "DMATRIX" => {
+                let before = state.elements.len();
+                if name == "BARCODE" {
+                    parse_barcode(line, state)?;
+                } else {
+                    parse_dmatrix(line, state)?;
+                }
+                trace.barcode_result(state.elements.len() > before);
+                Ok(())
+            }
             "PUTPCX" | "PUTBMP" | "PUTPNG" => {
                 let args = command_args(line, &name);
                 let [x, y, file, ..] = args.as_slice() else {

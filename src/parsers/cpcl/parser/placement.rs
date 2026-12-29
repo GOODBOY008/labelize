@@ -1,5 +1,5 @@
 //! CPCL for Link-OS, pp. 120, 127, 138, 156 and 289.
-use super::{header_dpmm, parse_num, CpclSession};
+use super::{header_dpmm, parse_num, CpclSession, Flow};
 use std::borrow::Cow;
 
 /// In a label session X, Y and XY remove the corresponding tokens from
@@ -81,7 +81,7 @@ impl Coordinates {
 
 impl CpclSession {
     /// Shared by label commands and the one-line ! U1 utility form.
-    pub(super) fn layout_setting(&mut self, name: &str, args: &[&str]) -> Result<(), String> {
+    pub(super) fn layout_setting(&mut self, name: &str, args: &[&str]) -> Result<Flow, String> {
         match name {
             "PW" | "PAGE-WIDTH" => {
                 if let Some(width) = args.first().and_then(|s| parse_num(s).ok())
@@ -125,6 +125,7 @@ impl CpclSession {
                         self.settings.persist = false;
                         self.settings.previous = None;
                         self.elements.clear();
+                        return Ok(Flow::Clear);
                     } else if value.eq_ignore_ascii_case("ON") {
                         self.settings.persist = true;
                     }
@@ -132,7 +133,7 @@ impl CpclSession {
             }
             _ => {}
         }
-        Ok(())
+        Ok(Flow::Continue)
     }
 }
 

@@ -328,3 +328,88 @@ fn retained_static_evidence_tracks_the_bitmap_until_cleared() {
     assert_eq!(job.report().capacity_barcodes, 1);
     assert_eq!(job.report().pages[1].missing_barcodes, 0);
 }
+
+#[test]
+fn a_dropped_field_is_not_an_empty_buffer_or_a_safe_partial_delivery() {
+    const FIRST: &str = "! 0 200 200 320 1\r\nTEXT 0 0 20 24 A\r\nPRINT\r\n";
+    const BAD_CODE: &str = "BARCODE 128 2 5 60 30 80 ABC123";
+    let opts = JobOptions {
+        language: Some(Language::Cpcl),
+        ..fixed()
+    };
+    for other in ["", "TEXT 0 0 20 24 B\r\n"] {
+        let middle = format!("! 0 200 200 320 1\r\n{other}");
+        let raw = format!("{FIRST}{middle}{BAD_CODE}\r\nPRINT\r\n{FIRST}");
+        let bytes = raw.as_bytes();
+        // Keep device-compatible rendering independent from strict jobs.
+        assert_eq!(
+            Language::Cpcl.parse(bytes, 8).unwrap().len(),
+            if other.is_empty() { 2 } else { 3 }
+        );
+        let start = FIRST.len() + middle.len();
+        let v3 = prepare_with_integrity(bytes, &opts, &AnalysisTarget::default()).unwrap_err();
+        assert_eq!(v3.context.source_format, Some(2));
+        for e in [
+            prepare(bytes, &opts).err().unwrap(),
+            prepare_with_report(bytes, &opts, &AnalysisTarget::default())
+                .err()
+                .unwrap(),
+            v3.error,
+        ] {
+            assert_eq!(
+                (e.code, e.page, e.bytes),
+                ("job.invalid", Some(2), Some(start..start + BAD_CODE.len()))
+            );
+            assert!(!e.source.to_string().contains("ABC123"));
+        }
+        let valid = raw.replace("2 5 60", "2 3 60");
+        assert_eq!(
+            prepare_with_integrity(valid.as_bytes(), &opts, &AnalysisTarget::default())
+                .unwrap()
+                .prepared()
+                .pages()
+                .len(),
+            3
+        );
+    }
+}
+
+#[test]
+fn omitting_a_barcode_is_deferred_until_the_buffer_is_printed() {
+    for (lang, input) in [
+        (Language::Cpcl, "! 0 200 200 320 1\nVB 128 1 7 30 0 0 X\nABORT\n! 0 200 200 320 1\nTEXT 0 0 20 24 A\nPRINT\n"),
+        (Language::Cpcl, "! 0 200 200 320 1\nB 128 1 0 0 0 0 X\nPERSIST OFF\nTEXT 0 0 20 24 A\nPRINT\n"),
+        (Language::Epl, "N\nB1,1,0,1,2,2,50,N,V01\nN\nLO1,1,10,10\nP1\n"),
+        (Language::Tspl, "CLS\nDMATRIX 10,10,40,40,\"\"\nCLS\nBAR 1,1,10,10\nPRINT 1,1\n"),
+    ] {
+        let opts = JobOptions {language:Some(lang),..fixed()};
+        assert_eq!(prepare_with_integrity(input.as_bytes(), &opts,&AnalysisTarget::default()).unwrap().prepared().pages().len(),1);
+    }
+    for (lang, input) in [
+        (
+            Language::Cpcl,
+            "! 0 200 200 320 1\nB 128 1 0 0 0 0 X\nPRINT\n",
+        ),
+        (
+            Language::Cpcl,
+            "! 0 200 200 320 1\nB QR 0 0 M 2 U 0\nMA,ABC\nENDQR\nPRINT\n",
+        ),
+        (
+            Language::Cpcl,
+            "! 0 200 200 320 1\nB AZTEC 0 0\nENDAZTEC\nEND\n",
+        ),
+        (Language::Epl, "N\nB1,1,0,1,2,2,50,N,V01\nP1\n"),
+        (Language::Tspl, "CLS\nDMATRIX 10,10,40,40,\"\"\nPRINT 1,1\n"),
+        (Language::Dpl, "\x02L\r1E1106000100010\rE\r"),
+    ] {
+        let opts = JobOptions {
+            language: Some(lang),
+            ..fixed()
+        };
+        let err = prepare_with_integrity(input.as_bytes(), &opts, &AnalysisTarget::default())
+            .unwrap_err();
+        assert_eq!(err.error.code, "job.invalid", "{lang:?} {err:?}");
+        assert_eq!(err.error.page, Some(1));
+        assert!(err.error.bytes.unwrap().start > 0);
+    }
+}

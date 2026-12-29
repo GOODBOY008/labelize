@@ -863,3 +863,33 @@ fn a_pdf417_omission_with_remaining_ink_is_previewed_with_a_warning() {
     assert!(ink(&image) > 0);
     assert_eq!(server.labels().len(), 1);
 }
+
+#[test]
+fn omitted_cpcl_symbol_fails_the_capture_without_publishing_a_prefix() {
+    let server = Server::start(true, &[]);
+    let page = "! 0 200 200 320 1\r\nTEXT 0 0 20 20 A\r\nPRINT\r\n";
+    let field = "BARCODE 128 2 5 60 30 80 ABC123";
+    for (i, other) in ["", "TEXT 0 0 20 20 B\r\n"].iter().enumerate() {
+        let data = format!("{page}! 0 200 200 320 1\r\n{other}{field}\r\nPRINT\r\n{page}");
+        server.print(data.as_bytes());
+        let entries = server.wait_for((i + 1) as u64);
+        assert_eq!(entries.len(), i + 1);
+        let bad = &entries[0];
+        let start = data.find(field).unwrap();
+        assert_eq!(bad["labels"], 0);
+        assert_eq!(bad["error_code"], "job.invalid");
+        assert_eq!(bad["error_page"], 2);
+        assert_eq!(
+            bad["error_bytes"],
+            serde_json::json!(start..start + field.len())
+        );
+        assert_eq!(
+            server
+                .get(&format!("/printer/labels/{}/image", bad["id"]))
+                .status(),
+            404
+        );
+    }
+    server.print(page.as_bytes());
+    assert_eq!(server.wait_for(3)[0]["labels"], 1);
+}

@@ -302,6 +302,9 @@ pub(crate) struct Trace {
     pub detailed_preview: bool,
     pub verify_integrity: bool,
     pub parsed_pages: Option<usize>,
+    // A barcode command may be accepted but produce no element. Keep only
+    // the first unresolved field in the current printer buffer.
+    pub omitted_barcode: Option<Range<usize>>,
     pub clock: Option<chrono::DateTime<chrono::Utc>>,
     pub pages: Vec<PageTrace>,
     pub cursor: source::Cursor,
