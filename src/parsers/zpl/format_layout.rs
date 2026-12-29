@@ -119,10 +119,29 @@ impl Defaults {
     }
 }
 
+// The same bitmap can come from ^GF, ^XG, ^IM or ^IL. Preserve the
+// command's placement rules even when the resulting elements look alike.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum FieldSource {
+    Positioned,
+    InlineGraphic,
+    ImageLoad,
+}
+
+impl FieldSource {
+    pub fn from_command(upper: &[u8]) -> Self {
+        match upper.get(..3) {
+            Some(b"^GF") => Self::InlineGraphic,
+            Some(b"^IL") => Self::ImageLoad,
+            _ => Self::Positioned,
+        }
+    }
+}
+
 #[derive(Clone)]
 enum Step {
     Command { text: Arc<str>, delimiter: u8 },
-    Field { inline: bool },
+    Field(FieldSource),
     ReverseLast,
     Excluded(i32),
     Separator { printed: bool },
@@ -168,8 +187,8 @@ impl FormatLayout {
         }
     }
 
-    pub fn field(&mut self, inline: bool) {
-        self.0.push(Step::Field { inline });
+    pub fn field(&mut self, source: FieldSource) {
+        self.0.push(Step::Field(source));
     }
 
     pub fn excluded(&mut self, number: i32) {
@@ -225,7 +244,7 @@ impl FormatLayout {
                         el.set_reverse_print(parser.printer.get_reverse_print().value);
                     }
                 }
-                Step::Field { inline } => {
+                Step::Field(source) => {
                     let el = elements
                         .get_mut(slot)
                         .ok_or("Stored format field is missing")?;
@@ -247,13 +266,13 @@ impl FormatLayout {
                         field.font = layout.font;
                         field.element = layout.element;
                         field.text_flow = layout.text_flow;
-                    } else if !matches!(el, LabelElement::RasterLabel(r) if r.page_relative)
+                    } else if *source != FieldSource::ImageLoad
                         && let Some(position) = el.position_mut()
                     {
                         *position = p.field_position();
                         el.set_reverse_print(p.get_reverse_print().value);
                     }
-                    p.last_inline = *inline;
+                    p.last_inline = *source == FieldSource::InlineGraphic;
                 }
             }
         }

@@ -32,7 +32,7 @@ this change. Mechanical feed, sensing and calibration are outside the rendered p
 | --- | --- | --- |
 | ZPL page | `^PW`, `^LL`, `^LH`, `^LS`, `^LT`, `^MU`, `^PO`, `^PM`, `^PQ` | [Declared sizes and state](../../tests/unit_zpl_job_options.rs), [mirror and clipping](../../tests/unit_print_mirror.rs) |
 | ZPL field | `^FO` and `^FT` with omitted axes and justification, `^FM`, `^FW`, `^A`, `^FP`, `^FB`, `^TB`, `^GS`, `^BY` and explicit turns | [Field anchors](../../tests/unit_zpl_field_layout.rs), [prior text cases](../text-display/README.md) |
-| ZPL content | `^FR`, `^LR`, `^GF`, `^IM`, `^XG`, `^GB`, `^GC`, `^GD`, `^GE`, `^DF`, `^XF` and `^FN` | [Graphics, reverse and recall](../../tests/unit_graphic_display.rs) |
+| ZPL content | `^FR`, `^LR`, `^GF`, `^IL`, `^IM`, `^XG`, `^BD`, `^GB`, `^GC`, `^GD`, `^GE`, `^DF`, `^XF` and `^FN` | [Graphics, reverse and recall](../../tests/unit_graphic_display.rs) |
 | EPL | `q`, `Q`, `R`, `N`, `ZB`, `ZT`, `P`, rotation and reverse on fields | [Parser](../../tests/unit_epl_parser.rs), [rotated cells](../../tests/unit_text_cell_geometry.rs) |
 | TSPL | `SIZE`, `CLS`, `REFERENCE`, `SHIFT`, `DIRECTION`, `REVERSE`, `PRINT`, `TEXT`, `BLOCK`, `BARCODE`, `QRCODE` and `PDF417` | [Parser](../../tests/unit_tspl_parser.rs), [barcode alignment](../../tests/unit_tspl_linear_modes.rs) |
 | CPCL | `PAGE-WIDTH`, `X`, `Y`, `XY`, `MOVE`, `TEMP-MOVE`, `PERSIST`, `ABORT`, `LEFT`, `RIGHT`, `CENTER`, `ROTATE`, vertical fields, font groups, `ML`, `CONCAT`, `EG`, `CG` and `PCX` | [Sessions](../../tests/unit_cpcl_parser.rs), [text](../../tests/unit_text_cell_geometry.rs), [images](../../tests/unit_graphic_display.rs) |
@@ -159,6 +159,67 @@ Among the 400 comparable outputs, exact matches rose from 131 to 295.
 Residuals include glyph outlines and advances, curve edges, units and
 state across formats. Labelary also moves non-PDF fields with `^FM`,
 unlike the documented scope. Physical printer output was not measured.
+
+## Equivalent coordinates and transforms
+
+The following cross-checks compare pairs of inputs within the same version.
+They are separate from the 36 independent golden cases above. All use the
+same 541 × 371 dot canvas. Count each PNG mode separately.
+
+| Comparison | Old match | Old difference | Old missing image | New match |
+| --- | ---: | ---: | ---: | ---: |
+| 57 jobs with 206 translations, rotations and reflections | 210 | 186 | 16 | 412 |
+| 55 CPCL headers with X, Y or both coordinates preset | 0 | 60 | 270 | 330 |
+
+For the first set, undo the specified flip and translation. Compare only
+the common window when a shift moves part of the paper out of view.
+For the second, compare every pixel of the page against a job that writes
+both coordinates directly. The [placement test](../../tests/unit_layout_display.rs)
+also checks this with QR, PDF417, Data Matrix, Code 128, multiline and
+concatenated text.
+
+In this example, `XY 220 180` followed by `B QR U 4` must have the same
+effect as `B QR 220 180 U 4`. The old parser consumed the module option as
+coordinates. Both symbols decode to `HELLO`.
+
+| Before · (0, 4) · 126 × 126 | After · (220, 180) · 84 × 84 |
+| --- | --- |
+| ![QR in the upper-left corner](cpcl-xy-before.png) | ![QR at the intended origin](cpcl-xy-after.png) |
+
+```text
+! 0 203 203 371 1
+PW 541
+XY 220 180
+B QR U 4
+MA,HELLO
+ENDQR
+PRINT
+```
+
+### Continuation after MaxiCode and images in stored formats
+
+The short black marker below the symbol follows `^FT,294`. At 8 dots/mm
+the MaxiCode symbol is 200 dots wide. Its left edge is at 38, so the
+marker's X coordinate must be 238. Both images show a 480 × 320 dot
+vector PNG without antialiasing.
+
+| Before · X = 0 | After · X = 238 |
+| --- | --- |
+| ![Marker at the paper edge](maxicode-before.png) | ![Marker at the symbol edge](maxicode-after.png) |
+
+```zpl
+^XA^FO55,8^GB34,6,6^FS^FO38,29^BD4^FDHELLO WORLD^FS
+^FT,294^GB20,9,9^FS^XZ
+```
+
+Twelve jobs compare missing coordinates against explicit ones after
+`^BD`. Another twelve compare inline execution with stored formats.
+Loading a `~DG` bitmap with `^IL` keeps its page origin through `^XF`.
+With `^LH18,25^LS3^FO40,50`, both `^IM` and `^XG` use (55, 75).
+The [tests](../../tests/unit_layout_display.rs) also cover page shifts,
+mirror and inversion. Across both PNG modes, the matching pairs went
+from 8/48 to 48/48. At 1× and 3× in PDFium and Poppler, the matching
+PDF pairs went from 16/96 to 96/96. These are equivalence checks.
 
 ## Existing jobs and interfaces
 

@@ -179,6 +179,64 @@ fn zpl_continuation_resolves_only_the_omitted_coordinate() {
 }
 
 #[test]
+fn zpl_maxicode_continues_at_the_symbol_edge() {
+    // The 8 dpmm symbol is 200 × 193 dots. Start with an unrelated endpoint
+    // so a backend that forgets to advance draws a visible misplaced marker.
+    for &mode in MODES {
+        for (anchor, x, y) in [
+            ("^FO38,29", 238, 222),
+            ("^FO418,29,1", 218, 222),
+            ("^FT38,228", 238, 228),
+            ("^FT418,228,1", 218, 228),
+        ] {
+            let render = |pos: &str| {
+                page(
+                    Language::Zpl,
+                    &format!("^XA^FO55,8^GB34,6,6^FS{anchor}^BD4^FDHELLO WORLD^FS^FT{pos}^GB20,9,9^FS^XZ"),
+                    mode,
+                )
+            };
+            for (short, full) in [
+                (",294", format!("{x},294")),
+                ("447,", format!("447,{y}")),
+                ("", format!("{x},{y}")),
+            ] {
+                assert!(render(short) == render(&full), "{mode:?} {anchor} {short}");
+            }
+        }
+    }
+}
+
+#[test]
+fn zpl_recalled_downloads_preserve_page_and_field_origins() {
+    let bitmap = "~DGR:A.GRF,16,2,FFFF800180018001800180018001FFFF\n";
+    let offsets = "^LH18,25^LS3";
+    for &mode in MODES {
+        for (command, expected) in [
+            ("^IL", [0, 0, 16, 8]),
+            ("^IM", [55, 75, 71, 83]),
+            ("^XG", [55, 75, 71, 83]),
+        ] {
+            let field = format!("^FO40,50{command}R:A.GRF^FS");
+            for transform in ["", "^LT7", "^LT9^PMY", "^POI^LT6"] {
+                let direct = format!("{bitmap}^XA{offsets}{field}{transform}^XZ");
+                let stored = format!(
+                    "{bitmap}^XA^DFR:LOAD.ZPL^FS{field}^XZ^XA{offsets}^XFR:LOAD.ZPL^FS{transform}^XZ"
+                );
+                let control = page(Language::Zpl, &direct, mode);
+                if transform.is_empty() {
+                    assert_eq!(bounds(&control), expected);
+                }
+                assert!(
+                    control == page(Language::Zpl, &stored, mode),
+                    "{mode:?} {command} {transform}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn zpl_reversed_text_continues_at_the_dot_outside_the_cell() {
     for &mode in MODES {
         for (orientation, size, align, implicit, explicit) in [
@@ -369,6 +427,46 @@ fn cpcl_positive_angles_turn_scalable_text_counterclockwise_around_its_origin() 
             ink[1] < 0 && ink[3] > 0 && ink[0] >= 125 && ink[2] <= 210,
             "{ink:?}"
         );
+    }
+}
+
+#[test]
+fn cpcl_preset_axes_do_not_consume_symbol_options_or_field_data() {
+    for &mode in MODES {
+        for (header, data) in [
+            ("B QR", " U 4\nMA,HELLO\nENDQR"),
+            ("VBARCODE PDF-417", " XD 1 YD 6 C 2 S 1\nSKU123\nENDPDF"),
+            ("B DATAMATRIX", " S 200 C 14 H 3\nABC\nENDDATAMATRIX"),
+            ("VB 128 1 1 33", " MID7"),
+            ("ML 32 T 7 0", "\nLINE 1\nLINE 2\nENDML"),
+            ("CONCAT", "\n7 0 3 PROMO\n7 1 0 48\nENDCONCAT"),
+        ] {
+            let draw = |preset: &str, coordinates: &str| {
+                page(
+                    Language::Cpcl,
+                    &format!(
+                        "! 0 203 203 320 1\nPW 480\n{preset}{header}{coordinates}{data}\nPRINT\n"
+                    ),
+                    mode,
+                )
+            };
+            let explicit = draw("", " 220 180");
+            let ink = bounds(&explicit);
+            if header == "B QR" {
+                // U 4 sets the module size, even with no numeric origin left.
+                assert_eq!(ink, [220, 180, 304, 264]);
+            }
+            for (preset, coords) in [
+                ("X 220\n", " 180"),
+                ("Y 180\n", " 220"),
+                ("XY 220 180\n", ""),
+            ] {
+                assert!(
+                    explicit == draw(preset, coords),
+                    "{mode:?} {header} after {preset:?}"
+                );
+            }
+        }
     }
 }
 

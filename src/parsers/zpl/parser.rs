@@ -32,7 +32,7 @@ use crate::hex;
 
 use super::charsets::TextDecoding;
 use super::command_utils::*;
-use super::format_layout::{Defaults, FormatLayout, Media};
+use super::format_layout::{Defaults, FieldSource, FormatLayout, Media};
 use super::fs::*;
 use super::stored_formats::{self, ImplicitFields};
 use super::virtual_printer::{PdfOrigin, VirtualPrinter};
@@ -421,9 +421,10 @@ impl ZplParser {
                     true
                 };
                 if appended {
-                    self.printer.last_inline = upper.starts_with("^GF");
+                    let source = FieldSource::from_command(upper.as_bytes());
+                    self.printer.last_inline = source == FieldSource::InlineGraphic;
                     if downloading {
-                        layout.field(self.printer.last_inline);
+                        layout.field(source);
                     }
                 }
             }

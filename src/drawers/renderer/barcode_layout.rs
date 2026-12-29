@@ -80,15 +80,7 @@ impl BarcodeLayout {
                 state.auto_pos_y = f64::from(position.y) + f64::from(h as i32 - border);
                 return;
             }
-            let h = self.data_height.unwrap_or(h);
-            state.advance(
-                p,
-                *orientation,
-                p.right_anchored,
-                w.into(),
-                h.into(),
-                h.into(),
-            );
+            state.advance_symbol(p, *orientation, (w, self.data_height.unwrap_or(h)));
         }
     }
 

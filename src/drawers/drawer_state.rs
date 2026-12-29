@@ -79,6 +79,22 @@ impl DrawerState {
         self.auto_pos_y = y + dy;
     }
 
+    pub(crate) fn advance_symbol(
+        &mut self,
+        position: &LabelPosition,
+        orientation: FieldOrientation,
+        (width, height): (u32, u32),
+    ) {
+        self.advance(
+            position,
+            orientation,
+            position.right_anchored,
+            width.into(),
+            height.into(),
+            height.into(),
+        );
+    }
+
     pub fn update_automatic_text_position(&mut self, text: &TextField, w: f64) {
         self.advance_text(text, w, text.font.height);
     }

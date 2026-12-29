@@ -388,8 +388,10 @@ impl LabelScene {
                         .map_err(LabelizeError::Render)?;
                     let geometry =
                         SymbolGeometry::at_density(options.dpmm).map_err(LabelizeError::Render)?;
+                    let size = (geometry.width, geometry.height);
+                    state.advance_symbol(&code.position, FieldOrientation::Normal, size);
                     let pos = adjust_typeset_position(
-                        (geometry.width, geometry.height),
+                        size,
                         &code.position,
                         FieldOrientation::Normal,
                         height,
