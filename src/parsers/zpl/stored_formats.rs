@@ -25,7 +25,7 @@ use crate::elements::font::FontInfo;
 use crate::elements::graphic_symbol::GraphicSymbol;
 use crate::elements::label_element::LabelElement;
 use crate::elements::maxicode::{MaxicodeAppearance, MaxicodeWithData};
-use crate::elements::stored_format::{RecalledField, RecalledFormat};
+use crate::elements::stored_format::{RecalledField, RecalledFieldData, RecalledFormat};
 use crate::elements::text_field::TextField;
 use crate::elements::text_flow::{TextDirection, TextFlow};
 
@@ -33,6 +33,7 @@ use super::charsets::TextDecoding;
 pub use super::qr_payload::parse_qr_fd_payload;
 use super::{charsets, variable_fields};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 // Labelary extends the guards by 13 dots even when the caption is hidden.
 // UPC-A carries its outer digits down to the same edge.
@@ -45,35 +46,107 @@ pub(crate) const RETAIL_GUARDS: RetailGuards = RetailGuards {
 // after field substitution. Keep this parser state out of public FieldInfo.
 pub(super) type ImplicitFields = HashSet<usize>;
 
-/// Apply the data field's declared charset only to a placeholder whose
-/// original format did not specify one. A barcode keeps the original bytes.
-pub(super) fn bind_encoding(
-    rf: &mut RecalledFormat,
-    element: &LabelElement,
-    offset: usize,
-    implicit: &mut ImplicitFields,
-    printer: &super::virtual_printer::VirtualPrinter,
-    decoding: TextDecoding,
-) {
-    let LabelElement::RecalledFieldData(data) = element else {
-        return;
-    };
-    let Some(indices) = rf.field_refs.get(&data.number) else {
-        // A data field without a matching placeholder appends a text element.
-        if decoding == TextDecoding::PreferUtf8 {
-            implicit.insert(offset + rf.elements.len());
+/// Keep the last value for each number until ^XZ, independently of where
+/// a placement or ^XF occurs. The charset belongs to the supplying command.
+#[derive(Default)]
+pub(super) struct Assignments(HashMap<i32, Arc<Assignment>>);
+
+#[derive(Clone)]
+struct Assignment {
+    value: RecalledFieldData,
+    charset: Option<i32>,
+    character_map: Option<Arc<[u8; 256]>>,
+}
+
+impl Assignments {
+    pub fn record(
+        &mut self,
+        printer: &super::virtual_printer::VirtualPrinter,
+        decoding: TextDecoding,
+    ) {
+        let number = printer.next_element_field_number;
+        self.0.insert(
+            number,
+            Arc::new(Assignment {
+                value: RecalledFieldData {
+                    number,
+                    variable: printer.variable,
+                    sequence: printer.sequence.clone(),
+                    reference_delimiter: printer.reference_delimiter,
+                    clock_indicators: printer.clock_indicators,
+                    data: printer.next_element_field_data.clone(),
+                    data_bytes: printer.next_element_field_bytes.clone(),
+                },
+                charset: (decoding == TextDecoding::Printer).then_some(printer.current_charset),
+                character_map: printer.character_map.clone(),
+            }),
+        );
+    }
+
+    // A caller can override the stored value on either side of ^XF.
+    // Keep unpositioned defaults out of the element and source-slot lists.
+    pub fn inherit(&mut self, defaults: &Self) {
+        for (&number, value) in &defaults.0 {
+            self.0.entry(number).or_insert_with(|| Arc::clone(value));
         }
-        return;
-    };
-    if decoding == TextDecoding::Printer {
-        for &index in indices {
-            if let LabelElement::RecalledField(target) = &mut rf.elements[index]
-                && implicit.remove(&(offset + index))
-            {
-                target.stored.field.current_charset = printer.current_charset;
-                target.stored.field.character_map = printer.character_map.clone();
+    }
+
+    pub fn apply(
+        &mut self,
+        rf: &mut RecalledFormat,
+        implicit: &mut ImplicitFields,
+    ) -> Result<(), crate::job::ScanError> {
+        if self.0.is_empty() {
+            return Ok(());
+        }
+        let references = rf.elements.iter().any(|el| {
+            matches!(el,
+            LabelElement::RecalledField(f) if f.stored.field.reference_delimiter.is_some())
+        }) || self
+            .0
+            .values()
+            .any(|a| a.value.reference_delimiter.is_some());
+        let mut remaining = crate::parsers::graphics::MAX_JOB_BYTES;
+        for (number, assignment) in self.0.drain() {
+            let Some(indices) = rf.field_refs.get(&number) else {
+                // Bare values may still feed ^FE. They have no ink or layout.
+                if references {
+                    rf.elements.push(LabelElement::RecalledFieldData(
+                        Arc::unwrap_or_clone(assignment).value,
+                    ));
+                }
+                continue;
+            };
+            // A single supplied value can fan out to thousands of positions.
+            // Check both representations before binding copies to the slots.
+            let value = &assignment.value;
+            let mask_size = match &value.sequence {
+                Some(crate::elements::field_info::FieldSequence::Masked { mask, increment }) => {
+                    mask.len() + increment.len()
+                }
+                _ => 0,
+            };
+            let size = value.data.len() + value.data_bytes.as_ref().map_or(0, Vec::len) + mask_size;
+            remaining = remaining
+                .checked_sub(size.saturating_mul(indices.len()))
+                .ok_or(crate::job::ScanError::Limit(
+                    "ZPL numbered fields exceed expansion limit",
+                ))?;
+            if let Some(charset) = assignment.charset {
+                for &slot in indices {
+                    if implicit.remove(&slot)
+                        && let LabelElement::RecalledField(f) = &mut rf.elements[slot]
+                    {
+                        f.stored.field.current_charset = charset;
+                        f.stored.field.character_map = assignment.character_map.clone();
+                    }
+                }
             }
+            rf.add_element(LabelElement::RecalledFieldData(
+                Arc::unwrap_or_clone(assignment).value,
+            ));
         }
+        Ok(())
     }
 }
 
@@ -98,25 +171,34 @@ pub(super) fn resolve_copy(
 ) -> Result<ResolvedCopy, String> {
     let mut omitted_pdf417 = Vec::new();
     let references = std::cell::OnceCell::new();
+    let mut remaining = crate::parsers::graphics::MAX_JOB_BYTES;
     let mut result = Vec::with_capacity(elements.len());
     for (slot, el) in elements.iter().enumerate() {
         if let LabelElement::RecalledField(f) = el {
+            if f.stored.number >= 0 && f.data_bytes.is_none() && f.data.is_empty() {
+                continue;
+            }
             let mut field = f.clone();
             if let Some(delimiter) = field.stored.field.reference_delimiter {
                 let (text_values, byte_values) = references.get_or_init(|| {
                     (
-                        numbered_values(elements, index, false),
-                        numbered_values(elements, index, true),
+                        numbered_values(elements, index, clock, false),
+                        numbered_values(elements, index, clock, true),
                     )
                 });
                 let source = f.data_bytes.as_deref().unwrap_or(f.data.as_bytes());
-                field.data_bytes =
-                    Some(variable_fields::interpolate(source, delimiter, byte_values));
+                field.data_bytes = Some(variable_fields::interpolate(
+                    source,
+                    delimiter,
+                    byte_values,
+                    &mut remaining,
+                )?);
                 field.data = String::from_utf8(variable_fields::interpolate(
                     f.data.as_bytes(),
                     delimiter,
                     text_values,
-                ))
+                    &mut remaining,
+                )?)
                 .expect("text field references preserve UTF-8");
             }
             let markers = f.stored.field.clock_indicators;
@@ -140,7 +222,7 @@ pub(super) fn resolve_copy(
             })? {
                 result.push(drawable);
             }
-        } else {
+        } else if !matches!(el, LabelElement::RecalledFieldData(_)) {
             result.push(el.clone());
         }
     }
@@ -160,23 +242,42 @@ fn transform_payload(field: &mut RecalledField, transform: impl Fn(&[u8]) -> Vec
         .expect("text field substitutions preserve UTF-8");
 }
 
-fn numbered_values(elements: &[LabelElement], index: usize, raw: bool) -> HashMap<i32, Vec<u8>> {
+fn numbered_values(
+    elements: &[LabelElement],
+    index: usize,
+    clock: &super::field_clock::FieldClock,
+    raw: bool,
+) -> HashMap<i32, Vec<u8>> {
     let mut values = HashMap::new();
     for el in elements {
-        let (number, text, bytes, sequence) = match el {
+        let (number, text, bytes, sequence, markers) = match el {
             LabelElement::RecalledField(f) if f.stored.number >= 0 => (
                 f.stored.number,
                 &f.data,
                 &f.data_bytes,
                 &f.stored.field.sequence,
+                f.stored.field.clock_indicators,
             ),
-            LabelElement::RecalledFieldData(f) => (f.number, &f.data, &f.data_bytes, &f.sequence),
+            LabelElement::RecalledFieldData(f) => (
+                f.number,
+                &f.data,
+                &f.data_bytes,
+                &f.sequence,
+                f.clock_indicators,
+            ),
             _ => continue,
         };
         let data = if raw {
             bytes.as_deref().unwrap_or(text.as_bytes())
         } else {
             text.as_bytes()
+        };
+        let expanded;
+        let data = if markers[0].is_some() {
+            expanded = clock.expander(markers)(data);
+            &expanded[..]
+        } else {
+            data
         };
         let value = sequence.as_ref().map_or_else(
             || data.to_vec(),
