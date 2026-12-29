@@ -48,16 +48,21 @@ pub enum QualityFinding {
     },
 }
 
+impl PreparedPage {
+    fn command_range(&self, element: usize) -> Option<Range<usize>> {
+        self.commands
+            .binary_search_by_key(&element, |c| c.0)
+            .ok()
+            .map(|i| self.commands[i].1.clone())
+    }
+}
+
 impl QualityFinding {
     fn impact(f: Impact, page: &PreparedPage) -> Self {
         let facts = BarcodeImpact {
             element: f.element,
             symbology: f.symbology,
-            bytes: page
-                .commands
-                .binary_search_by_key(&f.element, |c| c.0)
-                .ok()
-                .map(|i| page.commands[i].1.clone()),
+            bytes: page.command_range(f.element),
             bounds_dots: f.bounds,
             quiet_dots: f.zone,
             affected_dots: f.affected,
@@ -302,4 +307,45 @@ pub fn prepare_with_quality(
         quality.pages.push(item);
     }
     Ok(CheckedJob { verified, quality })
+}
+
+/// Compatibility bridge for clients limited to page diagnostics and a
+/// version 2 layout report. Keep their framing, copy and capacity rules,
+/// including explicitly incomplete editing previews. Reject any additional
+/// composition or printer option finding their schema cannot express.
+/// New output integrations should use [prepare_with_quality] instead.
+///
+/// The prepared pages retain the older fixed-paper clipping diagnostics.
+/// Use the accompanying layout report for precise clipping information.
+pub fn prepare_with_layout_guard(
+    bytes: &[u8],
+    options: &JobOptions,
+    target: &AnalysisTarget,
+) -> Result<(PreparedJob, JobReportV2), JobError> {
+    let mut trace = Trace {
+        verify_quality: true,
+        ..Trace::active()
+    };
+    let analysis = report::analyze(bytes, options, target, &mut trace)?;
+    for (page, proof) in analysis.prepared().pages().iter().zip(&analysis.proofs) {
+        let unsupported = page.quality.first();
+        let impact = proof.impacts.first();
+        if unsupported.is_some() || impact.is_some() {
+            let span = match unsupported {
+                Some(QualityFinding::CommandApproximate { bytes, .. }) => Some(bytes.clone()),
+                _ => impact.and_then(|f| page.command_range(f.element)),
+            };
+            let mut error=JobError::new("job.invalid","This layout report cannot describe a print quality warning. Review the original barcode or command with a quality-aware client.");
+            error.page = Some(page.number);
+            error.bytes = span.or_else(|| page.source_bytes());
+            return Err(error);
+        }
+    }
+    let (mut job, report) = analysis.into_parts();
+    if options.media == MediaPolicy::Fixed {
+        for page in &mut job.pages {
+            check_clipping(page);
+        }
+    }
+    Ok((job, report))
 }

@@ -732,7 +732,7 @@ fn complete_job_review_precedes_history_truncation() {
 
     let next = format!(
         "N\nq480\nQ320,24\n{}B520,30,0,1,2,2,50,N,\"Confidential\"\nP1\n",
-        "LO470,1,25,8\n".repeat(64)
+        "LO470,1,25,8\n".repeat(63)
     );
     let both = [first.as_slice(), next.as_bytes()].concat();
     server.print(&both);
@@ -740,17 +740,25 @@ fn complete_job_review_precedes_history_truncation() {
     assert_eq!(label["labels"], 2);
     assert_eq!(label["analysis"]["number"], 2);
     assert_eq!(label["analysis"]["summary"]["outside_barcodes"], 1);
-    assert_eq!(label["analysis"]["summary"]["omitted"], 1);
+    assert_eq!(label["analysis"]["summary"]["omitted"], 0);
     assert_eq!(label["analysis"]["findings"].as_array().unwrap().len(), 64);
     assert!(!label.to_string().contains("Confidential"));
     assert!(label["warnings"].as_array().is_some_and(|v| !v.is_empty()));
+    // Critical output evidence must fit. Never downgrade to summarized
+    // success when the v2 layout report alone would omit an example.
+    let excess = next.replace("Q320,24\n", "Q320,24\nLO470,1,25,8\n");
+    server.print(&[first.as_slice(), excess.as_bytes()].concat());
+    let rejected = &server.wait_for(3)[0];
+    assert_eq!(rejected["error_code"], "limit.exceeded");
+    assert_eq!(rejected["labels"], 0);
+    assert!(rejected.get("quality").is_none());
     server.print(&[both.as_slice(), b"N\nGW10,20,4,16,abc"].concat());
-    let failed = &server.wait_for(3)[0];
+    let failed = &server.wait_for(4)[0];
     assert_eq!(failed["error_code"], "data.truncated");
     assert_eq!(failed["error_page"], 3);
     assert_eq!(failed["labels"], 0);
     assert!(failed.get("analysis").is_none());
-    assert_eq!(server.get("/printer/labels/3/image").status(), 404);
+    assert_eq!(server.get("/printer/labels/4/image").status(), 404);
     drop(server);
     assert!(Server::start(true, &[]).labels().is_empty());
 }
@@ -966,4 +974,78 @@ fn file_origin_does_not_leak_between_requests() {
             .unwrap();
         assert_eq!(r.status(), 400);
     }
+}
+
+#[test]
+fn job_and_capture_agree_on_final_ink_source_commands_and_approximation() {
+    use labelize::job::{prepare_with_quality, AnalysisTarget, CopyPolicy, JobOptions};
+    let server = Server::start(true, &["--printer-declared-copies"]);
+    let mut id = 0;
+    for bytes in [
+        include_bytes!("../testdata/quality/bytes/cpcl-legacy-mark.job").as_slice(),
+        include_bytes!("../testdata/quality/bytes/cpcl-legacy-blank.job").as_slice(),
+        include_bytes!("../testdata/quality/bytes/aztec-normal.job").as_slice(),
+        include_bytes!("../testdata/quality/bytes/aztec-reverse.job").as_slice(),
+        include_bytes!("../testdata/quality/bytes/aztec-larger.job").as_slice(),
+        b"N\nq384\nQ256,24\nb32,32,D,v,\"CHECK\"\nP2,2\n",
+        b"N\nq384\nQ256,24\nB60,60,0,1,2,4,40,N,\"ABC123\"\nLO262,60,10,5\nP1\n",
+    ] {
+        let checked = prepare_with_quality(
+            bytes,
+            &JobOptions::default(),
+            &AnalysisTarget::default(),
+            CopyPolicy::Declared,
+        )
+        .unwrap();
+        server.print(bytes);
+        let q = checked.quality();
+        id += q.pages.len() as u64;
+        let list = server.wait_for(id);
+        for (item, p) in list.iter().take(q.pages.len()).zip(q.pages.iter().rev()) {
+            assert_eq!(item["quality"]["version"], 1);
+            assert_eq!(item["quality"]["page"], serde_json::to_value(p).unwrap());
+            assert_eq!(item["quality"]["warnings"], q.warnings);
+            assert_eq!(item["quality"]["damaged_barcodes"], q.damaged_barcodes);
+            assert_eq!(item["quality"]["missing_barcodes"], q.missing_barcodes);
+            assert_eq!(item["analysis"]["version"], 2);
+            assert_eq!(item["integrity"]["version"], 3);
+            assert!(!item.to_string().contains("ABC123"));
+            let page = &checked.verified().prepared().pages()[p.page - 1];
+            let actual = server.image(item);
+            let expected = labelize::render_label_with_output(
+                page.label(),
+                page.geometry().drawer_options(false),
+                Default::default(),
+                false,
+            )
+            .unwrap();
+            assert_eq!(
+                actual,
+                image::load_from_memory(&expected).unwrap().to_luma8()
+            );
+            assert_eq!(item.get("warnings").is_some(), !p.findings.is_empty());
+        }
+    }
+}
+
+#[test]
+fn truncated_history_keeps_batch_risk_and_rejected_jobs_never_have_quality_success() {
+    let server = Server::start(true, &["--printer-history", "1"]);
+    let job=b"N\nq384\nQ256,24\nB60,60,0,1,2,4,40,N,\"ABC123\"\nLO80,60,20,20\nP1\nN\nLO5,5,20,20\nP1\n";
+    server.print(job);
+    let entries = server.wait_for(1);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["quality"]["damaged_barcodes"], 1);
+    assert_eq!(entries[0]["quality"]["page"]["page"], 2);
+    assert_eq!(entries[0]["quality"]["page"]["damaged_barcodes"], 0);
+    assert!(entries[0]["warnings"].as_array().unwrap()[0]
+        .as_str()
+        .unwrap()
+        .contains("Another page"));
+    server.print(&[job.as_slice(), b"N\nb40,40,Q,iM,\"X\"\nP1\n"].concat());
+    let entry = &server.wait_for(2)[0];
+    assert_eq!(entry["labels"], 0);
+    assert_eq!(entry["error_page"], 3);
+    assert!(entry.get("quality").is_none());
+    assert_eq!(server.get("/printer/labels/2/image").status(), 404);
 }

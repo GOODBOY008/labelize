@@ -145,3 +145,29 @@ fn approximation_details_share_the_job_budget_across_copies_and_layout() {
         assert_eq!(err.error.code, "limit.exceeded");
     }
 }
+
+#[test]
+fn legacy_layout_consumers_keep_editing_and_never_hide_additional_findings() {
+    use labelize::job::{prepare_with_layout_guard, Framing};
+    let target = AnalysisTarget::default();
+    let opts = JobOptions {
+        framing: Framing::Preview,
+        ..fixed()
+    };
+    let (_, layout) = prepare_with_layout_guard(b"N\nq384\nLO10,10,8,8\n", &opts, &target).unwrap();
+    assert!(!layout.complete);
+    assert!(layout.pages[0]
+        .findings
+        .iter()
+        .any(|f| f.code == "job.incomplete"));
+    for bytes in [
+        &b"N\nb20,30,D,v,\"123\"\nP1\n"[..],
+        b"N\nB60,60,0,1,2,4,40,N,\"ABC123\"\nLO80,60,20,40\nP1\n",
+        b"N\nB60,60,0,1,2,4,40,N,\"ABC123\"\nLO80,60,20,40\n",
+    ] {
+        let e = prepare_with_layout_guard(bytes, &opts, &target).unwrap_err();
+        assert_eq!(e.code, "job.invalid");
+        assert_eq!(e.page, Some(1));
+        assert!(e.bytes.is_some());
+    }
+}
