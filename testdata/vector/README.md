@@ -139,15 +139,16 @@ are written under ignored `output/vector-golden/`, with separate structure and
 visual JSON reports. Missing references fail; normal tests never bootstrap or
 replace them.
 
-On every PR, Linux runs the Rust visual goldens and CLI/HTTP tests. Windows
-exercises the release executable with the CLI and HTTP scripts. A separate
-Linux job checks PDF structure, searchability, negative controls and fixed
-visual snapshots.
+On every PR and push to `main` or `master`, Linux runs the Rust visual goldens
+and CLI/HTTP tests. The Windows build runs the CLI and HTTP scripts against
+the release executable it uploads. A separate Linux job checks PDF structure,
+searchability, negative controls and fixed visual snapshots.
 
-Pushes to `main` or `master` also run the full Windows test suite and check the
-complete PDF corpus in **both PDFium and Poppler**. The corpus audit checks
-barcode payloads and spatial agreement at 1x and 3x. CI uploads the verification
-reports and includes viewer images when the corpus audit fails.
+The full Windows Rust suite runs on pushes to `main` or `master` and on PRs
+that change [the CI workflow](../../.github/workflows/ci.yml). Branch pushes
+also check the complete PDF corpus in **both PDFium and Poppler**. The audit
+checks barcode payloads and spatial agreement at 1x and 3x. CI uploads the
+verification reports and includes viewer images when the corpus audit fails.
 
 ## Explicitly update a reviewed baseline
 
