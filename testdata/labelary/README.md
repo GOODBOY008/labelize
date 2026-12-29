@@ -1,6 +1,6 @@
 # Labelary reference audit
 
-[Open all page comparisons](comparisons/README.md) · [See the 19 new pages before and after](../syntax-display/) · [Review the native regression tests](../diffs/)
+[All raster pages](comparisons/README.md) · [Vector PNG and PDF](vector/) · [19 new pages before and after](../syntax-display/) · [Native regressions](../diffs/)
 
 ## What a zero means
 
@@ -96,13 +96,14 @@ use indices 0 and 1 of the same two-label job. The [MaxiCode crop](../maxicode/)
 uses 12 dpmm and the rectangle specified in the [rendering notes](../../docs/RENDERING_NOTES.md).
 Including the `^A0` control and 75 additional captures gives 355 distinct
 response checks. Reusing the four reverse and two page-order references
-accounts for all 367 comparisons. We repeated all 355 requests on
+accounts for all 367 raster comparisons. We repeated all 355 requests on
 2026-12-29 and verified the decoded pixels against the committed captures.
 
 ## Reproduce
 
-Install Pillow and run `python3 testdata/labelary/audit.py` to read the
-images offline and verify the forward and indirect hashes. Use `--live` for a new
+Install Pillow and run `python3 testdata/labelary/audit.py` to read all
+360 captures offline and verify the forward, indirect and vector manifests.
+Use `--live` for a new
 pixel comparison with the [public API](https://labelary.com/service.html).
 Paths are relative to `testdata/`. Without a path, the command sends the
 whole listed corpus. Only use sanitized data. The script requests PNG
@@ -130,4 +131,33 @@ and extra three-panel PNGs.
 cargo test --locked --test e2e_diff_report
 cargo build --locked --features cli
 python3 testdata/labelary/compare.py target/debug/labelize --images
+```
+
+## Vector exports
+
+The [vector report](vector/) covers all 12 jobs. Seven use the same captures
+as the raster comparisons. We submitted and rechecked [five additional requests](vector/extras.tsv)
+for two original ZPL inputs, two CPCL line drawings and an EPL page rotated by `ZB`.
+The three indirect requests use `^GD` or `^POI`. No local scene or PDF snapshot
+serves as the reference for these comparisons.
+
+The [measurements](vector/counts.tsv) cover 24 vector scene PNGs and
+25 PDFium renders. All 49 have at least one changed dot. At 1× the
+[single-dot CPCL diagonals](vector/regression-one_dot_diagonals-001-pdfium-1x-any.png)
+have 2,682 changed dots in PDFium, with a maximum channel delta of 19.
+The 48 other exports have at least one delta above 32. For a 3× or 8×
+export we compare each sample with its original printer dot and record the
+maximum channel difference within that dot. We keep those results separate
+from the page counts above.
+
+Install the [vector test dependencies](../../e2e/vector/requirements.txt)
+and Poppler. Export the scenes and PDFs, verify the local regressions, then
+compare the fresh files with Labelary. The last command writes counts and
+red masks to `output/labelary/vector/`. Add `--snapshot` only to refresh
+the published vector report.
+
+```sh
+cargo test --locked --features vector --test e2e_vector_visual
+python3 e2e/vector/verify_pdf.py
+python3 testdata/labelary/compare_vector.py
 ```

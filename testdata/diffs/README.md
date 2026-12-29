@@ -2,6 +2,7 @@
 
 For a single reference provider, open the [Labelary comparisons](../labelary/comparisons/).
 They cover every case below and identify indirect comparisons to equivalent ZPL.
+The [vector comparisons](../labelary/vector/) also cover all scene PNGs and PDFium renders.
 The four regression reports retain their own native references and limits.
 
 Start with a suite, then select a printer language. Each row links to the

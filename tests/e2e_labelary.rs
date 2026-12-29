@@ -363,3 +363,77 @@ fn indirect_labelary_captures_cover_the_other_native_jobs() {
     }
     assert!(pending.is_empty(), "missing indirect records: {pending:?}");
 }
+
+/// Vector tests normally compare with local scenes and PDFium snapshots.
+/// Pin the external references independently, including the rotated EPL page.
+#[test]
+fn vector_labelary_captures_cover_the_vector_manifest() {
+    use std::collections::BTreeMap;
+
+    let dir = render_helpers::testdata_dir();
+    let mut captures = BTreeMap::new();
+    for row in include_str!("../testdata/labelary/forward.tsv")
+        .lines()
+        .skip(1)
+    {
+        let name = row.split_once('\t').unwrap().0;
+        captures.insert(name, dir.join(name).with_extension("png"));
+    }
+    for row in include_str!("../testdata/labelary/indirect.tsv")
+        .lines()
+        .skip(1)
+    {
+        let fields: Vec<_> = row.split('\t').collect();
+        captures.insert(fields[0], dir.join(fields[2]));
+    }
+
+    let mut extra = BTreeMap::new();
+    for row in include_str!("../testdata/labelary/vector/extras.tsv")
+        .lines()
+        .skip(1)
+    {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [source, request, response, url, native_hash, request_hash, png_hash, method, notes] =
+            fields.as_slice()
+        else {
+            panic!("invalid vector Labelary record {row}");
+        };
+        assert!(url.starts_with("https://api.labelary.com/v1/printers/8dpmm/labels/"));
+        assert!(url.ends_with("/0/") && !method.is_empty() && !notes.is_empty());
+        if source.ends_with(".zpl") {
+            assert_eq!(source, request);
+        } else {
+            assert!(request.starts_with("labelary/vector/") && request.ends_with(".zpl"));
+        }
+        let png = dir.join(response);
+        assert_eq!(png.parent().unwrap(), dir.join("labelary/vector"));
+        check_digest(&dir.join(source), native_hash);
+        check_digest(&dir.join(request), request_hash);
+        check_digest(&png, png_hash);
+        assert!(extra.insert(*source, png).is_none(), "duplicate {source}");
+    }
+
+    // The vector API honors ZB. Falling back to the upright raster capture
+    // would compare pages that face in opposite directions.
+    assert!(extra.contains_key("labels/epl2_showcase.epl"));
+    let cases: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("../testdata/vector/cases.json")).unwrap();
+    for case in cases {
+        let source = case["source"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("testdata/")
+            .unwrap();
+        let reference = extra
+            .remove(source)
+            .or_else(|| captures.remove(source))
+            .unwrap_or_else(|| panic!("missing vector Labelary reference for {source}"));
+        let (width, height) = image::image_dimensions(reference).unwrap();
+        assert_eq!(
+            case["dimensions"],
+            serde_json::json!([width, height]),
+            "{source}"
+        );
+    }
+    assert!(extra.is_empty(), "unused vector references: {extra:?}");
+}

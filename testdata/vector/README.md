@@ -1,5 +1,9 @@
 # Vector PDF structure and visual regression fixtures
 
+[Compare all scene PNGs and PDFium renders with Labelary](../labelary/vector/).
+The external report uses original ZPL or labeled indirect equivalents and
+lists exact and thresholded differences separately.
+
 These are fixed regression baselines for the opt-in vector backend, separate
 from the existing Labelary/reference-renderer raster goldens. The original ten
 visual cases were captured from `d136aa222bc7afab503f98da4e1db753306bf070`, after

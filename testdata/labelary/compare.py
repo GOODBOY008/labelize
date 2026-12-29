@@ -41,7 +41,7 @@ def render(cli, source, width, height, dpmm=8, antialias=False, pages=1):
 
 
 def comparisons(cli):
-    extra = {DATA / row["source"]: DATA / row["reference"] for row in audit.indirect()}
+    extra = {DATA / row["source"]: DATA / row["reference"] for row in audit.records("indirect.tsv")}
     for mask in sorted((DATA / "diffs").glob("*/*/*_diff.png")):
         pair = mask.with_name(mask.name.removesuffix("_diff.png") + ".png")
         language = pair.parent.name

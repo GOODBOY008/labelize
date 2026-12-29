@@ -7,6 +7,7 @@ import argparse
 import csv
 import hashlib
 import io
+import itertools
 import json
 import time
 import urllib.request
@@ -30,15 +31,15 @@ def read(path):
     return json.loads((DATA / path).read_text(encoding="utf8"))
 
 
-def indirect():
-    """Check both inputs and the response, including the four shared reverse captures."""
-    with (HERE / "indirect.tsv").open(encoding="utf8", newline="") as stream:
+def records(manifest):
+    """Check the native input, Labelary request and response of each recorded case."""
+    with (HERE / manifest).open(encoding="utf8", newline="") as stream:
         for row in csv.DictReader(stream, delimiter="\t"):
             for path, digest in (("source", "source_sha256"), ("request", "request_sha256"),
                                  ("reference", "png_sha256")):
                 file = DATA / row[path]
                 if sha(file.read_bytes()) != row[digest]:
-                    raise ValueError(f"Unpinned indirect input or capture: {file}")
+                    raise ValueError(f"Unpinned input or capture: {file}")
             yield row
 
 
@@ -60,7 +61,7 @@ def captures():
     for item in read("syntax-display/labelary/manifest.json")["captures"]:
         if item["kind"] != "direct":
             yield DATA.parent / item["request"], DATA.parent / item["response"], item["endpoint"], None
-    for item in indirect():
+    for item in records("indirect.tsv"):
         if not item["source"].startswith("reverse/"):
             yield DATA / item["request"], DATA / item["reference"], item["endpoint"], None
     for index, page in enumerate(("first", "second")):
@@ -70,6 +71,12 @@ def captures():
     yield DATA / "unit/zpl_named_font.reference.txt", HERE / "zpl_named_font-fallback.png", STANDARD, None
     yield (DATA / "unit/maxicode_mode3_bytes.zpl", DATA / "maxicode/mode3-12dpmm.png",
            BASE + "12dpmm/labels/2x2/0/", (24, 24, 324, 313))
+
+
+def vector_extras():
+    # Seven other vector jobs share the exact requests and responses above.
+    for item in records("vector/extras.tsv"):
+        yield DATA / item["request"], DATA / item["reference"], item["endpoint"], None
 
 
 def check_response(source, endpoint, crop, expected):
@@ -101,7 +108,7 @@ def main():
     selected = set(args.sources)
     seen = set()
     count = 0
-    for source, reference, endpoint, crop in captures():
+    for source, reference, endpoint, crop in itertools.chain(captures(), vector_extras()):
         name = source.relative_to(DATA).as_posix()
         if selected and name not in selected:
             continue
