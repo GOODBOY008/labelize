@@ -1029,6 +1029,22 @@ fn job_and_capture_agree_on_final_ink_source_commands_and_approximation() {
 }
 
 #[test]
+fn network_preview_keeps_damage_warnings_next_to_unrelated_clipping() {
+    let server = Server::start(true, &[]);
+    server.print(
+        b"N\nq384\nQ256,24\nB60,60,0,1,2,4,40,N,\"ABC123\"\nLO80,60,20,20\nLO380,140,20,15\nP1\n",
+    );
+    let item = &server.wait_for(1)[0];
+    assert_eq!(item["analysis"]["summary"]["partial"], 1);
+    assert_eq!(item["quality"]["page"]["damaged_barcodes"], 1);
+    let messages = item["warnings"].as_array().unwrap();
+    assert!(messages.contains(&item["analysis"]["findings"][0]["message"]));
+    assert!(messages
+        .iter()
+        .any(|m| m.as_str().unwrap().contains("may not scan")));
+}
+
+#[test]
 fn truncated_history_keeps_batch_risk_and_rejected_jobs_never_have_quality_success() {
     let server = Server::start(true, &["--printer-history", "1"]);
     let job=b"N\nq384\nQ256,24\nB60,60,0,1,2,4,40,N,\"ABC123\"\nLO80,60,20,20\nP1\nN\nLO5,5,20,20\nP1\n";
