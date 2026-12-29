@@ -278,6 +278,12 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `reverse_qr` | Text rendering. Reversed QR symbol matches exactly. |
 | `rotated_char_display` | Rotated fields and `^FB` blocks. Missing glyphs advance without ink for font 1 CJK and font 0 ĀŜƀ℀⁄. R-block anchors reserve the `max_lines` box. |
 | `templating` | Font metrics |
+| `text_auto_script` | Automatic origin, Arabic and mixed prices. Fallback outlines and shaping differ. |
+| `text_bitmap_pivots` | Bitmap ascenders, bearings and the four rotated baselines |
+| `text_box_direction` | Text box orientation and letter spacing with all three pen directions |
+| `text_box_pitch` | Fractional text box pitch and partial last rows |
+| `text_controls` | Hex escapes, literal backslashes and hard line boundaries |
+| `text_default_axes` | Independent dimensions, bitmap rounding and named fonts |
 | `text_fallback_default` | Metrics of the monospaced font 1 substitute for `^A1` |
 | `text_fo_b` | Sub-pixel positioning |
 | `text_fo_i` | Sub-pixel positioning |
@@ -288,7 +294,13 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `text_ft_i` | Sub-pixel positioning |
 | `text_ft_n` | Sub-pixel positioning |
 | `text_ft_r` | Sub-pixel positioning |
+| `text_indented_wrap` | Continuation width, repeated spaces and four alignments |
+| `text_legacy_bytes` | National mappings, alternate code pages and substituted glyphs |
 | `text_multiline` | Word-wrap boundaries |
+| `text_named_ocr` | OCR aliases and missing lowercase cells |
+| `text_proportional_cells` | Proportional P–V advance tables with substitute outlines |
+| `text_reverse_breaks` | Reverse wrapping and explicit paragraph breaks |
+| `text_rotation_blocks` | Rotated line slots, origin and typeset baseline |
 | `thick_rotated_fb_text` | Alpha blending on rotated `^FB` font 0 glyph edges |
 | `upce` | UPC-E `^B9` uses 13-dot guards, both number systems and binary mono or OCR-B digits. Labelary smooths digit edges. |
 | `upce_compression` | Each short and long UPC-E pair has identical modules. All pixels must match the reference. |
@@ -314,6 +326,9 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | --- | --- |
 | `epl_spec_gw` | Independent dot rows for a counted raw graphic and following marker |
 | `epl_spec_line_order` | Analytical mask of overlapping black, white and XOR rectangles |
+| `epl_text_cells` | Local monochrome snapshot of pitch, turns and reverse text |
+| `epl_text_columns` | Local monochrome snapshot of Asian columns, spacing, rotation and reverse |
+| `epl_text_pages` | Local monochrome snapshot of national rows and Asian matrices |
 
 ### Unit fixtures · TSPL
 
@@ -334,6 +349,8 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `tspl_spec_direction_0` | Analytical 41×27 dot mask for the offset mark rotated 180° |
 | `tspl_spec_direction_1` | Analytical 41×27 dot mask for the upright offset mark |
 | `tspl_spec_regions` | Analytical 36×24 dot mask for a bar, erased hole and overlapping reverse region |
+| `tspl_text_blocks` | Local monochrome snapshot of emulated fonts, bounded lines and shrink |
+| `tspl_text_pages` | Local monochrome snapshot of national pages and CJK matrices |
 | `tspl_text_styles` | Renderer snapshot on an 813×407 canvas |
 
 ### Unit fixtures · CPCL
@@ -352,6 +369,10 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `cpcl_spec_diagonals` | Independent row spans for ascending and descending 45° strokes, including their endpoints |
 | `cpcl_spec_eg` | Same 56×32 dot mask with hexadecimal graphics |
 | `cpcl_spec_inverse_order` | Independent dot mask for line geometry and inversion in command order |
+| `cpcl_text_cells` | Local monochrome snapshot of bitmap, multiline and vertical text |
+| `cpcl_text_fit` | Local monochrome snapshot of fitted, rotated and multiline outlines |
+| `cpcl_text_groups` | Local monochrome snapshot of automatic size selection and mixed-font lines |
+| `cpcl_text_pages` | Local monochrome snapshot of country selection, substitutions and UTF-8 |
 
 ### Unit fixtures · DPL
 
@@ -365,6 +386,7 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `dpl_shipping` | Renderer baseline on the 812×1624 unit canvas |
 | `dpl_spec_offsets` | Analytical coordinates for lower-left metric and imperial placements |
 | `dpl_spec_recall` | Original artwork with repeated rows, magnification and right-edge clipping |
+| `dpl_text_cells` | Local monochrome snapshot of cell size, separator and rotation |
 | `dpl_text_styles` | Renderer baseline for fonts 0–9, rotations, scalable sizes and C/R offsets |
 
 ## Known Limitations

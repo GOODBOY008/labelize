@@ -39,8 +39,9 @@ fn parse_text() {
     assert_eq!(tf.position.x, 50);
     assert_eq!(tf.position.y, 100);
     assert_eq!(tf.font.orientation, FieldOrientation::Normal);
-    // Font 2 base: 10x16, mult 1x1 → Width == Height
-    assert_eq!(tf.font.width, 16.0);
+    // Font 2 uses a 10-dot body and a two-dot gap at 203 dpi.
+    assert_eq!(tf.font.width, 10.);
+    assert_eq!(tf.font.width * tf.font.advance_mult, 12.);
     assert_eq!(tf.font.height, 16.0);
 }
 
@@ -62,6 +63,9 @@ fn parse_text_reverse() {
         other => panic!("expected Text, got {:?}", other),
     };
     assert!(tf.reverse_print.value, "expected reverse print to be true");
+    assert_eq!(tf.flow.reverse_inset, Some(1));
+    let bounds = tf.block.as_ref().unwrap();
+    assert_eq!((bounds.max_width, bounds.max_height), (70, Some(12)));
 }
 
 #[test]
@@ -71,7 +75,7 @@ fn parse_text_multiplier() {
         LabelElement::Text(t) => t,
         other => panic!("expected Text, got {:?}", other),
     };
-    // Font 3 base: 12w x 20h, mult 2x3 → hMult≠vMult so width scaled by ratio
+    // Font 3 body 12 by 20, horizontal 2x and vertical 3x.
     assert_eq!(tf.font.width, 24.0);
     assert_eq!(tf.font.height, 60.0);
 }
@@ -439,13 +443,17 @@ fn parse_n_resets_reference_point() {
 
 #[test]
 fn parse_font_sizes() {
-    let tests = vec![
-        (1, 12.0, 12.0), // 8x12, equal mult → Width == Height
-        (2, 16.0, 16.0), // 10x16
-        (3, 20.0, 20.0), // 12x20
-        (4, 24.0, 24.0), // 14x24
-        (5, 48.0, 48.0), // 32x48
-        (9, 12.0, 12.0), // Unknown font defaults to font 1 (8x12)
+    let tests = [
+        (1, 8., 12.),
+        (2, 10., 16.),
+        (3, 12., 20.),
+        (4, 14., 24.),
+        (5, 32., 48.),
+        (6, 14., 19.),
+        (7, 14., 19.),
+        (8, 24., 24.),
+        (9, 24., 24.),
+        (99, 8., 12.),
     ];
 
     for (font_num, expected_width, expected_height) in tests {

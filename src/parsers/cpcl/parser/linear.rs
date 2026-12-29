@@ -144,8 +144,14 @@ impl Annotation {
             return None;
         };
         let orientation = super::orientation_for(vertical);
+        let mut flow = crate::elements::text_flow::TextFlow::default();
         let font = match face {
             CaptionFont::Resident { name, size } => {
+                if s.settings.mag_h > 127. {
+                    return None;
+                }
+                flow.character_spacing = s.spacing;
+                flow.overstrike = s.bold;
                 super::resident_font(s, name, *size, orientation)
             }
             CaptionFont::Scaled { x, y } => super::scalable_font(
@@ -168,7 +174,7 @@ impl Annotation {
             position,
             alignment: FieldAlignment::Center,
             text: data.to_owned(),
-            flow: Default::default(),
+            flow,
             block: None,
         }))
     }

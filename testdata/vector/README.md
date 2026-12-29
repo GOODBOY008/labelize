@@ -31,6 +31,22 @@ The existing payload contract still requires `HORIZ.`, `ACME-991` and
 `401234567848` at both scales. The scanner and search expectations and
 external captures are unchanged.
 
+The text and font changes based on `9a8eaab` refresh five cases at
+1× and 3× in both the PNG scene and the PDFium render. The changed
+areas in `labels-fedex-001` and `unicode-text` are the bottom bitmap
+rows and the OCR digits respectively. `unit-tspl_real_probe_full-001`
+moves the 90° text about its first cell. `labels-epl2_showcase-001`
+now uses fixed-pitch outlines for all 325 native runs. The QR under
+the scan instruction overlaps text, so its local background and ink
+bring the painted path count to 24. In `unit-cpcl_manual_examples-001`,
+12 regular monospace runs and three proportional runs replace the old
+bold face. The local text and barcode overlap now produces a page
+with 158 closed subpaths. The 14
+distinct barcode payloads across the five scenes agree before and after
+at both scales. Search expectations and all external images stay fixed.
+The reference printer jobs still use their original coordinates. In
+particular the EPL carrier line reaches past the right edge.
+
 `cases.json` selects twelve cases spanning all five languages: native glyph
 placement, source bitmap QR/barcodes, shipping labels, crossing EPL lines,
 TSPL physical dimensions and compositing, CPCL barcodes, DPL bottom-origin

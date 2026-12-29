@@ -1,3 +1,5 @@
+use crate::parsers::text_encoding::CP850;
+
 /// The policy is distinct from the printer's numeric code page. A field
 /// with an explicit ^CI0 still has code page zero but never probes UTF-8.
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -7,98 +9,59 @@ pub(super) enum TextDecoding {
     PreferUtf8,
 }
 
-/// Convert text from a ZPL charset to Unicode.
-/// Charsets 0-13 are variants of CP850, charset 27 is Windows-1252.
+/// Decode the resolved *display* bytes once. Keep CP850 as one character
+/// per byte until field controls and any custom character map are applied.
+/// An ASCII-looking byte inside a multibyte character is never an escape.
+pub(super) fn field_input<'a>(
+    text: &'a str,
+    raw: Option<&'a [u8]>,
+    charset: i32,
+) -> std::borrow::Cow<'a, str> {
+    use std::borrow::Cow;
+    let Some(raw) = raw else {
+        return Cow::Borrowed(text);
+    };
+    let encoding = match charset {
+        0..=13 => {
+            if raw.is_ascii() && raw == text.as_bytes() {
+                return Cow::Borrowed(text);
+            }
+            return Cow::Owned(raw.iter().copied().map(char::from).collect());
+        }
+        15 => encoding_rs::SHIFT_JIS,
+        17 | 29 => encoding_rs::UTF_16BE,
+        27 => encoding_rs::WINDOWS_1252,
+        28 => encoding_rs::UTF_8,
+        30 => encoding_rs::UTF_16LE,
+        31 => encoding_rs::WINDOWS_1250,
+        33 => encoding_rs::WINDOWS_1251,
+        34 => encoding_rs::WINDOWS_1253,
+        35 => encoding_rs::WINDOWS_1254,
+        36 => encoding_rs::WINDOWS_1255,
+        _ => return Cow::Borrowed(text),
+    };
+    encoding.decode_with_bom_removal(raw).0
+}
+
+/// Translate an octet-preserving string for single-byte printer fonts.
+/// Wide input has already been decoded by the time controls are applied.
 pub fn to_unicode_text(text: &str, charset: i32) -> Result<String, String> {
     match charset {
         0..=13 => {
-            // For simplicity in MVP, treat as Latin-1 passthrough
-            // A full CP850 decoder would be needed for 100% fidelity
-            let result = cp850_to_unicode(text);
+            let converted: String = text
+                .chars()
+                .map(|c| match c as usize {
+                    n @ 128..=255 => CP850[n - 128],
+                    _ => c,
+                })
+                .collect();
             if charset < 13 {
-                Ok(apply_charset_substitutions(&result, charset as usize))
+                Ok(apply_charset_substitutions(&converted, charset as usize))
             } else {
-                Ok(result)
+                Ok(converted)
             }
         }
-        27 => {
-            // Windows-1252 - treat bytes as Windows-1252
-            Ok(windows1252_to_unicode(text))
-        }
-        _ => Ok(text.to_string()),
-    }
-}
-
-fn cp850_to_unicode(text: &str) -> String {
-    // CP850 maps bytes 0x80-0xFF to specific Unicode characters
-    // For ASCII range (0x00-0x7F) this is identity
-    // For simplicity, do byte-level passthrough treating input as Latin-1
-    text.chars()
-        .map(|c| {
-            let b = c as u32;
-            if b < 128 {
-                c
-            } else {
-                // CP850 to Unicode mapping for common chars
-                cp850_char(b as u8)
-            }
-        })
-        .collect()
-}
-
-fn cp850_char(b: u8) -> char {
-    // Subset of CP850 mappings for commonly used characters
-    match b {
-        0x80 => '\u{00C7}', // Ç
-        0x81 => '\u{00FC}', // ü
-        0x82 => '\u{00E9}', // é
-        0x83 => '\u{00E2}', // â
-        0x84 => '\u{00E4}', // ä
-        0x85 => '\u{00E0}', // à
-        0x86 => '\u{00E5}', // å
-        0x87 => '\u{00E7}', // ç
-        0x88 => '\u{00EA}', // ê
-        0x89 => '\u{00EB}', // ë
-        0x8A => '\u{00E8}', // è
-        0x8B => '\u{00EF}', // ï
-        0x8C => '\u{00EE}', // î
-        0x8D => '\u{00EC}', // ì
-        0x8E => '\u{00C4}', // Ä
-        0x8F => '\u{00C5}', // Å
-        0x90 => '\u{00C9}', // É
-        0x91 => '\u{00E6}', // æ
-        0x92 => '\u{00C6}', // Æ
-        0x93 => '\u{00F4}', // ô
-        0x94 => '\u{00F6}', // ö
-        0x95 => '\u{00F2}', // ò
-        0x96 => '\u{00FB}', // û
-        0x97 => '\u{00F9}', // ù
-        0x98 => '\u{00FF}', // ÿ
-        0x99 => '\u{00D6}', // Ö
-        0x9A => '\u{00DC}', // Ü
-        0x9B => '\u{00F8}', // ø
-        0x9C => '\u{00A3}', // £
-        0x9D => '\u{00D8}', // Ø
-        0x9F => '\u{0192}', // ƒ
-        0xA0 => '\u{00E1}', // á
-        0xA1 => '\u{00ED}', // í
-        0xA2 => '\u{00F3}', // ó
-        0xA3 => '\u{00FA}', // ú
-        0xA4 => '\u{00F1}', // ñ
-        0xA5 => '\u{00D1}', // Ñ
-        0xA6 => '\u{00AA}', // ª (feminine ordinal indicator)
-        0xA7 => '\u{00BA}', // º (masculine ordinal indicator)
-        0xA8 => '\u{00BF}', // ¿ (inverted question mark)
-        0xA9 => '\u{00AE}', // ® (registered sign)
-        0xAA => '\u{00AC}', // ¬ (not sign)
-        0xAB => '\u{00BD}', // ½ (vulgar fraction one half)
-        0xAC => '\u{00BC}', // ¼ (vulgar fraction one quarter)
-        0xAD => '\u{00A1}', // ¡ (inverted exclamation mark)
-        0xAE => '\u{00AB}', // « (left double angle quotation mark)
-        0xAF => '\u{00BB}', // » (right double angle quotation mark)
-        0xB5 => '\u{00C1}', // Á
-        0xD6 => '\u{00CE}', // Î
-        _ => b as char,     // fallback
+        _ => Ok(text.to_owned()),
     }
 }
 
@@ -157,9 +120,4 @@ fn apply_charset_substitutions(text: &str, charset: usize) -> String {
         result = result.replace(s, replace[i]);
     }
     result
-}
-
-fn windows1252_to_unicode(text: &str) -> String {
-    // For ASCII, this is identity. For extended bytes, map Windows-1252.
-    text.to_string()
 }

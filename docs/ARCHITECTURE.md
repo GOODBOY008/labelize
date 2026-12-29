@@ -159,6 +159,38 @@ let labels = labelize::EplParser::new().parse(&bytes)?;
 Entry points (CLI, HTTP `/convert`, wasm bindings) all delegate to
 `parse_labels`/`detect_language`; none of them name parser types.
 
+### Constructing text elements in Rust
+
+The high-level rendering calls take the same arguments. Code that
+constructs `elements::text_flow::TextFlow` by listing every field needs
+the extra layout values. Add `..Default::default()` to the old literal.
+Include `..` when destructuring a subset of the fields.
+
+```rust
+use labelize::elements::text_flow::{TextDirection, TextFlow};
+
+let flow = TextFlow {
+    direction: TextDirection::Horizontal,
+    character_spacing: 2,
+    wrap_spacing: 0.0,
+    origin_width: 0.0,
+    ..Default::default()
+};
+let TextFlow { direction, character_spacing, .. } = flow;
+```
+
+The defaults use a field origin, face metrics and natural size, with
+no extra impressions. Set `origin` for a rotating cell corner, `cell`
+for native metrics, `line_height` to override the pitch, `fit` for
+bounded resizing and `overstrike` for additional impressions.
+A reversed field with a fixed-size block and a `reverse_inset` paints
+white glyphs on its own black rectangle. The inset reserves dots
+above and below a line, or on the sides of an upright column.
+Other reversed fields still invert the pixels under their ink.
+These additions break exhaustive literals and patterns. No enum in the
+previous text API gained a variant. Asian fields may produce multiple
+runs when the cell size changes.
+
 ### Constructing barcode elements in Rust
 
 The byte-oriented parser and renderer entry points have the same signatures.

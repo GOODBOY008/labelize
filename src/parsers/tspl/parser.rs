@@ -23,8 +23,8 @@ use crate::elements::barcode_datamatrix::{
 use crate::elements::barcode_pdf417::{BarcodePdf417, BarcodePdf417WithData};
 use crate::elements::barcode_qr::{BarcodeQr, BarcodeQrWithData, QrErrorCorrectionLevel};
 use crate::elements::field_alignment::FieldAlignment;
+use crate::elements::field_block::FieldBlock;
 use crate::elements::field_orientation::FieldOrientation;
-use crate::elements::font::FontInfo;
 use crate::elements::graphic_box::GraphicBox;
 use crate::elements::graphic_circle::GraphicCircle;
 use crate::elements::graphic_ellipse::GraphicEllipse;
@@ -35,7 +35,9 @@ use crate::elements::label_info::LabelInfo;
 use crate::elements::label_position::LabelPosition;
 use crate::elements::line_color::LineColor;
 use crate::elements::reverse_print::ReversePrint;
+use crate::elements::text_alignment::TextAlignment;
 use crate::elements::text_field::TextField;
+use crate::elements::text_flow::{TextFit, TextFlow, TextOrigin};
 use crate::parsers::text_encoding::TextEncoding;
 
 pub struct TsplParser {
@@ -76,7 +78,6 @@ impl TsplParser {
         policy: crate::parsers::ParsePolicy,
         trace: &mut crate::job::Trace,
     ) -> Result<Vec<LabelInfo>, String> {
-        let mut encoding = TextEncoding::default();
         let mut offset = 0;
         let mut state = TsplState::new();
         let mut labels = Vec::new();
@@ -91,7 +92,7 @@ impl TsplParser {
             let start = offset;
             trace.cursor.opened.get_or_insert(start);
             trace.cursor.page = Some(labels.len() + 1);
-            let (command, end) = read_command(tspl_data, start, &mut encoding, trace.enabled)
+            let (command, end) = read_command(tspl_data, start, &mut state.encoding, trace.enabled)
                 .map_err(|error| trace.cursor.scan_error(error, tspl_data, start))?;
             trace.cursor.at(Some(labels.len() + 1), start..end);
             offset = end;
@@ -172,7 +173,7 @@ impl TsplParser {
                 trace.finish(first..labels.len(), end);
                 Ok(())
             }
-            "TEXT" => parse_text(line, state),
+            "TEXT" | "BLOCK" => parse_text(line, &name, state, self.dpmm),
             "BAR" => parse_bar(line, state),
             "BOX" => parse_box(line, state),
             "CIRCLE" => parse_circle(line, state),
@@ -233,6 +234,7 @@ impl TsplParser {
 }
 
 struct TsplState {
+    encoding: TextEncoding,
     elements: Vec<LabelElement>,
     reference_x: i32,
     reference_y: i32,
@@ -248,6 +250,7 @@ impl TsplState {
     fn new() -> Self {
         Self {
             elements: Vec::new(),
+            encoding: TextEncoding::default(),
             reference_x: 0,
             reference_y: 0,
             shift_x: 0,
@@ -409,10 +412,10 @@ fn read_command(
             idx,
         ));
     }
-    let line = if token == "TEXT" {
+    let line = if matches!(token.as_str(), "TEXT" | "BLOCK") {
         encoding
             .decode(bytes)
-            .map_err(|e| format!("TSPL TEXT: {e}"))?
+            .map_err(|e| format!("TSPL {token}: {e}"))?
             .into_owned()
     } else {
         String::from_utf8_lossy(bytes).into_owned()
@@ -420,17 +423,76 @@ fn read_command(
     Ok((TsplCommand::Line(line), idx))
 }
 
+/// Restrict the supported names to printer code pages. In particular
+/// ISO Latin-1 preserves bytes 80–9F, unlike the browser 1252 alias.
+fn code_page(page: &[u8]) -> TextEncoding {
+    use encoding_rs::*;
+    match page {
+        b"936" => TextEncoding::Gbk,
+        b"932" => TextEncoding::Page(SHIFT_JIS),
+        b"949" => TextEncoding::Page(EUC_KR),
+        b"950" => TextEncoding::Page(BIG5),
+        [a @ b'0'..=b'9', b @ b'0'..=b'9', c @ b'0'..=b'9'] => TextEncoding::dos(
+            u16::from(a - b'0') * 100 + u16::from(b - b'0') * 10 + u16::from(c - b'0'),
+        ),
+        [_, _, _] => [
+            "USA", "BRI", "GER", "FRE", "DAN", "ITA", "SPA", "SWE", "SWI",
+        ]
+        .iter()
+        .position(|name| page.eq_ignore_ascii_case(name.as_bytes()))
+        .map_or(TextEncoding::Unspecified, TextEncoding::national),
+        b"8859-1" => TextEncoding::Latin1,
+        [b'1', b'2', b'5', b'0'..=b'8'] => TextEncoding::Page(
+            [
+                WINDOWS_1250,
+                WINDOWS_1251,
+                WINDOWS_1252,
+                WINDOWS_1253,
+                WINDOWS_1254,
+                WINDOWS_1255,
+                WINDOWS_1256,
+                WINDOWS_1257,
+                WINDOWS_1258,
+            ][usize::from(page[3] - b'0')],
+        ),
+        [b'8', b'8', b'5', b'9', b'-', b'2'..=b'9'] | b"8859-10" | b"8859-15" => {
+            let label = [b"iso-".as_slice(), page].concat();
+            Encoding::for_label(&label).map_or(TextEncoding::Unspecified, TextEncoding::Page)
+        }
+        _ if page.eq_ignore_ascii_case(b"UTF-8") || page.eq_ignore_ascii_case(b"UTF8") => {
+            TextEncoding::Utf8
+        }
+        _ => TextEncoding::Unspecified,
+    }
+}
+
 /// Scan the same plain-command boundaries during parsing and formatting.
-/// A GBK character whose trail byte is 0x5C cannot start a quote escape.
+/// A multi-byte character ending in 0x5C cannot start a quote escape.
 pub(super) fn scan_plain_command(
     data: &[u8],
     start: usize,
     command: &str,
     encoding: &mut TextEncoding,
 ) -> usize {
-    if command == "TEXT" && *encoding == TextEncoding::Gbk {
-        return quoted::command_line_end_with(data, start, |tail| {
-            TextEncoding::Gbk.gb_char_len(tail).unwrap_or(1)
+    if matches!(command, "TEXT" | "BLOCK") {
+        return quoted::command_line_end_with(data, start, |tail| match *encoding {
+            TextEncoding::Gbk => TextEncoding::Gbk.gb_char_len(tail).unwrap_or(1),
+            TextEncoding::Page(p)
+                if p == encoding_rs::SHIFT_JIS
+                    && matches!(
+                        tail,
+                        [0x81..=0x9f | 0xe0..=0xfc, 0x40..=0x7e | 0x80..=0xfc, ..]
+                    ) =>
+            {
+                2
+            }
+            TextEncoding::Page(p)
+                if p == encoding_rs::BIG5
+                    && matches!(tail, [0x81..=0xfe, 0x40..=0x7e | 0xa1..=0xfe, ..]) =>
+            {
+                2
+            }
+            _ => 1,
         });
     }
     let end = if super::parses_arguments(command.as_bytes()) {
@@ -444,13 +506,7 @@ pub(super) fn scan_plain_command(
     };
     if command == "CODEPAGE" {
         let page = data[start + command.len()..end].trim_ascii();
-        *encoding = if page == b"936" {
-            TextEncoding::Gbk
-        } else if page.eq_ignore_ascii_case(b"UTF-8") || page.eq_ignore_ascii_case(b"UTF8") {
-            TextEncoding::Utf8
-        } else {
-            TextEncoding::Unspecified
-        };
+        *encoding = code_page(page);
     }
     end
 }
@@ -580,7 +636,7 @@ pub(super) fn parse_i32_arg(arg: &str) -> Option<i32> {
     arg.trim().parse::<f64>().ok().map(|v| v.round() as i32)
 }
 
-fn parse_f64_arg(arg: &str) -> Option<f64> {
+pub(super) fn parse_f64_arg(arg: &str) -> Option<f64> {
     arg.trim().parse::<f64>().ok()
 }
 
@@ -654,50 +710,88 @@ fn parse_shift(line: &str, state: &mut TsplState) -> Result<(), String> {
     Ok(())
 }
 
-fn parse_text(line: &str, state: &mut TsplState) -> Result<(), String> {
-    let args = command_args(line, "TEXT");
-    if args.len() < 7 {
+fn parse_text(line: &str, name: &str, state: &mut TsplState, dpmm: i32) -> Result<(), String> {
+    let args = command_args(line, name);
+    let bounded = name == "BLOCK";
+    let font_idx = if bounded { 4 } else { 2 };
+    let minimum = font_idx + 5;
+    if args.len() < minimum {
         return Err(format!(
-            "TSPL TEXT command requires at least 7 parameters, got {}",
+            "TSPL {name} command requires at least {minimum} parameters, got {}",
             args.len()
         ));
     }
-
     let x = parse_i32_arg(&args[0]).unwrap_or(0);
     let y = parse_i32_arg(&args[1]).unwrap_or(0);
-    let font_id = args[2].clone();
-    let orientation = tspl_rotation(&args[3]);
-    let x_mult = parse_i32_arg(&args[4]).unwrap_or(1).clamp(1, 10);
-    let y_mult = parse_i32_arg(&args[5]).unwrap_or(1).clamp(1, 10);
-    let (alignment, content_idx) = if args.len() >= 8 {
-        (tspl_alignment(&args[6]), 7usize)
-    } else {
-        (FieldAlignment::Left, 6usize)
+    let font_id = &args[font_idx];
+    let orientation = tspl_rotation(&args[font_idx + 1]);
+    let font = super::fonts::text_font(
+        font_id,
+        orientation,
+        &args[font_idx + 2],
+        &args[font_idx + 3],
+        dpmm,
+    )?;
+    let opts = &args[minimum - 1..args.len() - 1];
+    let mut flow = TextFlow {
+        origin: TextOrigin::TopLeft,
+        cell: super::fonts::emulated_cell(&font),
+        ..Default::default()
     };
-    let text = args.get(content_idx).cloned().unwrap_or_default();
-    if text.is_empty() {
-        return Ok(());
+    let mut text = args.last().unwrap().clone();
+    let (alignment, block) = if bounded {
+        let size = |s: &str| {
+            parse_i32_arg(s)
+                .filter(|&n| n > 0)
+                .ok_or("TSPL BLOCK requires a positive width and height")
+        };
+        let width = size(&args[2])?;
+        let height = size(&args[3])?;
+        let gap = opts.first().and_then(|s| parse_i32_arg(s)).unwrap_or(0);
+        let alignment = match opts.get(1).map(|s| tspl_alignment(s)) {
+            Some(FieldAlignment::Right) => TextAlignment::Right,
+            Some(FieldAlignment::Center) => TextAlignment::Center,
+            _ => TextAlignment::Left,
+        };
+        if opts.get(2).is_some_and(|s| parse_i32_arg(s) == Some(1)) {
+            flow.fit = TextFit::Shrink;
+        }
+        // CR, LF and CRLF each select one new line, including encoded
+        // breaks inside a quoted argument. Ordinary TEXT has no such escapes.
+        text = text
+            .replace(r"\[R]", "\r")
+            .replace(r"\[L]", "\n")
+            .replace("\r\n", "\n")
+            .replace('\r', "\n");
+        let pitch = (font.height + f64::from(gap)).max(1.);
+        let block = FieldBlock {
+            max_width: width,
+            max_height: Some(height),
+            max_lines: (f64::from(height) / pitch).ceil() as i32,
+            line_spacing: gap,
+            alignment,
+            wrap_long_words: true,
+            ..Default::default()
+        };
+        (FieldAlignment::Left, Some(block))
+    } else {
+        (
+            opts.first()
+                .map_or(FieldAlignment::Left, |s| tspl_alignment(s)),
+            None,
+        )
+    };
+    if !text.is_empty() {
+        state.elements.push(LabelElement::Text(TextField {
+            flow,
+            reverse_print: ReversePrint::default(),
+            font,
+            position: state.position(x, y),
+            alignment,
+            text: state.encoding.display(text),
+            block,
+        }));
     }
-
-    let font = super::fonts::resident_font(&font_id);
-    state.elements.push(LabelElement::Text(TextField {
-        flow: Default::default(),
-        reverse_print: ReversePrint::default(),
-        font: FontInfo {
-            resources: None,
-            name: font_id,
-            face: font.face,
-            advance_mult: 1.0,
-            dedot_zero: false,
-            width: font.base_width * x_mult as f64,
-            height: font.base_height * y_mult as f64,
-            orientation,
-        },
-        position: state.position(x, y),
-        alignment,
-        text,
-        block: None,
-    }));
     Ok(())
 }
 

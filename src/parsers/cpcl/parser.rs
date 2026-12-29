@@ -15,6 +15,7 @@
 //! subsequent copies use the same value.
 
 mod datamatrix;
+mod groups;
 mod linear;
 
 use crate::elements::barcode_128::{Barcode128, Barcode128WithData, BarcodeMode};
@@ -45,6 +46,7 @@ use crate::elements::maxicode::{Maxicode, MaxicodeWithData};
 use crate::elements::reverse_print::ReversePrint;
 use crate::elements::text_alignment::TextAlignment;
 use crate::elements::text_field::TextField;
+use crate::elements::text_flow::{TextFit, TextFlow, TextOrigin};
 use crate::parsers::text_encoding::TextEncoding;
 
 /// Measurement system of a session's numeric fields.
@@ -76,12 +78,14 @@ fn header_dpmm(dpi: f64) -> f64 {
     }
 }
 
-/// SETMAG and BARCODE-TEXT carry across labels within the current input.
+/// Settings that survive a label boundary within the current job.
 #[derive(Clone)]
 struct Persistent {
     mag_w: f64,
     mag_h: f64,
+    scaled_spacing: i32,
     hri_text: linear::Annotation,
+    groups: groups::Definitions,
 }
 
 /// One control session (`!` header … PRINT/END/ABORT).
@@ -106,7 +110,9 @@ struct CpclSession {
     /// Justification end point, millimetres from the label origin.
     justify_end_mm: f64,
     vertical_end_mm: f64,
-    rotate_deg: f64,
+    rotate_deg: Option<f64>,
+    spacing: i32,
+    bold: u16,
 }
 
 impl CpclSession {
@@ -234,9 +240,11 @@ impl CpclParser {
         let mut lines = CpclLines::new(cpcl_data);
         let mut labels = Vec::new();
         let mut settings = Persistent {
-            mag_w: 1.0,
-            mag_h: 1.0,
+            mag_w: 0.,
+            mag_h: 0.,
+            scaled_spacing: 0,
             hri_text: linear::Annotation::Off,
+            groups: Default::default(),
         };
 
         let mut session: Option<CpclSession> = None;
@@ -297,18 +305,29 @@ impl CpclParser {
 
             // `!` starts a new session; an unterminated previous one is
             // flushed (lenient, same convention as the TSPL tail flush).
-            if line.starts_with('!') {
+            if let Some(header) = line.strip_prefix('!') {
                 if let Some(s) = session.take() {
                     settings = s.settings.clone();
                     finish_open_session(s, &mut labels, trace, start..end)?;
                 }
                 trace.cursor.opened = Some(start);
-                session = Some(start_session(
+                let mut next = start_session(
                     line,
                     settings.clone(),
                     self.dpmm as f64,
                     self.explicit_qr_masks,
-                ));
+                );
+                // A one-line utility session can define a group for later
+                // labels. It must not create a printable page of its own.
+                let (utility, rest) = next_token(header);
+                let (cmd, args) = next_token(rest);
+                if utility.eq_ignore_ascii_case("U1")
+                    && (cmd.eq_ignore_ascii_case("FG") || cmd.eq_ignore_ascii_case("FONT-GROUP"))
+                {
+                    groups::define(&mut next, &args.split_whitespace().collect::<Vec<_>>())
+                        .map_err(|e| format!("CPCL line {line_no}: {e}"))?;
+                }
+                session = Some(next);
                 continue;
             }
 
@@ -380,7 +399,9 @@ fn start_session(
         justify: Justify::Left,
         justify_end_mm: 0.0,
         vertical_end_mm: 0.0,
-        rotate_deg: 0.0,
+        rotate_deg: None,
+        spacing: 0,
+        bold: 0,
     };
 
     // `! {offset} {hdpi} {vdpi} {height} {qty}`. Non-numeric headers
@@ -456,14 +477,34 @@ fn parse_line(
 
     let args: Vec<&str> = rest.split_whitespace().collect();
     match cmd.as_str() {
-        "COUNTRY" | "ENCODING" => {
+        "COUNTRY" | "CHAR-SET" | "ENCODING" => {
             s.encoding = match rest.trim().to_ascii_uppercase().as_str() {
                 "GB18030" => TextEncoding::Gb18030,
+                "CHINA" | "JAPAN" | "KOREA" => TextEncoding::Gbk,
+                // Follow Link-OS 8.3.4.3 for JAPAN-S. Half-width kana are
+                // single bytes even though the summary table calls it GBK.
+                "JAPAN-S" => TextEncoding::Page(encoding_rs::SHIFT_JIS),
+                "VIETNAM" => TextEncoding::Utf8,
+                // National rows from Link-OS 8.3.3. Several differ from
+                // ISO 646, including the British and Spanish overline.
+                "UK" => TextEncoding::National("£$@[\\]^`{|}¯"),
+                "GERMANY" => TextEncoding::national(2),
+                "FRANCE" => TextEncoding::national(3),
+                "ITALY" => TextEncoding::national(5),
+                "SPAIN" | "SPANISH" => TextEncoding::National("£$§¡Ñ¿^`°ñç¯"),
+                "SWEDEN" => TextEncoding::National("¤$ÉÄÖÅÜéäöåü"),
+                "NORWAY" => TextEncoding::National("#$@ÆØÅ^`æøå¯"),
+                "BIG5" => TextEncoding::Page(encoding_rs::BIG5),
+                "CP850" => TextEncoding::dos(850),
+                "CP874" => TextEncoding::Page(encoding_rs::WINDOWS_874),
+                "LATIN9" => TextEncoding::Page(encoding_rs::ISO_8859_15),
                 "UTF-8" | "UTF8" => TextEncoding::Utf8,
                 _ => TextEncoding::Unspecified,
             };
             Ok(Flow::Continue)
         }
+        "FG" | "FONT-GROUP" => groups::define(s, &args),
+        "CONCAT" | "VCONCAT" => groups::concat(s, &args, lines, cmd == "VCONCAT"),
         "MULTILINE" | "ML" => parse_multiline(s, rest, lines),
         "BARCODE" | "B" | "VBARCODE" | "VB" => {
             parse_barcode(s, rest, raw, cmd == "VBARCODE" || cmd == "VB", lines)
@@ -484,23 +525,24 @@ fn parse_line(
             Some(n) => Err(format!("CPCL fill pattern {n} is not supported")),
         },
         "SETMAG" => {
-            let mut w = args
+            let factor = |i: usize| args.get(i).and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+            s.settings.mag_w = f64::from(factor(0).min(16));
+            s.settings.mag_h = f64::from(factor(1));
+            Ok(Flow::Continue)
+        }
+        "SETBOLD" => {
+            let value = args.first().and_then(|v| parse_num(v).ok()).unwrap_or(0.);
+            s.bold = s.w(value.clamp(0., 999.)).clamp(0, 999) as u16;
+            Ok(Flow::Continue)
+        }
+        "SETSP" => {
+            let extra = args
                 .first()
                 .and_then(|v| v.parse::<f64>().ok())
-                .unwrap_or(1.0);
-            let mut h = args
-                .get(1)
-                .and_then(|v| v.parse::<f64>().ok())
-                .unwrap_or(1.0);
-            // 0 0 cancels magnification (manual).
-            if w == 0.0 {
-                w = 1.0;
-            }
-            if h == 0.0 {
-                h = 1.0;
-            }
-            s.settings.mag_w = w;
-            s.settings.mag_h = h;
+                .unwrap_or(0.)
+                .clamp(0., 999.);
+            s.spacing = s.w(extra % 256.);
+            s.settings.scaled_spacing = s.w(extra);
             Ok(Flow::Continue)
         }
         "ROTATE" | "R" => {
@@ -513,20 +555,28 @@ fn parse_line(
                     "CPCL ROTATE angles beyond 90° steps are not supported ({deg})"
                 ));
             }
-            s.rotate_deg = deg;
+            s.rotate_deg = Some(deg);
             Ok(Flow::Continue)
         }
         "CENTER" | "RIGHT" => {
+            let range = args.first().map_or(Ok(0.), |v| parse_num(v));
+            let Some(range) = range.ok().filter(|v| (0.0..=65535.).contains(v)) else {
+                s.justify = Justify::Left;
+                return Ok(Flow::Continue);
+            };
             s.justify = if cmd == "CENTER" {
                 Justify::Center
             } else {
                 Justify::Right
             };
-            s.justify_end_mm = justify_end(s, args.first().copied());
-            s.vertical_end_mm = args
-                .first()
-                .and_then(|v| v.parse().ok())
-                .map_or(0.0, |v| s.y_mm(v));
+            s.justify_end_mm = if range > 0. {
+                s.x_mm(range)
+            } else {
+                // Default to the page width or a 576-dot mobile printhead.
+                s.page_width_mm
+                    .unwrap_or_else(|| 576. / header_dpmm(s.hdpi))
+            };
+            s.vertical_end_mm = s.y_mm(range);
             Ok(Flow::Continue)
         }
         "LEFT" => {
@@ -545,8 +595,7 @@ fn parse_line(
         "PRINT" | "END" => Ok(Flow::Flush),
         "ABORT" => Ok(Flow::Discard),
         // Explicitly unsupported constructs — error rather than misrender.
-        "CONCAT" | "VCONCAT" | "ENDCONCAT" | "FG" | "SCALE-TO-FIT" | "STF" | "VSTF"
-        | "DEFINE-FORMAT" | "DF" | "USE-FORMAT" | "UF" => {
+        "ENDCONCAT" | "DEFINE-FORMAT" | "DF" | "USE-FORMAT" | "UF" => {
             Err(format!("unsupported CPCL command {cmd}"))
         }
         // Device behaviour / session control with no drawable effect
@@ -555,16 +604,6 @@ fn parse_line(
         // commands — ignored like the TSPL frontend does.
         _ => Ok(Flow::Continue),
     }
-}
-
-/// Justification end point in millimetres: the explicit [end] parameter or
-/// the page width (PAGE-WIDTH when declared, else the 576-dot mobile
-/// printhead — the common QL/MZ 3-inch class).
-fn justify_end(s: &CpclSession, arg: Option<&str>) -> f64 {
-    if let Some(v) = arg.and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0) {
-        return s.x_mm(v);
-    }
-    s.page_width_mm.unwrap_or_else(|| s.x_mm(576.0))
 }
 
 type TextParser = fn(&mut CpclSession, &str, FieldOrientation) -> Result<(), String>;
@@ -579,6 +618,8 @@ fn text_command(name: &str) -> Option<(TextParser, FieldOrientation)> {
         "TEXT270" | "T270" => (parse_text, Rotated90),
         "SCALE-TEXT" | "ST" => (parse_scale_text, Normal),
         "VSCALE-TEXT" | "VST" => (parse_scale_text, Rotated270),
+        "SCALE-TO-FIT" | "STF" => (parse_scale_to_fit, Normal),
+        "VSCALE-TO-FIT" | "VSTF" => (parse_scale_to_fit, Rotated270),
         _ => return None,
     })
 }
@@ -589,15 +630,15 @@ fn resident_font(
     size: usize,
     orientation: FieldOrientation,
 ) -> FontInfo {
-    let font_id = super::fonts::resident_font(font, size);
+    let font_id = super::fonts::magnified_font(font, size, s.settings.mag_w, s.settings.mag_h);
     FontInfo {
         resources: None,
         name: font.to_string(),
         face: font_id.face,
         advance_mult: 1.0,
         dedot_zero: false,
-        width: (font_id.width * s.settings.mag_w * s.dpmm / header_dpmm(s.hdpi)).round(),
-        height: (font_id.height * s.settings.mag_h * s.dpmm / header_dpmm(s.vdpi)).round(),
+        width: (font_id.width * s.dpmm / header_dpmm(s.hdpi)).round(),
+        height: (font_id.height * s.dpmm / header_dpmm(s.vdpi)).round(),
         orientation,
     }
 }
@@ -610,6 +651,28 @@ fn parse_text(
 ) -> Result<(), String> {
     let (font, r) = next_token(rest);
     let (size, r) = next_token(r);
+    if font.eq_ignore_ascii_case("FG") {
+        return groups::text(s, rest, orientation, None);
+    }
+    let name = font.to_ascii_uppercase();
+    let outline = name.ends_with(".TTF") || name.ends_with(".FNT");
+    let (font, spacing, r) = if outline {
+        let (h, r) = next_token(r);
+        let w = parse_num(size)?.clamp(10., 1450.) * s.dpmm / header_dpmm(s.hdpi);
+        let h = parse_num(h)?.clamp(10., 1450.) * s.dpmm / header_dpmm(s.vdpi);
+        let mut outline_font = scalable_font(w, h, rotated_by(s.rotate_deg, orientation));
+        outline_font.name = font.into();
+        (outline_font, 0, r)
+    } else {
+        if s.settings.mag_h > 127. {
+            return Ok(());
+        }
+        (
+            resident_font(s, font, size.parse().unwrap_or(0), orientation),
+            s.spacing,
+            r,
+        )
+    };
     let (x_tok, r) = next_token(r);
     let (y_tok, r) = next_token(r);
     let data = field_data(r);
@@ -620,12 +683,15 @@ fn parse_text(
     let y = parse_num(y_tok)?;
 
     let text = TextField {
-        flow: Default::default(),
+        flow: TextFlow {
+            overstrike: if outline { 0 } else { s.bold },
+            ..text_flow(spacing)
+        },
         reverse_print: ReversePrint::default(),
-        font: resident_font(s, font, size.parse().unwrap_or(0), orientation),
+        font,
         position: s.position(x, y),
         alignment: FieldAlignment::Left,
-        text: data.to_string(),
+        text: s.encoding.display(data.to_owned()),
         block: None,
     };
     let text = apply_justify(s, text);
@@ -651,47 +717,164 @@ fn parse_scale_text(
     rest: &str,
     orientation: FieldOrientation,
 ) -> Result<(), String> {
-    let (_name, r) = next_token(rest);
-    let (w_pt, r) = next_token(r);
-    let (h_pt, r) = next_token(r);
-    let (x_tok, r) = next_token(r);
-    let (y_tok, r) = next_token(r);
+    scaled_text(s, rest, orientation, false)
+}
+
+fn parse_scale_to_fit(
+    s: &mut CpclSession,
+    rest: &str,
+    orientation: FieldOrientation,
+) -> Result<(), String> {
+    scaled_text(s, rest, orientation, true)
+}
+
+/// Both scaled commands use the same field data. Only SCALE-TEXT
+/// measures its sizes in points. SCALE-TO-FIT takes a box in job units.
+fn scaled_text(
+    s: &mut CpclSession,
+    rest: &str,
+    orientation: FieldOrientation,
+    fit: bool,
+) -> Result<(), String> {
+    let (name, r) = next_token(rest);
+    let (w, r) = next_token(r);
+    let (h, r) = next_token(r);
+    let (x, r) = next_token(r);
+    let (y, r) = next_token(r);
     let data = field_data(r);
-    if data.is_empty() {
+    let w = parse_num(w)?;
+    if data.is_empty() || w <= 0. {
         return Ok(());
     }
-    let w_pt = parse_num(w_pt)?;
-    let h_pt = parse_num(h_pt)?;
-    let x = parse_num(x_tok)?;
-    let y = parse_num(y_tok)?;
-
-    let mm_per_pt = 25.4 / 72.0;
-    let text = TextField {
-        flow: Default::default(),
+    let h = parse_num(h)?;
+    let outline = name.to_ascii_uppercase().ends_with(".TTF");
+    let rotation = if fit && outline {
+        orientation
+    } else {
+        rotated_by(s.rotate_deg, orientation)
+    };
+    let scale = s.dpmm * 25.4 / 72.;
+    let (width, height) = if fit {
+        (s.w(w), s.h(h))
+    } else {
+        (
+            (w * scale).round() as i32,
+            (h.max(1.) * scale).round() as i32,
+        )
+    };
+    if width < 1 || height < 1 {
+        return Ok(());
+    }
+    if width > 32000 || height > 32000 {
+        return Err("CPCL scaled text dimensions exceed 32000 dots".into());
+    }
+    let spacing = if outline {
+        0
+    } else {
+        s.settings.scaled_spacing
+    };
+    // Fit starts from a square cell. A single line is shaped once, then
+    // its ink is scaled in the local rectangle before field rotation.
+    let mut font = scalable_font(
+        f64::from(if fit { height } else { width }),
+        f64::from(height),
+        rotation,
+    );
+    font.name = name.to_owned();
+    let mut text = TextField {
+        flow: text_flow(spacing),
         reverse_print: ReversePrint::default(),
-        font: scalable_font(
-            w_pt * mm_per_pt * s.dpmm,
-            h_pt * mm_per_pt * s.dpmm,
-            rotated_by(s.rotate_deg, orientation),
-        ),
-        position: s.position(x, y),
+        font,
+        position: s.position(parse_num(x)?, parse_num(y)?),
         alignment: FieldAlignment::Left,
-        text: data.to_string(),
+        text: s.encoding.display(data.to_owned()),
         block: None,
     };
-    let text = apply_justify(s, text);
+    if !outline {
+        text = apply_justify(s, text);
+    }
+    if fit {
+        if let Some(block) = &text.block {
+            let offset = block.line_offset(0, width as f32).round() as i32;
+            let p = &mut text.position;
+            use FieldOrientation::*;
+            match rotation {
+                Normal => p.x = p.x.saturating_add(offset),
+                Rotated90 => p.y = p.y.saturating_add(offset),
+                Rotated180 => p.x = p.x.saturating_sub(offset),
+                Rotated270 => p.y = p.y.saturating_sub(offset),
+            }
+        }
+        text.flow.fit = TextFit::Stretch;
+        text.block = Some(FieldBlock {
+            max_width: width,
+            max_height: Some(height),
+            ..Default::default()
+        });
+    }
     s.elements.push(LabelElement::Text(text));
     Ok(())
 }
 
-fn rotated_by(deg: f64, base: FieldOrientation) -> FieldOrientation {
-    let total = base.get_degrees() + deg;
-    match total.rem_euclid(360.0) as i32 {
+fn text_flow(spacing: i32) -> TextFlow {
+    TextFlow {
+        origin: TextOrigin::TopLeft,
+        character_spacing: spacing,
+        wrap_spacing: f64::from(spacing),
+        ..Default::default()
+    }
+}
+
+// An explicit rotation replaces the vertical alias. The command measures
+// degrees counterclockwise, the shared orientation measures clockwise.
+fn rotated_by(deg: Option<f64>, base: FieldOrientation) -> FieldOrientation {
+    let Some(deg) = deg else {
+        return base;
+    };
+    match (-deg).rem_euclid(360.0) as i32 {
         90 => FieldOrientation::Rotated90,
         180 => FieldOrientation::Rotated180,
         270 => FieldOrientation::Rotated270,
         _ => FieldOrientation::Normal,
     }
+}
+
+/// Distance to the selected endpoint along the rotated reading axis.
+fn line_extent(s: &CpclSession, position: &LabelPosition, orientation: FieldOrientation) -> i32 {
+    use FieldOrientation::*;
+    let x = f64::from(position.x);
+    let y = f64::from(position.y);
+    let width = if s.justify == Justify::Left {
+        s.page_width_mm
+            .unwrap_or_else(|| 576. / header_dpmm(s.hdpi))
+    } else {
+        s.justify_end_mm
+    };
+    let end_x = (width + s.offset_mm) * s.dpmm;
+    let end_y = if s.justify == Justify::Left {
+        0.
+    } else {
+        s.vertical_end_mm * s.dpmm
+    };
+    let available = match orientation {
+        Normal => end_x - x,
+        Rotated270 => y - end_y,
+        Rotated180 => {
+            x - if end_y == 0. {
+                s.offset_mm * s.dpmm
+            } else {
+                end_x
+            }
+        }
+        Rotated90 => {
+            (if end_y > 0. {
+                end_y
+            } else {
+                s.height_mm.unwrap_or_default() * s.dpmm
+            }) - y
+        }
+    };
+    available.round().max(0.) as i32
 }
 
 /// Rewrite a text field per the session justification state. CENTER/RIGHT
@@ -702,10 +885,9 @@ fn apply_justify(s: &CpclSession, mut text: TextField) -> TextField {
     match s.justify {
         Justify::Left => text,
         Justify::Center | Justify::Right => {
-            let end = s.justify_end_mm * s.dpmm;
-            let start = text.position.x as f64;
+            let available = line_extent(s, &text.position, text.font.orientation);
             text.block = Some(FieldBlock {
-                max_width: (end - start).max(0.0) as i32,
+                max_width: available,
                 max_lines: 1,
                 line_spacing: 0,
                 alignment: if s.justify == Justify::Center {
@@ -738,10 +920,18 @@ fn parse_multiline(s: &mut CpclSession, rest: &str, lines: &mut CpclLines) -> Re
     let (parse, orientation) = text_command(&command)
         .ok_or_else(|| format!("unsupported CPCL MULTILINE text command {command}"))?;
     let pitch_dots = (s.y_mm(pitch) * s.dpmm).round() as i32;
+    let grouped = matches!(
+        command.as_str(),
+        "TEXT" | "T" | "VTEXT" | "VT" | "TEXT90" | "T90" | "TEXT180" | "T180" | "TEXT270" | "T270"
+    ) && next_token(header_rest).0.eq_ignore_ascii_case("FG");
+    let mut group_rows = Vec::new();
     let mut row = 0i32;
     while let Some(raw) = lines.next_line_bytes() {
         let tag = raw.trim_ascii();
         if tag.eq_ignore_ascii_case(b"ENDML") || tag.eq_ignore_ascii_case(b"ENDMULTILINE") {
+            if grouped {
+                groups::text(s, header_rest, orientation, Some(group_rows))?;
+            }
             return Ok(Flow::Continue);
         }
         if !raw.is_empty() {
@@ -749,10 +939,16 @@ fn parse_multiline(s: &mut CpclSession, rest: &str, lines: &mut CpclLines) -> Re
                 .encoding
                 .decode(raw)
                 .map_err(|e| format!("MULTILINE row {}: {e}", row + 1))?;
-            let row_cmd = format!("{} {}", header_rest.trim(), data);
-            parse(s, &row_cmd, orientation)?;
-            if let Some(LabelElement::Text(t)) = s.elements.last_mut() {
-                t.position.y = t.position.y.saturating_add(pitch_dots.saturating_mul(row));
+            let dy = pitch_dots.saturating_mul(row);
+            if grouped {
+                group_rows.push((dy, data.into_owned()));
+            } else {
+                let row_cmd = format!("{} {}", header_rest.trim(), data);
+                let next = s.elements.len();
+                parse(s, &row_cmd, orientation)?;
+                if let Some(LabelElement::Text(t)) = s.elements.get_mut(next) {
+                    t.position.y = t.position.y.saturating_add(dy);
+                }
             }
         }
         row = row.saturating_add(1);

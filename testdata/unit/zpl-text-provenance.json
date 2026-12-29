@@ -1,0 +1,73 @@
+{
+  "source": "Labelary public API",
+  "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+  "capture_date": "2026-12-28",
+  "timezone": "UTC",
+  "dpmm": 8,
+  "canvas_px": [
+    813,
+    1626
+  ],
+  "fixtures": [
+    {
+      "fixture": "text_auto_script.zpl",
+      "source_sha256": "eb31eada15fce8d78c5d10487deb87d6533ed5d212bb0acc121bcba524442c25",
+      "reference_sha256": "cf871e6091cc5400e3190bc955a61ff1af2c38ff28f6452861350802f84ecb8e"
+    },
+    {
+      "fixture": "text_bitmap_pivots.zpl",
+      "source_sha256": "f65078c751c9e6a60af9299d7dbf7f52b211daa82efc39185a9d7c5c32be0d3a",
+      "reference_sha256": "a83ec1e9da283be78eee35396c5667abec78cb7e97f2c3b69837add6430127e1"
+    },
+    {
+      "fixture": "text_box_direction.zpl",
+      "source_sha256": "a95e70076721d3eb57aa8a660a4c46d9f31ec97b48c60f29736ec3e05aae4e68",
+      "reference_sha256": "b89992374a9879e55941540b72aff6189455beae10c0abcb38e0e6d24e8a3288"
+    },
+    {
+      "fixture": "text_box_pitch.zpl",
+      "source_sha256": "6123c824e65921244aaa24c98fb809c78da1d401b72d4297c6e31da14c1b834f",
+      "reference_sha256": "923e65ff018b8e08e0506ca42d71037069bafc47b4a3e0e50d0fd0785786defe"
+    },
+    {
+      "fixture": "text_controls.zpl",
+      "source_sha256": "18cdc7e71e8b2b7cece58b334d575284c34c50ad9b4ad5530d422f582115d369",
+      "reference_sha256": "3ecdfa736487470b3536c31e1c0350aff0424f77016da87be5acf7c2d6d19eba"
+    },
+    {
+      "fixture": "text_default_axes.zpl",
+      "source_sha256": "982e2a238ddc3ca6bc9f2e5f541ede48daf4b560cd6bd12dbeea67539a7c2a0f",
+      "reference_sha256": "2a58cd6bd0e4722d24f55406523bbe299f95e85af32711b90264e8e4567cbcea"
+    },
+    {
+      "fixture": "text_indented_wrap.zpl",
+      "source_sha256": "cb9be7668f78c1192c48d6419b3bf89b1f91ff4451d78be0eab376eb83d4a7d8",
+      "reference_sha256": "9b6229106b941fd988700151b143e616809b3db6cabb8219c7c2dc5b5cb094c4"
+    },
+    {
+      "fixture": "text_legacy_bytes.zpl",
+      "source_sha256": "20c58efe56558159fa77fff394d5c6b0d8119d857656914c5ba8eb72465fd495",
+      "reference_sha256": "a3a2bed882e878a9fc0b8fa28148660975abc1d9c9d4bcdc82836441c8d82985"
+    },
+    {
+      "fixture": "text_named_ocr.zpl",
+      "source_sha256": "f2268abadef3147309b26762cc73a4ea46dfce75189315fed913a6c990981838",
+      "reference_sha256": "89ad66c894bb9099bb45b76607956805a53c2403165b10bd9ed663452cf84fcb"
+    },
+    {
+      "fixture": "text_proportional_cells.zpl",
+      "source_sha256": "a0428445d9c2504af39e51e1e74f96931681cf4ce89429265eb94c2dd94aa6f5",
+      "reference_sha256": "40296b7ad0c87d75b8f61e92a97360406be73ce49569a601e6059d705594be88"
+    },
+    {
+      "fixture": "text_reverse_breaks.zpl",
+      "source_sha256": "108ba5732f009fd6a85eaab93904de6b16b99c73293b48488f99462db477a2df",
+      "reference_sha256": "902d6e3c9e0562a36f3153ef74edc7c75b368658b72efe7903a28bba6e070757"
+    },
+    {
+      "fixture": "text_rotation_blocks.zpl",
+      "source_sha256": "9279dc9e91f1fd4b44530ba0581dbe1604c51d0715616a357de5e5bc500575b6",
+      "reference_sha256": "9c86a0c93252b4343aaa5466218ac46184120be537174fdde31c20da89b76b64"
+    }
+  ]
+}

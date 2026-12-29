@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Text and font rendering
+
+Preview tight labels again, especially text near a paper edge. The same
+input can wrap, rotate or clip differently. CLI, HTTP, Rust rendering,
+WASM and Android calls keep their existing arguments. A CPCL job with
+`SCALE-TO-FIT`, `FG` or `CONCAT` that previously failed to parse can now render a label.
+
+- ZPL `^A` inherits missing dimensions independently. `^A@` scales a
+  named face proportionally when one dimension is supplied. OCR aliases,
+  bitmap baselines and proportional P–V advances follow the selected cell.
+- `^FB` accounts for indentation, repeated spaces and reverse paragraph
+  order. `^TB` uses its own direction, line pitch and clipping. Automatic
+  justification considers the resolved script. PDF search keeps the
+  retained text across font changes, fitting and repeated impressions.
+- EPL `A` includes the inter-character gap and supports reverse backgrounds
+  and rotated Asian columns. At 203 dpi, 13 characters of font 3 need
+  182 dots. A field starting at x = 640 on an 813-dot page clips its end.
+- TSPL `BLOCK` supports explicit breaks, alignment and optional shrinking.
+  `TEXT` and `BLOCK` share resident, emulation and point-size rules.
+  CPCL honors bitmap sizes, magnification, spacing, bold, rotated alignment
+  and fitted text. Font groups select a size that fits. `CONCAT` aligns
+  mixed sizes as one line. DPL uses printhead-specific cells and a bottom-left pivot.
+- Display text uses the selected printer code page. Send source bytes in
+  that encoding. Barcode data, binary graphics and template escaping keep
+  their existing handling. See [language examples](docs/LANGUAGES.md).
+
+**Low-level Rust compatibility.** Exhaustive `TextFlow` literals and
+patterns require an update. Add `..Default::default()` to the literal
+and `..` to a pattern. A bounded EPL reverse field now uses
+`reverse_inset` to keep its white lettering searchable in vector
+PDFs. Mixed-width Asian fields can produce multiple runs.
+[Text element migration](docs/ARCHITECTURE.md#constructing-text-elements-in-rust)
+
 ### ZPL Data Matrix
 
 - Fixed-size ECC 200 fields with mixed-case text can now use different

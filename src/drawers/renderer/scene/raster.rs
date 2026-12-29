@@ -98,6 +98,9 @@ fn draw_ops(
     for op in ops {
         match op {
             Op::TextBlock { ops, .. } => draw_ops(ops, pixmap, transform, clip, preview)?,
+            Op::TextBackground(bounds) => {
+                pixmap.fill_rect(*bounds, &Paint::default(), transform, clip);
+            }
             Op::Path {
                 path,
                 color,

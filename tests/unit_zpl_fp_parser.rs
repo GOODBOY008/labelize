@@ -192,6 +192,7 @@ fn validation_and_formatting_preserve_field_flow() {
             character_spacing: 10,
             origin_width: 24.0,
             wrap_spacing: 100.0 / 32.0,
+            ..Default::default()
         }
     );
     assert_eq!(text_fields(&labels)[0].text, "ABCDE");
