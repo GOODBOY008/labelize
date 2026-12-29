@@ -479,7 +479,7 @@ pub(super) fn layout(
         .max()
         .unwrap_or(0);
     let (x, y) = if directed_field {
-        let (x, y) = state.get_text_position(text);
+        let (x, y) = state.text_layout_origin(text);
         (
             x,
             if text.position.calculate_from_bottom {
@@ -511,7 +511,7 @@ pub(super) fn layout(
     if directed_field {
         update_directed_position(text, state, width.into(), cells);
     } else {
-        state.update_automatic_text_position(text, f64::from(width));
+        state.advance_text(text, f64::from(width), ascent);
     }
     let mut out = Vec::new();
     let mut space = None;

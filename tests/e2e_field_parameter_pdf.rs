@@ -62,6 +62,8 @@ fn export_field_parameter_native_pdf_probes() {
         ("fit", Language::Cpcl, "cpcl", "! 0 203 203 640 1\nPAGE-WIDTH 640\nSTF Shop.TTF 200 62 60 80 PRICE49\nPRINT\n"),
         ("shrink", Language::Tspl, "tspl", "SIZE 80 mm,80 mm\nDIRECTION 1\nBLOCK 50,60,180,39,\"5\",0,2,2,0,1,1,\"ROAST\"\nPRINT 1\n"),
         ("column", Language::Epl, "epl", "N\ni4\nA60,80,4,8,2,2,N,\"有机绿茶\"\nP1\n"),
+        ("route", Language::Epl, "epl", "N\nA105,390,0,2,2,6,N,\"FR-EXP-0100-TST0\"\nP1\n"),
+        ("route-reverse", Language::Epl, "epl", "N\nA48,80,0,3,1,4,R,\"75T00\"\nP1\n"),
         ("mixed", Language::Zpl, "zpl", "^XA^CI28^FO50,80^AUN^FDMāket^FS^XZ"),
     ] {
         export(&directory, name, language, extension, source);

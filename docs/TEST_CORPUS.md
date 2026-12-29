@@ -7,6 +7,7 @@ fixtures, external reference images and renderer baselines. Test execution and
 reference-update rules live in [Testing](TESTING.md).
 
 - [Independent page and drawing references](#independent-page-and-drawing-references) cover all five languages.
+- [Layout and transform fixtures](#layout-and-transform-fixtures) cover origins, coordinate reuse, rotation and reflection.
 - [Graphics and image fixtures](#graphics-and-image-fixtures) cover drawing commands, binary framing, composition and repeated artwork.
 - [Text and font fixtures](#text-and-font-fixtures) cover field geometry, text bytes and search order.
 - [ZPL and EPL](#zpl-and-epl): carrier captures, production templates and demos.
@@ -66,6 +67,45 @@ curl --fail --silent --show-error -H 'Accept: image/png' \
   https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/ \
   -o "/tmp/${name}.png"
 ```
+
+## Layout and transform fixtures
+
+All 38 [layout cases](../testdata/layout-display/README.md) are synthetic
+jobs with a zero limit on the entire grayscale page. They use 8 dpmm.
+The source and reference are committed together in `testdata/unit/`.
+
+| Jobs | Reference and coverage |
+| --- | --- |
+| 22 `layout_*.zpl` | [Pinned Labelary captures](../testdata/unit/zpl-layout-provenance.json) at 4.005 × 8.01 inches (813 × 1626). Includes continued axes, rotated origins and baselines, unit rounding, page shifts, inversion, mirror and stored formats. |
+| 3 `epl_layout_*` | 812 × 1624 masks of the finished page, including `ZB`, `R` and `q` ordering. |
+| 5 `tspl_layout_*` | `SIZE`-driven masks with print-time displacement, reflection, nine QR anchors, constrained size and a centered PDF417 at four angles. |
+| 4 `cpcl_layout_*` | Header-sized masks including omitted axes, counted bitmap bytes, printer motion and retained content. |
+| 4 `dpl_layout_*` | 812 × 1624 masks of physical offsets, page orientation, symbol pivots and reflection about the record column. |
+
+Two ZPL jobs isolate the continuation point from differences in glyph
+outlines. `layout_cell_chain` uses one, six and twelve separate fields per
+row, with spaces in fonts A–H and a graphic symbol above the top edge.
+`layout_cell_turns` uses fixed markers to check both ends of a rotated
+baseline. The spaces between `^FD` and `^FS` are significant.
+
+[The generator](../testdata/unit/generate_layout_references.py) writes the
+16 non-ZPL jobs and their expected masks. Run it in a scratch directory
+with Pillow, Segno 1.6.6 and pdf417gen 0.8.1. The coordinates are specified
+in finished-page dots. Code 39 uses explicit run patterns. Neighboring QR and
+PDF417 symbols use independent encoders. Compare decoded samples if the PNG
+compressor differs. No Labelize output is used to generate these references.
+
+Thirteen local renderer snapshots changed. The corrected pitch affects
+eleven `*_text_*` examples and `tspl_shipping`. Two of these, `epl_text_cells`
+and `epl_text_pages`, also use plain zeros in the resident Latin faces.
+In `tspl_text_styles`,
+`SHIFT` first moves the page down 10 dots. Correcting the pitch changes
+912 pixels relative to that translation. Moving only the two QR rectangles
+in `dpl_2d_graphics` down 64 dots reproduces the new image exactly.
+The EPL carrier comparisons retain their original upright buffers.
+[Separate tests](../tests/unit_layout_display.rs) verify the default `ZB`
+output as an exact half-turn of each buffer and check the last cell of
+long rows. Existing independent references and limits are unchanged.
 
 ## Graphics and image fixtures
 
@@ -309,7 +349,7 @@ and enforced limits. See [comparison rules](DIFF_THRESHOLDS.md) for details.
 | `dhlparceluk` | DHL Parcel UK production | captured (anonymized) |
 | `dhlparcelit` | DHL Parcel Italy production | captured (anonymized) |
 | `dhlecommercetr` | DHL eCommerce Türkiye production | captured (anonymized) |
-| `dpduk.epl` | DPD UK production (EPL) | captured (anonymized) |
+| `dpduk.epl` | DPD UK production (EPL) | Anonymized. The EPL, CLP and HTML samples use the Code 128 data and grouped caption from the original upright [Go capture](../testdata/labels/dpduk.png). The [EPL routing fields](../testdata/layout-display/README.md#dpd-uk-routing-fields) use smaller fixed-width cells to keep both codes on the label. The capture is unchanged. |
 | `pnldpd` | DPD pipeline production | captured (anonymized) |
 | `dpdpl` | DPD Poland production | captured (anonymized) |
 | `glscz`, `glsdk_return` | GLS CZ/DK production | captured (anonymized) |

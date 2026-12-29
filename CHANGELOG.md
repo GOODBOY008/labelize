@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Label layout, rotation and mirroring
+
+Recheck print margins, stored templates and rotated stock. The same CLI,
+HTTP, Rust rendering, WASM and Android calls accept the same printer bytes
+and options. See the [before and after comparison](testdata/layout-display/README.md)
+for page images, decoded values and reference sources.
+
+- ZPL applies label home and shifts in order. `^FT` continues each missing
+  axis from the actual field endpoint. Chained bitmap fields and `^GS`
+  symbols use the last dot of each cell. `^PO` persists across formats.
+  Saved formats reuse caller defaults at recall and apply `^PA` text
+  settings in order, including Arabic shaping. `^FM` honors the first
+  PDF417 or MicroPDF417 location, including exclusion.
+- EPL `ZB` now turns the printed sheet 180°. Use `ZT` for an upright job.
+  `N` retains the reference point and `R` resets the previous print width.
+- The DPD UK sample prints the full `FR-EXP-0100-TST0` and `75T00` codes
+  clear of the Service heading. Its Code 128 data matches the archived
+  capture. EPL fonts 1–4 use a heavier face in tall cells without changing
+  their pitch. The default plain zero keeps its outer stroke at narrow
+  sizes and its white ink on black PDF backgrounds.
+- TSPL applies `SHIFT` at print time. QR alignment keeps all nine `A12`
+  symbols visible in the grid example, up from four. Centered PDF417 fields
+  rotate counterclockwise and `U` can print a separate caption.
+- CPCL accepts implicit axes in fields and binary headers, retains
+  unshifted content on request and rotates scalable text between quarter turns.
+- DPL reads adjacent system commands, retains physical offsets across unit
+  changes and reflects selected records about their column. Rotated barcodes
+  use their bottom-left pivot.
+- Fixed-width text in EPL, TSPL, CPCL and DPL keeps the requested cell
+  pitch across a line. This also removes a stray ink sliver at the edge
+  of a rotated EPL parcel label.
+- **Rust source compatibility** — exhaustive `LabelPosition` literals and
+  patterns need [two new fields or a default tail](docs/RENDERING_NOTES.md#low-level-rust-positions).
+  This affects code constructing or matching low-level elements directly.
+
 ### Graphics and images
 
 Recheck labels with overlaid logos, negative space or tight borders.
@@ -30,8 +65,7 @@ shows what changed on identical jobs.
   prescaled text. `BOX` thickness 2 now draws three dots at native density.
 - DPL `X` handles polygons and circles. `Y` recalls PCX and BMP graphics.
   `A1` toggles overlapping ink and `A2` restores transparent drawing.
-- Rust code constructing elements directly can continue to use the same
-  fields and variants. `GraphicFieldMode::Overwrite` now clears white dots.
+- `GraphicFieldMode::Overwrite` now clears white dots.
   `GraphicBox::corner_rounding` values below zero encode an absolute outer
   radius. Values 0 through 8 keep the existing proportional scale.
 

@@ -43,7 +43,29 @@ The EPL label `dpduk.epl` uses a reference rendered by the Go-based labelize
 predecessor because Labelary does not support EPL. The `epl2_showcase.epl`
 snippet (Table 1 bar code types, `b` 2-D bar codes, `GW`/`X`/`LS`/`LW`)
 uses a renderer snapshot as its reference, so its tolerance only guards
-against regressions in the covered EPL paths.
+against regressions in the covered EPL paths. Both captures are upright
+image buffers. Only these comparisons disable page inversion. Tests render
+the default printed pages separately and verify a 180° rotation.
+For `dpduk`, the [Code 128 test](../tests/e2e_golden.rs) also decodes the
+original capture and compares the printed bars and quiet zones dot for dot
+after undoing the feed direction. The page tolerance only applies to the
+page score. It cannot hide a mismatch in the barcode strip.
+The [routing test](../testdata/layout-display/README.md#dpd-uk-routing-fields)
+requires 16 separate characters before `Service` and five in `75T00`.
+Each edge of the ink bounds must be within eight and four dots of the
+Go capture respectively. The [ink count](../testdata/layout-display/README.md#dpd-uk-stroke-weight)
+must stay within 10% of the original in each field. The regular face
+had only 58% of the original ink. These checks run on both PNG modes
+with the vector feature enabled.
+
+### Layout and transforms
+
+The [38 layout jobs](TEST_CORPUS.md#layout-and-transform-fixtures) have a
+zero tolerance. Compare every dot, including whitespace, at native size.
+The ZPL jobs use the 813 × 1626 Labelary canvas with antialiasing. The
+other languages use binary masks. Each reference has a corresponding
+[before and after measurement](../testdata/layout-display/README.md).
+A render error has no pixel count. Decoder detections are reported separately.
 
 ### Labelary FAQ international text
 

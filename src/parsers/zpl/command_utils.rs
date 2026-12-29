@@ -116,7 +116,19 @@ pub fn to_positive_int_scaled(s: &str, scale: f64) -> Option<i32> {
     parse_float(s).map(|v| (v.abs() * scale).round() as i32)
 }
 
+// Accept fractional layout parameters in dots as well as physical units.
+// Keep ratios and counts on their existing, separate conversion paths.
+pub fn layout_dots(value: &str, scale: f64) -> Option<i32> {
+    let dots = parse_float(value)? * scale;
+    // Half dots round toward positive infinity before ^LH / ^FO / ^FT
+    // discard the sign. ^LS and ^LT keep the same signed rounding.
+    dots.is_finite().then(|| (dots + 0.5).floor() as i32)
+}
+
 pub fn to_positive_int_lenient_scaled(s: &str, scale: f64) -> Option<i32> {
+    if let Some(dots) = layout_dots(s, scale) {
+        return Some(dots.saturating_abs());
+    }
     if scale == 1.0 {
         return to_positive_int_lenient(s);
     }

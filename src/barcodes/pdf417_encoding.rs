@@ -515,11 +515,15 @@ fn prepare_symbol(
 /// Return the actual data columns and rows without constructing the matrix.
 pub(crate) fn dimensions(
     data: &[u8],
-    security: i32,
-    column_count: i32,
-    row_count: i32,
+    config: &crate::elements::barcode_pdf417::BarcodePdf417,
 ) -> Result<(i32, i32), SymbolError> {
-    let (_, _, cols, rows) = prepare_symbol(data, security, column_count, row_count, false)?;
+    let (_, _, cols, rows) = prepare_symbol(
+        data,
+        config.security,
+        config.columns,
+        config.rows,
+        config.binary_compaction,
+    )?;
     Ok((cols as i32, rows as i32))
 }
 

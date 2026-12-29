@@ -18,6 +18,7 @@ mod artwork;
 mod datamatrix;
 mod groups;
 mod linear;
+mod placement;
 
 use crate::elements::barcode_128::{Barcode128, Barcode128WithData, BarcodeMode};
 use crate::elements::barcode_2of5::{Barcode2of5, Barcode2of5WithData};
@@ -38,9 +39,10 @@ use crate::elements::graphic_box::GraphicBox;
 use crate::elements::graphic_diagonal_line::GraphicDiagonalLine;
 use crate::elements::label_element::LabelElement;
 use crate::elements::label_info::LabelInfo;
-use crate::elements::label_position::LabelPosition;
+use crate::elements::label_position::{FieldTransform, LabelPosition};
 use crate::elements::line_color::LineColor;
 use crate::elements::maxicode::{Maxicode, MaxicodeWithData};
+use crate::elements::raster_label::RasterLabel;
 use crate::elements::reverse_print::ReversePrint;
 use crate::elements::text_alignment::TextAlignment;
 use crate::elements::text_field::TextField;
@@ -80,6 +82,12 @@ fn header_dpmm(dpi: f64) -> f64 {
 /// Settings that survive a label boundary within the current job.
 #[derive(Clone)]
 struct Persistent {
+    width_mm: Option<f64>,
+    width_changed: bool,
+    shift: (i32, i32),
+    temp_shift: (i32, i32),
+    persist: bool,
+    previous: Option<RasterLabel>,
     graphic_bytes: usize,
     xor: bool,
     mag_w: f64,
@@ -112,7 +120,7 @@ struct CpclSession {
     /// Justification end point, millimetres from the label origin.
     justify_end_mm: f64,
     vertical_end_mm: f64,
-    rotate_deg: Option<f64>,
+    rotate_deg: Option<u16>,
     spacing: i32,
     bold: u16,
 }
@@ -122,6 +130,19 @@ impl CpclSession {
     /// manual's own arithmetic ("on 200 d.p.i. printers 8 dots equal one
     /// millimeter", 12 on 300 d.p.i.) rather than the exact reciprocal, so
     /// a 203-dpi file renders dot-identical at the engine's 8 dpmm.
+    fn width_mm(&self) -> f64 {
+        self.page_width_mm
+            .unwrap_or_else(|| 576. / header_dpmm(self.hdpi))
+    }
+
+    fn horizontal_end(&self) -> f64 {
+        if self.justify_end_mm == 0. {
+            self.width_mm()
+        } else {
+            self.justify_end_mm
+        }
+    }
+
     fn x_mm(&self, v: f64) -> f64 {
         match self.units {
             Units::Dots => v / header_dpmm(self.hdpi),
@@ -242,6 +263,12 @@ impl CpclParser {
         let mut lines = CpclLines::new(cpcl_data);
         let mut labels = Vec::new();
         let mut settings = Persistent {
+            width_mm: None,
+            width_changed: false,
+            shift: (0, 0),
+            temp_shift: (0, 0),
+            persist: false,
+            previous: None,
             graphic_bytes: 0,
             xor: false,
             mag_w: 0.,
@@ -265,7 +292,7 @@ impl CpclParser {
                         .unfinished("PRINT or END", labels.len() + 1, boundary);
                     return Err("Incomplete CPCL session: missing PRINT or END".to_string());
                 }
-                flush(s, labels, policy, trace, boundary.start)
+                flush(s, labels, policy, trace, boundary.start, true)
             };
 
         loop {
@@ -312,8 +339,7 @@ impl CpclParser {
             // flushed (lenient, same convention as the TSPL tail flush).
             if let Some(header) = line.strip_prefix('!') {
                 if let Some(s) = session.take() {
-                    settings = s.settings.clone();
-                    finish_open_session(s, &mut labels, trace, start..end)?;
+                    settings = finish_open_session(s, &mut labels, trace, start..end)?;
                 }
                 trace.cursor.opened = Some(start);
                 let mut next = start_session(
@@ -335,6 +361,13 @@ impl CpclParser {
                 if utility.eq_ignore_ascii_case("U1") && cmd.eq_ignore_ascii_case("IMAGE") {
                     artwork::image_mode(&mut next, args.trim());
                 }
+                if utility.eq_ignore_ascii_case("U1") {
+                    next.layout_setting(
+                        &cmd.to_ascii_uppercase(),
+                        &args.split_whitespace().collect::<Vec<_>>(),
+                    )
+                    .map_err(|e| format!("CPCL line {line_no}: {e}"))?;
+                }
                 session = Some(next);
                 continue;
             }
@@ -346,16 +379,23 @@ impl CpclParser {
             // The trimmed whitespace is valid UTF-8. Align the raw view so
             // TEXT can decode its original bytes after the ASCII command.
             let raw = &raw[text.len() - line.len()..];
-            match parse_line(s, line, raw, &mut lines) {
+            let expanded = lines.coordinates.expand(raw);
+            let line = match &expanded {
+                std::borrow::Cow::Borrowed(_) => std::borrow::Cow::Borrowed(line),
+                std::borrow::Cow::Owned(bytes) => String::from_utf8_lossy(bytes),
+            };
+            match parse_line(s, &line, &expanded, &mut lines) {
                 Ok(Flow::Continue) => {}
                 Ok(action @ (Flow::Flush | Flow::Discard)) => {
                     let s = session.take().unwrap();
-                    settings = s.settings.clone();
-                    if matches!(action, Flow::Flush) {
-                        flush(s, &mut labels, policy, trace, end)?;
-                    } else {
-                        trace.cursor.opened = None;
-                    }
+                    settings = flush(
+                        s,
+                        &mut labels,
+                        policy,
+                        trace,
+                        end,
+                        matches!(action, Flow::Flush),
+                    )?;
                 }
                 Err(e) => {
                     if let Some(tag) = lines.missing {
@@ -403,7 +443,7 @@ fn start_session(
         header_units_resolved: false,
         offset_mm: 0.0,
         height_mm: None,
-        page_width_mm: None,
+        page_width_mm: settings.width_mm,
         settings,
         justify: Justify::Left,
         justify_end_mm: 0.0,
@@ -437,22 +477,62 @@ fn flush(
     policy: crate::parsers::ParsePolicy,
     trace: &mut crate::job::Trace,
     end: usize,
-) -> Result<(), String> {
-    if s.elements.is_empty() {
+    emit: bool,
+) -> Result<Persistent, String> {
+    let mut settings = s.settings;
+    if s.height_raw.is_none() && s.elements.is_empty() {
         trace.cursor.opened = None;
-        return Ok(());
+        return Ok(settings);
     }
-    policy.check_count(labels.len() + 1, trace)?;
-    trace.finish(labels.len()..labels.len() + 1, end);
-    labels.push(LabelInfo {
+    let temp = std::mem::take(&mut settings.temp_shift);
+    let previous = settings.previous.take();
+    let mut label = LabelInfo {
         mirrored: false,
         print_width: 0,
         inverted: false,
         label_width_mm: s.page_width_mm,
         label_height_mm: s.height_mm,
         elements: s.elements,
-    });
-    Ok(())
+    };
+    // Preserve the unshifted image buffer, including aborted sessions.
+    // A later print can choose a different paper adjustment.
+    if settings.persist {
+        settings.previous = if label.elements.is_empty() {
+            previous.clone()
+        } else {
+            Some(RasterLabel::retained(
+                label.clone(),
+                s.dpmm as i32,
+                previous.as_ref(),
+            )?)
+        };
+    }
+    if let Some(image) = previous {
+        label.elements.insert(0, LabelElement::RasterLabel(image));
+    }
+    if !emit || label.elements.is_empty() {
+        trace.cursor.opened = None;
+        return Ok(settings);
+    }
+    policy.check_count(labels.len() + 1, trace)?;
+    let dx = settings.shift.0.saturating_add(temp.0);
+    let dy = settings.shift.1.saturating_add(temp.1);
+    if (dx, dy) != (0, 0) {
+        for pos in label
+            .elements
+            .iter_mut()
+            .filter_map(LabelElement::position_mut)
+        {
+            pos.translate(dx, dy);
+        }
+    }
+    if trace.enabled {
+        trace.page(labels.len()).width_inherited = !settings.width_changed;
+    }
+    settings.width_changed = false;
+    trace.finish(labels.len()..labels.len() + 1, end);
+    labels.push(label);
+    Ok(settings)
 }
 
 fn parse_line(
@@ -561,50 +641,29 @@ fn parse_line(
             Ok(Flow::Continue)
         }
         "ROTATE" | "R" => {
-            let deg = args
-                .first()
-                .and_then(|v| v.parse::<f64>().ok())
-                .unwrap_or(0.0);
-            if deg.rem_euclid(90.0) != 0.0 {
-                return Err(format!(
-                    "CPCL ROTATE angles beyond 90° steps are not supported ({deg})"
-                ));
+            if let Some(n) = args.first().and_then(|v| v.parse::<u16>().ok()) {
+                s.rotate_deg = Some(n % 360);
             }
-            s.rotate_deg = Some(deg);
             Ok(Flow::Continue)
         }
-        "CENTER" | "RIGHT" => {
-            let range = args.first().map_or(Ok(0.), |v| parse_num(v));
-            let Some(range) = range.ok().filter(|v| (0.0..=65535.).contains(v)) else {
-                s.justify = Justify::Left;
-                return Ok(Flow::Continue);
+        "LEFT" | "CENTER" | "RIGHT" => {
+            let range = args
+                .first()
+                .map_or(Ok(0.), |v| parse_num(v))
+                .ok()
+                .filter(|v| (0.0..=65535.).contains(v));
+            s.justify = match (cmd.as_str(), range) {
+                ("CENTER", Some(_)) => Justify::Center,
+                ("RIGHT", Some(_)) => Justify::Right,
+                _ => Justify::Left,
             };
-            s.justify = if cmd == "CENTER" {
-                Justify::Center
-            } else {
-                Justify::Right
-            };
-            s.justify_end_mm = if range > 0. {
-                s.x_mm(range)
-            } else {
-                // Default to the page width or a 576-dot mobile printhead.
-                s.page_width_mm
-                    .unwrap_or_else(|| 576. / header_dpmm(s.hdpi))
-            };
+            let range = range.unwrap_or_default();
+            s.justify_end_mm = s.x_mm(range);
             s.vertical_end_mm = s.y_mm(range);
             Ok(Flow::Continue)
         }
-        "LEFT" => {
-            s.justify = Justify::Left;
-            Ok(Flow::Continue)
-        }
-        "PAGE-WIDTH" | "PW" => {
-            if let Some(v) = args.first().and_then(|v| v.parse::<f64>().ok()) {
-                let mm = s.x_mm(v);
-                if mm > 0.0 {
-                    s.page_width_mm = Some(mm);
-                }
-            }
+        "PAGE-WIDTH" | "PW" | "MOVE" | "TEMP-MOVE" | "PERSIST" => {
+            s.layout_setting(&cmd, &args)?;
             Ok(Flow::Continue)
         }
         "PRINT" | "END" => Ok(Flow::Flush),
@@ -711,7 +770,10 @@ fn parse_text(
         text: s.encoding.display(data.to_owned()),
         block: None,
     };
-    let text = apply_justify(s, text);
+    let mut text = apply_justify(s, text);
+    if outline {
+        text.position.transform = placement::extra_rotation(s.rotate_deg);
+    }
     s.elements.push(LabelElement::Text(text));
     Ok(())
 }
@@ -765,11 +827,8 @@ fn scaled_text(
     }
     let h = parse_num(h)?;
     let outline = name.to_ascii_uppercase().ends_with(".TTF");
-    let rotation = if fit && outline {
-        orientation
-    } else {
-        rotated_by(s.rotate_deg, orientation)
-    };
+    let angle = if fit && outline { None } else { s.rotate_deg };
+    let rotation = rotated_by(angle, orientation);
     let scale = s.dpmm * 25.4 / 72.;
     let (width, height) = if fit {
         (s.w(w), s.h(h))
@@ -807,20 +866,15 @@ fn scaled_text(
         text: s.encoding.display(data.to_owned()),
         block: None,
     };
+    text.position.transform = placement::extra_rotation(angle);
     if !outline {
         text = apply_justify(s, text);
     }
     if fit {
         if let Some(block) = &text.block {
             let offset = block.line_offset(0, width as f32).round() as i32;
-            let p = &mut text.position;
-            use FieldOrientation::*;
-            match rotation {
-                Normal => p.x = p.x.saturating_add(offset),
-                Rotated90 => p.y = p.y.saturating_add(offset),
-                Rotated180 => p.x = p.x.saturating_sub(offset),
-                Rotated270 => p.y = p.y.saturating_sub(offset),
-            }
+            let (dx, dy) = placement::offset(rotation, text.position.transform, offset, 0);
+            text.position.translate(dx, dy);
         }
         text.flow.fit = TextFit::Stretch;
         text.block = Some(FieldBlock {
@@ -844,11 +898,11 @@ fn text_flow(spacing: i32) -> TextFlow {
 
 // An explicit rotation replaces the vertical alias. The command measures
 // degrees counterclockwise, the shared orientation measures clockwise.
-fn rotated_by(deg: Option<f64>, base: FieldOrientation) -> FieldOrientation {
+fn rotated_by(deg: Option<u16>, base: FieldOrientation) -> FieldOrientation {
     let Some(deg) = deg else {
         return base;
     };
-    match (-deg).rem_euclid(360.0) as i32 {
+    match (360 - deg) % 360 {
         90 => FieldOrientation::Rotated90,
         180 => FieldOrientation::Rotated180,
         270 => FieldOrientation::Rotated270,
@@ -857,21 +911,28 @@ fn rotated_by(deg: Option<f64>, base: FieldOrientation) -> FieldOrientation {
 }
 
 /// Distance to the selected endpoint along the rotated reading axis.
-fn line_extent(s: &CpclSession, position: &LabelPosition, orientation: FieldOrientation) -> i32 {
+fn line_extent(
+    s: &CpclSession,
+    position: &LabelPosition,
+    orientation: FieldOrientation,
+    grouped: bool,
+) -> i32 {
     use FieldOrientation::*;
     let x = f64::from(position.x);
     let y = f64::from(position.y);
-    let width = if s.justify == Justify::Left {
-        s.page_width_mm
-            .unwrap_or_else(|| 576. / header_dpmm(s.hdpi))
+    // LEFT's range only constrains FONT-GROUP selection, including
+    // group members in CONCAT (Link-OS guide p. 117).
+    let use_range = s.justify != Justify::Left || grouped;
+    let width = if use_range {
+        s.horizontal_end()
     } else {
-        s.justify_end_mm
+        s.width_mm()
     };
     let end_x = (width + s.offset_mm) * s.dpmm;
-    let end_y = if s.justify == Justify::Left {
-        0.
-    } else {
+    let end_y = if use_range {
         s.vertical_end_mm * s.dpmm
+    } else {
+        0.
     };
     let available = match orientation {
         Normal => end_x - x,
@@ -902,7 +963,7 @@ fn apply_justify(s: &CpclSession, mut text: TextField) -> TextField {
     match s.justify {
         Justify::Left => text,
         Justify::Center | Justify::Right => {
-            let available = line_extent(s, &text.position, text.font.orientation);
+            let available = line_extent(s, &text.position, text.font.orientation, false);
             text.block = Some(FieldBlock {
                 max_width: available,
                 max_lines: 1,
@@ -932,7 +993,9 @@ fn parse_multiline(s: &mut CpclSession, rest: &str, lines: &mut CpclLines) -> Re
     } else {
         header.trim().to_string()
     };
-    let (text_cmd, header_rest) = next_token(&header);
+    let expanded = lines.coordinates.expand(header.as_bytes());
+    let (text_cmd, header_rest) =
+        next_token(std::str::from_utf8(&expanded).map_err(|_| "invalid CPCL multiline header")?);
     let command = text_cmd.to_ascii_uppercase();
     let (parse, orientation) = text_command(&command)
         .ok_or_else(|| format!("unsupported CPCL MULTILINE text command {command}"))?;
@@ -964,7 +1027,20 @@ fn parse_multiline(s: &mut CpclSession, rest: &str, lines: &mut CpclLines) -> Re
                 let next = s.elements.len();
                 parse(s, &row_cmd, orientation)?;
                 if let Some(LabelElement::Text(t)) = s.elements.get_mut(next) {
-                    t.position.y = t.position.y.saturating_add(dy);
+                    // ROTATE turns the scaled block around the first line.
+                    // For SCALE-TO-FIT only the individual windows rotate.
+                    let (dx, dy) = if s.rotate_deg.is_some() {
+                        match command.as_str() {
+                            "VSTF" | "VSCALE-TO-FIT" => (dy, 0),
+                            "ST" | "VST" | "SCALE-TEXT" | "VSCALE-TEXT" => {
+                                placement::offset(t.font.orientation, t.position.transform, 0, dy)
+                            }
+                            _ => (0, dy),
+                        }
+                    } else {
+                        (0, dy)
+                    };
+                    t.position.translate(dx, dy);
                 }
             }
         }
@@ -1172,11 +1248,18 @@ fn parse_2d_maxicode(
     } else {
         format!("{class:0>3}{country:0>3}{padded_postal}[)>\x1e\x1d{secondary}")
     };
+    // Unlike other 2D commands MaxiCode honors justification and
+    // ignores the V prefix (Link-OS guide p. 72).
+    let mut position = s.position(x, y);
+    if s.justify != Justify::Left {
+        let size = crate::barcodes::maxicode::SymbolGeometry::at_density(s.dpmm as i32)?;
+        linear::place(s, &mut position, false, size.width as i32);
+    }
     s.elements.push(LabelElement::Maxicode(MaxicodeWithData {
         appearance: Default::default(),
         reverse_print: ReversePrint::default(),
         code: Maxicode { mode: 2 },
-        position: s.position(x, y),
+        position,
         data: payload,
     }));
     Ok(Flow::Continue)
@@ -1638,6 +1721,7 @@ pub(super) enum CpclCommand<'a> {
 }
 
 pub(super) struct CpclLines<'a> {
+    coordinates: placement::Coordinates,
     data: &'a [u8],
     pos: usize,
     missing: Option<&'static str>,
@@ -1651,6 +1735,7 @@ impl<'a> CpclLines<'a> {
             data,
             pos: 0,
             missing: None,
+            coordinates: Default::default(),
             units: Units::Dots,
             vdpi: 203.0,
         }
@@ -1690,7 +1775,14 @@ impl<'a> CpclLines<'a> {
             let mut pos = start + line.len() - trimmed.len() + name.len();
             let mut params = [0.0; 4];
             let count = if pcx && name != "PCXMAG" { 2 } else { 4 };
-            for value in &mut params[..count] {
+            let origin = if pcx { 0 } else { 2 };
+            for (i, value) in params[..count].iter_mut().enumerate() {
+                if (origin..origin + 2).contains(&i)
+                    && let Some(coord) = self.coordinates.axes[i - origin]
+                {
+                    *value = f64::from(coord);
+                    continue;
+                }
                 while self
                     .data
                     .get(pos)
@@ -1818,11 +1910,14 @@ impl<'a> CpclLines<'a> {
             }));
         }
         match name.as_str() {
-            "!" => {
+            "X" | "Y" | "XY" => self.coordinates.set(&name, &trimmed[name.len()..]),
+            "PRINT" | "END" | "ABORT" => self.coordinates = Default::default(),
+            _ if trimmed.starts_with(b"!") => {
+                self.coordinates = Default::default();
                 self.units = Units::Dots;
-                self.vdpi = std::str::from_utf8(trimmed)
+                self.vdpi = std::str::from_utf8(&trimmed[1..])
                     .ok()
-                    .and_then(|s| s.split_whitespace().nth(3))
+                    .and_then(|s| s.split_whitespace().nth(2))
                     .and_then(|s| parse_num(s).ok())
                     .filter(|v| *v > 0.0)
                     .unwrap_or(203.0);

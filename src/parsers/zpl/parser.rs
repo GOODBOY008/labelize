@@ -21,7 +21,7 @@ use crate::elements::graphic_field::{GraphicField, GraphicFieldFormat, GraphicFi
 use crate::elements::graphic_symbol::GraphicSymbol;
 use crate::elements::label_element::LabelElement;
 use crate::elements::label_info::LabelInfo;
-use crate::elements::label_position::LabelPosition;
+use crate::elements::label_position::{LabelPosition, PositionReference};
 use crate::elements::line_color::LineColor;
 use crate::elements::maxicode::Maxicode;
 use crate::elements::raster_label::RasterLabel;
@@ -32,10 +32,12 @@ use crate::hex;
 
 use super::charsets::TextDecoding;
 use super::command_utils::*;
+use super::format_layout::{Defaults, FieldSource, FormatLayout, Media};
 use super::fs::*;
 use super::stored_formats::{self, ImplicitFields};
-use super::virtual_printer::VirtualPrinter;
+use super::virtual_printer::{PdfOrigin, VirtualPrinter};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 fn graphic_flag(parts: &[&str], index: usize) -> Option<u8> {
     parts
@@ -62,10 +64,10 @@ pub struct ZplParseOptions {
 }
 
 pub struct ZplParser {
-    printer: VirtualPrinter,
+    pub(super) printer: VirtualPrinter,
     syntax: super::stream::Syntax,
     decoding: TextDecoding,
-    format_decoding: HashMap<String, ImplicitFields>,
+    formats: HashMap<String, (ImplicitFields, Arc<FormatLayout>)>,
 }
 
 impl Default for ZplParser {
@@ -74,7 +76,7 @@ impl Default for ZplParser {
             printer: VirtualPrinter::new(),
             syntax: Default::default(),
             decoding: TextDecoding::Printer,
-            format_decoding: HashMap::new(),
+            formats: HashMap::new(),
         }
     }
 }
@@ -92,7 +94,7 @@ impl ZplParser {
             printer: VirtualPrinter::with_dpmm(dpmm),
             syntax: Default::default(),
             decoding: TextDecoding::Printer,
-            format_decoding: HashMap::new(),
+            formats: HashMap::new(),
         }
     }
 
@@ -152,8 +154,8 @@ impl ZplParser {
         self.printer.clock.frozen = trace.clock;
         let mut tracking_warning = None;
         let mut format_open = false;
-        let (mut new_width, mut new_length, mut deferred_length) = (false, false, false);
-        let mut height_at_first_field = None;
+        let mut before_download = None;
+        let mut layout = FormatLayout::default();
         let mut result_elements: Vec<LabelElement> = Vec::new();
         let mut implicit = ImplicitFields::default();
         let mut mirror_at_format_start = self.printer.label_mirrored;
@@ -208,8 +210,8 @@ impl ZplParser {
                 format_start = start;
                 trace.cursor.opened = Some(start);
                 format_open = true;
-                new_length |= std::mem::take(&mut deferred_length);
-                height_at_first_field = None;
+                before_download = None;
+                layout = FormatLayout::default();
                 mirror_at_format_start = self.printer.label_mirrored;
                 self.printer.reset_label_state();
                 self.printer.clock.start_format();
@@ -247,10 +249,16 @@ impl ZplParser {
                     && (self.printer.next_element_field_bytes.is_some()
                         || self.printer.next_element_field_number >= 0));
 
-            // Zebra applies ^LL to the current format only before its first
-            // ^FS; later values become the default for the next format.
-            if end_field && height_at_first_field.is_none() {
-                height_at_first_field = Some(self.printer.label_length);
+            // A separator locks ^LL. The ^DF name is not a printed field.
+            let downloading = before_download.is_some();
+            if end_field
+                && (!downloading
+                    || !result_elements.is_empty()
+                    || current_recalled_format.is_some()
+                    || self.printer.next_element_field_bytes.is_some()
+                    || self.printer.next_element_field_number >= 0)
+            {
+                self.printer.media.length.locked = true;
             }
 
             if end_field
@@ -263,17 +271,20 @@ impl ZplParser {
                 graphic_open = false;
             }
             if upper.starts_with("^XF") {
-                if let Some((key, rf)) = self.parse_recall_format(command)? {
+                if let Some((key, mut rf)) = self.parse_recall_format(command)? {
                     if let Some(previous) = current_recalled_format.take() {
                         result_elements.extend(previous.elements);
                     }
                     if let Some(saved) = fields.formats.get(&key) {
                         fields.current.append(saved, result_elements.len());
                     }
-                    if let Some(fields) = self.format_decoding.get(&key) {
+                    if let Some((fields, saved)) = self.formats.get(&key) {
                         implicit.extend(fields.iter().map(|slot| result_elements.len() + slot));
+                        if downloading {
+                            layout.include(saved)?;
+                        }
+                        Arc::clone(saved).recall(self, &mut rf)?;
                     }
-                    self.printer.label_inverted = rf.inverted;
                     if let Some(mirrored) = rf.mirrored {
                         self.printer.set_print_mirror(mirrored);
                     }
@@ -298,16 +309,11 @@ impl ZplParser {
                 if upper.starts_with("^B7") {
                     fields.start = Some(start);
                 }
-                if upper.starts_with("^PW") {
-                    new_width = true;
-                }
-                if upper.starts_with("^LL") {
-                    if format_open && height_at_first_field.is_some() {
-                        deferred_length = true;
-                    } else {
-                        new_length = true;
-                    }
-                }
+            }
+            if upper.starts_with("^DF") && !downloading {
+                before_download = Some(Defaults::save(&mut self.printer));
+            } else if downloading {
+                layout.command(upper.as_bytes(), command, self.syntax.delimiter);
             }
             let mut pdf_source = None;
             let parsed = if upper.starts_with("^GF") {
@@ -325,7 +331,20 @@ impl ZplParser {
                     };
                     pdf_source = Some(begin..field_end);
                 }
-                self.parse_field_separator(trace.enabled)?
+                let binding = current_recalled_format.as_ref().is_some_and(|rf| {
+                    rf.field_refs
+                        .contains_key(&self.printer.next_element_field_number)
+                        && self.printer.next_element_field_bytes.is_some()
+                });
+                if self.printer.active_pdf_origin() == Some(PdfOrigin::Excluded) {
+                    if downloading && self.printer.next_element_field_number >= 0 {
+                        layout.excluded(self.printer.next_element_field_number);
+                    }
+                    self.printer.reset_field_state();
+                    None
+                } else {
+                    self.parse_field_separator(trace.enabled, binding)?
+                }
             } else if end_format {
                 None
             } else {
@@ -340,6 +359,9 @@ impl ZplParser {
                     .map_or(&mut result_elements, |format| &mut format.elements);
                 if let Some(element) = elements.last_mut() {
                     element.set_reverse_print(self.printer.get_reverse_print().value);
+                    if downloading {
+                        layout.reverse_last();
+                    }
                 }
             }
             if let Some(el) = parsed {
@@ -380,7 +402,7 @@ impl ZplParser {
                         _ => {}
                     }
                 }
-                if let Some(ref mut rf) = current_recalled_format {
+                let appended = if let Some(ref mut rf) = current_recalled_format {
                     stored_formats::bind_encoding(
                         rf,
                         &el,
@@ -389,9 +411,34 @@ impl ZplParser {
                         &self.printer,
                         self.decoding,
                     );
+                    // A ^FN assignment updates existing slots without
+                    // creating an extra field for the next recall.
+                    let count = rf.elements.len();
                     rf.add_element(el);
+                    rf.elements.len() > count
                 } else {
                     result_elements.push(el);
+                    true
+                };
+                if appended {
+                    let source = FieldSource::from_command(upper.as_bytes());
+                    self.printer.last_inline = source == FieldSource::InlineGraphic;
+                    if downloading {
+                        layout.field(source);
+                    }
+                }
+            }
+
+            // Empty separators (including ^FX comments) do not open
+            // the print buffer. A later ^PW applies to the following page.
+            if end_field {
+                let printed = !result_elements.is_empty()
+                    || current_recalled_format
+                        .as_ref()
+                        .is_some_and(|rf| !rf.elements.is_empty());
+                self.printer.media.width.locked |= printed;
+                if downloading {
+                    layout.separator(printed);
                 }
             }
 
@@ -409,6 +456,7 @@ impl ZplParser {
                     && self.printer.retained_image.is_none()
                     && fields.retained.is_empty()
                 {
+                    Media::finish(&mut self.printer, false);
                     trace.finish(first..first, end);
                     continue;
                 }
@@ -439,11 +487,8 @@ impl ZplParser {
                         0
                     };
 
-                    // ^LT/^LS apply when the label is emitted, never when a format is
-                    // stored: recalled formats keep raw positions and shift with the
-                    // recall format's own ^LT/^LS (Labelary behavior, verified). This
-                    // also makes the shift retroactive for fields placed before the
-                    // command appeared in the format.
+                    // Resolve numbered and serial fields before applying the final
+                    // label top and symbol padding to each printed copy.
                     let resolved = stored_formats::resolve_copy(
                         &result_elements,
                         0,
@@ -455,20 +500,17 @@ impl ZplParser {
                         .current
                         .loss(resolved.omitted_pdf417, trace.enabled)?;
                     let mut shifted = resolved.elements;
-                    finalize_field_positions(
-                        &mut shifted,
-                        self.printer.label_shift,
-                        self.printer.label_top,
-                    );
+                    finalize_field_positions(&mut shifted, self.printer.label_top);
+                    let media = self.printer.media;
+                    let (print_width, length) = Media::finish(&mut self.printer, quantity != 0);
                     let dimension = |dots: i32| {
                         (options.use_declared_dimensions && dots > 0)
                             .then_some(dots as f64 / self.printer.dpmm as f64)
                     };
-                    let label_width_mm = dimension(self.printer.print_width);
-                    let label_height_mm =
-                        dimension(height_at_first_field.unwrap_or(self.printer.label_length));
+                    let label_width_mm = dimension(print_width);
+                    let label_height_mm = dimension(length);
                     let mut label = LabelInfo {
-                        print_width: self.printer.print_width,
+                        print_width,
                         inverted: self.printer.label_inverted,
                         mirrored: self.printer.label_mirrored,
                         label_width_mm,
@@ -513,19 +555,15 @@ impl ZplParser {
                                 .current
                                 .loss(resolved.omitted_pdf417, trace.enabled)?;
                             label.elements = resolved.elements;
-                            finalize_field_positions(
-                                &mut label.elements,
-                                self.printer.label_shift,
-                                self.printer.label_top,
-                            );
+                            finalize_field_positions(&mut label.elements, self.printer.label_top);
                             label.elements.splice(0..0, previous.iter().cloned());
                         }
                         if trace.enabled {
                             let meta = trace.page(results.len());
                             meta.format = format;
                             meta.omitted_pdf417 = loss.clone();
-                            meta.width_inherited = !new_width;
-                            meta.height_inherited = !new_length;
+                            meta.width_inherited = media.width.selected.is_none();
+                            meta.height_inherited = media.length.selected.is_none();
                             meta.copy = copy + 1;
                             meta.copies = quantity;
                             if let Some(message) = tracking_warning {
@@ -533,10 +571,6 @@ impl ZplParser {
                             }
                         }
                         results.push(label.clone());
-                    }
-                    if quantity != 0 {
-                        new_width = false;
-                        new_length = false;
                     }
                     if self.printer.keep_bitmap && print_image {
                         let mut retained = ImplicitFields::default();
@@ -570,11 +604,7 @@ impl ZplParser {
                         fields.retained =
                             static_sources.loss(resolved.omitted_pdf417, trace.enabled)?;
                         label.elements = resolved.elements;
-                        finalize_field_positions(
-                            &mut label.elements,
-                            self.printer.label_shift,
-                            self.printer.label_top,
-                        );
+                        finalize_field_positions(&mut label.elements, self.printer.label_top);
                         if !label.elements.is_empty() {
                             self.printer.retained_image = Some(RasterLabel::retained(
                                 label,
@@ -594,14 +624,21 @@ impl ZplParser {
                             std::mem::take(&mut fields.current),
                         );
                     }
-                    self.format_decoding.insert(
+                    let inverted = self.printer.label_inverted;
+                    if let Some(defaults) = before_download.take() {
+                        defaults.restore(&mut self.printer);
+                    }
+                    self.formats.insert(
                         self.printer.next_download_format_name.clone(),
-                        std::mem::take(&mut implicit),
+                        (
+                            std::mem::take(&mut implicit),
+                            Arc::new(std::mem::take(&mut layout)),
+                        ),
                     );
                     self.printer.stored_formats.insert(
                         self.printer.next_download_format_name.clone(),
                         StoredFormat {
-                            inverted: self.printer.label_inverted,
+                            inverted,
                             mirrored: self.printer.format_mirrored,
                             elements: result_elements.clone(),
                         },
@@ -637,6 +674,17 @@ impl ZplParser {
             .collect()
     }
 
+    pub(super) fn layout_command(
+        &mut self,
+        command: &str,
+        delimiter: u8,
+    ) -> Result<Option<LabelElement>, String> {
+        let original = std::mem::replace(&mut self.syntax.delimiter, delimiter);
+        let result = self.parse_command(command);
+        self.syntax.delimiter = original;
+        result
+    }
+
     fn parse_command(&mut self, command: &str) -> Result<Option<LabelElement>, String> {
         // Match on command prefix (first 3 chars typically)
         let upper = command.to_uppercase();
@@ -670,7 +718,7 @@ impl ZplParser {
                 .map(|v| (v * scale).round() as i32)
                 && v > 0
             {
-                self.printer.label_length = v;
+                self.printer.media.length.set(v);
             }
             return Ok(None);
         }
@@ -692,16 +740,17 @@ impl ZplParser {
         }
         // Print orientation
         if upper.starts_with("^PO") {
-            let text = command_text(command, "^PO");
-            self.printer.label_inverted = text == "I";
+            if let Some(&mode) = self.parameters(&upper, "^PO")[0].trim().as_bytes().first() {
+                self.printer.label_inverted = mode == b'I';
+            }
             return Ok(None);
         }
         // Print width
         if upper.starts_with("^PW") {
             let parts = self.parameters(command, "^PW");
             let scale = self.printer.unit_scale();
-            if let Some(v) = parts.first().and_then(|s| parse_int_scaled(s, scale)) {
-                self.printer.print_width = v.max(2);
+            if let Some(v) = parts.first().and_then(|s| layout_dots(s, scale)) {
+                self.printer.media.width.set(v.max(2));
             }
             return Ok(None);
         }
@@ -761,6 +810,25 @@ impl ZplParser {
             self.parse_field_orientation(command);
             return Ok(None);
         }
+        if upper.starts_with("^FM") {
+            // A single encoded symbol uses the first pair only. Later
+            // pairs are reserved for structured append, not duplicate prints.
+            let parts = self.parameters(command, "^FM");
+            if let [x, y, ..] = parts.as_slice() {
+                let pair = if [x, y].iter().any(|s| s.trim().eq_ignore_ascii_case("e")) {
+                    Some(PdfOrigin::Excluded)
+                } else {
+                    let dot = |s: &str| {
+                        layout_dots(s, self.printer.unit_scale()).map(i32::saturating_abs)
+                    };
+                    dot(x).zip(dot(y)).map(|(x, y)| PdfOrigin::At(x, y))
+                };
+                if pair.is_some() {
+                    self.printer.pdf_origin = pair;
+                }
+            }
+            return Ok(None);
+        }
         // Field origin
         if upper.starts_with("^FO") {
             self.parse_field_origin(command);
@@ -791,7 +859,7 @@ impl ZplParser {
                 wrap_long_words: true,
                 ..Default::default()
             };
-            if let Some(&orientation) = parts[0].as_bytes().first() {
+            if let Some(&orientation) = parts[0].trim().as_bytes().first() {
                 let mut font = self.printer.get_next_font_or_default();
                 font.orientation = to_field_orientation(orientation);
                 self.printer.next_font = Some(font);
@@ -1019,21 +1087,12 @@ impl ZplParser {
     fn parse_label_home(&mut self, command: &str) {
         let parts = self.parameters(command, "^LH");
         let scale = self.printer.unit_scale();
-        let old = self.printer.label_home_position.clone();
-        if let Some(v) = parts.first().and_then(|s| parse_int_scaled(s, scale)) {
-            self.printer.label_home_position.x = v;
+        if let Some(x) = parts.first().and_then(|s| layout_dots(s, scale)) {
+            self.printer.label_home_position.x = x.saturating_abs();
         }
-        if let Some(v) = parts.get(1).and_then(|s| parse_int_scaled(s, scale)) {
-            self.printer.label_home_position.y = v;
+        if let Some(y) = parts.get(1).and_then(|s| layout_dots(s, scale)) {
+            self.printer.label_home_position.y = y.saturating_abs();
         }
-        // ^LH may appear mid-format, even between a ^FO/^FT and its field
-        // command; the home in effect when the field starts governs it
-        // (Labelary-verified on the kuehnenagel_eselect capture:
-        // ^FO160,10^LH0,30^BCN draws at y = 10+30). Re-apply the delta to
-        // the already-baked next field position.
-        let new = self.printer.label_home_position.clone();
-        self.printer.next_element_position.x = self.printer.next_element_position.x - old.x + new.x;
-        self.printer.next_element_position.y = self.printer.next_element_position.y - old.y + new.y;
     }
 
     /// `^LTv` -- label top. Shifts every element's y by +v at label emission.
@@ -1042,8 +1101,8 @@ impl ZplParser {
     fn parse_label_top(&mut self, command: &str) {
         let parts = self.parameters(command, "^LT");
         let scale = self.printer.unit_scale();
-        if let Some(v) = parts.first().and_then(|s| parse_int_scaled(s, scale))
-            && v.abs() <= 120
+        if let Some(v) = parts.first().and_then(|s| layout_dots(s, scale))
+            && (-120..=120).contains(&v)
         {
             self.printer.label_top = v;
         }
@@ -1054,7 +1113,7 @@ impl ZplParser {
     fn parse_label_shift(&mut self, command: &str) {
         let parts = self.parameters(command, "^LS");
         let scale = self.printer.unit_scale();
-        if let Some(v) = parts.first().and_then(|s| parse_int_scaled(s, scale)) {
+        if let Some(v) = parts.first().and_then(|s| layout_dots(s, scale)) {
             self.printer.label_shift = v;
         }
     }
@@ -1114,7 +1173,7 @@ impl ZplParser {
 
     fn parse_change_font(&mut self, command: &str) {
         let parts = self.parameters(command, "^A");
-        let first = parts.first().map_or(&[][..], |s| s.as_bytes());
+        let first = parts.first().map_or(&[][..], |s| s.trim().as_bytes());
         let mut font = crate::elements::font::FontInfo {
             name: first.first().map_or_else(
                 || self.printer.default_font.name.clone(),
@@ -1294,11 +1353,9 @@ impl ZplParser {
 
     fn parse_field_orientation(&mut self, command: &str) {
         let parts = self.parameters(command, "^FW");
-        if let Some(s) = parts.first()
-            && !s.is_empty()
-        {
-            self.printer
-                .set_default_orientation(to_field_orientation(s.as_bytes()[0]));
+        if let Some(mode) = parts[0].trim().bytes().next() {
+            let rotation = to_field_orientation(mode);
+            self.printer.set_default_orientation(rotation);
         }
         if let Some(s) = parts.get(1)
             && let Some(val) = to_field_alignment(s)
@@ -1332,38 +1389,33 @@ impl ZplParser {
         {
             self.printer.next_element_alignment = Some(val);
         }
-        self.printer.next_element_position = pos.add(&self.printer.label_home_position);
+        self.printer.next_element_position = pos;
     }
 
     fn parse_field_typeset(&mut self, command: &str) {
         let parts = self.parameters(command, "^FT");
         let scale = self.printer.unit_scale();
-        let mut pos = LabelPosition {
+        let axis = |s: &&str| to_positive_int_lenient_scaled(s, scale);
+        let x = parts.first().and_then(axis);
+        let y = parts.get(1).and_then(axis);
+        let pos = LabelPosition {
             calculate_from_bottom: true,
-            automatic_position: true,
-            from_bottom: false,
+            automatic_position: !self.printer.last_inline && (x.is_none() || y.is_none()),
+            reference: match (x, y) {
+                (None, Some(_)) => PositionReference::PreviousX,
+                (Some(_), None) => PositionReference::PreviousY,
+                _ => PositionReference::Field,
+            },
+            x: x.unwrap_or_default(),
+            y: y.unwrap_or_default(),
             ..Default::default()
         };
-        if let Some(v) = parts
-            .first()
-            .and_then(|s| to_positive_int_lenient_scaled(s, scale))
-        {
-            pos.x = v;
-            pos.automatic_position = false;
-        }
-        if let Some(v) = parts
-            .get(1)
-            .and_then(|s| to_positive_int_lenient_scaled(s, scale))
-        {
-            pos.y = v;
-            pos.automatic_position = false;
-        }
         if let Some(s) = parts.get(2)
             && let Some(val) = to_field_alignment(s)
         {
             self.printer.next_element_alignment = Some(val);
         }
-        self.printer.next_element_position = pos.add(&self.printer.label_home_position);
+        self.printer.next_element_position = pos;
     }
 
     fn parse_field_parameter(&mut self, command: &str) {
@@ -1434,7 +1486,11 @@ impl ZplParser {
         Ok(())
     }
 
-    fn parse_field_separator(&mut self, traced: bool) -> Result<Option<LabelElement>, String> {
+    fn parse_field_separator(
+        &mut self,
+        traced: bool,
+        binding: bool,
+    ) -> Result<Option<LabelElement>, String> {
         let font = self.printer.get_next_font_or_default();
         if matches!(
             self.printer.next_element_field_element.as_deref(),
@@ -1453,7 +1509,7 @@ impl ZplParser {
             || self.printer.clock_indicators[0].is_some()
             || self.printer.variable;
         let result = if self.printer.next_element_field_number < 0
-            || dynamic && !self.printer.next_download_format_name.is_empty()
+            || (dynamic && !binding && !self.printer.next_download_format_name.is_empty())
         {
             let rf = crate::elements::stored_format::RecalledField {
                 stored: StoredField {
@@ -1466,6 +1522,8 @@ impl ZplParser {
             // A lone omitted symbol would otherwise look like an empty setup
             // format at ^XZ. In jobs, resolve it once the print intent is known.
             if dynamic
+                || (!self.printer.next_download_format_name.is_empty()
+                    && (rf.data_bytes.is_some() || !rf.data.is_empty()))
                 || (traced
                     && matches!(
                         rf.stored.field.element.as_deref(),
@@ -1476,7 +1534,7 @@ impl ZplParser {
             } else {
                 stored_formats::resolve_field(&rf, self.decoding, |_| {})?
             }
-        } else if self.printer.next_download_format_name.is_empty() {
+        } else if binding || self.printer.next_download_format_name.is_empty() {
             Some(LabelElement::RecalledFieldData(RecalledFieldData {
                 variable: self.printer.variable,
                 sequence: self.printer.sequence.clone(),
@@ -1508,10 +1566,8 @@ impl ZplParser {
             check_digit: false,
             mode: BarcodeMode::No,
         };
-        if let Some(s) = parts.first()
-            && !s.is_empty()
-        {
-            bc.orientation = to_field_orientation(s.as_bytes()[0]);
+        if let Some(mode) = parts[0].trim().bytes().next() {
+            bc.orientation = to_field_orientation(mode);
         }
         if let Some(v) = parts.get(1).and_then(|s| parse_int_ceil_scaled(s, scale)) {
             bc.height = v;
@@ -1604,10 +1660,8 @@ impl ZplParser {
             line_above: false,
             check_digit: false,
         };
-        if let Some(s) = parts.first()
-            && !s.is_empty()
-        {
-            bc.orientation = to_field_orientation(s.as_bytes()[0]);
+        if let Some(mode) = parts[0].trim().bytes().next() {
+            bc.orientation = to_field_orientation(mode);
         }
         if let Some(v) = parts.get(1).and_then(|s| parse_int_ceil_scaled(s, scale)) {
             bc.height = v;
@@ -1641,10 +1695,8 @@ impl ZplParser {
             line_above: false,
             check_digit: false,
         };
-        if let Some(s) = parts.first()
-            && !s.is_empty()
-        {
-            bc.orientation = to_field_orientation(s.as_bytes()[0]);
+        if let Some(mode) = parts[0].trim().bytes().next() {
+            bc.orientation = to_field_orientation(mode);
         }
         if let Some(s) = parts.get(1)
             && !s.is_empty()
@@ -1681,10 +1733,8 @@ impl ZplParser {
             module_width: self.printer.default_barcode_dimensions.module_width,
             by_height: self.printer.default_barcode_dimensions.height,
         };
-        if let Some(s) = parts.first()
-            && !s.is_empty()
-        {
-            bc.orientation = to_field_orientation(s.as_bytes()[0]);
+        if let Some(mode) = parts[0].trim().bytes().next() {
+            bc.orientation = to_field_orientation(mode);
         }
         if let Some(v) = parts.get(1).and_then(|s| parse_int_scaled(s, scale)) {
             bc.row_height = v;
@@ -1714,10 +1764,8 @@ impl ZplParser {
             magnification: self.printer.matrix_magnification(),
             size: 0,
         };
-        if let Some(s) = parts.first()
-            && !s.is_empty()
-        {
-            bc.orientation = to_field_orientation(s.as_bytes()[0]);
+        if let Some(mode) = parts[0].trim().bytes().next() {
+            bc.orientation = to_field_orientation(mode);
         }
         if let Some(v @ 1..=10) = parts.get(1).and_then(|s| parse_int(s)) {
             bc.magnification = v;
@@ -1742,10 +1790,8 @@ impl ZplParser {
             escape: b'_', // ECC 200 default on modern Zebra firmware.
             ratio: Some(DatamatrixRatio::Square),
         };
-        if let Some(s) = parts.first()
-            && !s.is_empty()
-        {
-            bc.orientation = to_field_orientation(s.as_bytes()[0]);
+        if let Some(mode) = parts[0].trim().bytes().next() {
+            bc.orientation = to_field_orientation(mode);
         }
         if let Some(v) = parts.get(1).and_then(|s| parse_int_ceil_scaled(s, scale)) {
             bc.height = v;
@@ -2038,10 +2084,8 @@ impl ZplParser {
             height: fallback.height,
             orientation: self.printer.default_orientation,
         };
-        if let Some(s) = parts.first()
-            && !s.is_empty()
-        {
-            gs.orientation = to_field_orientation(s.as_bytes()[0]);
+        if let Some(mode) = parts[0].trim().bytes().next() {
+            gs.orientation = to_field_orientation(mode);
         }
         if let Some(v) = parts.get(1).and_then(|s| parse_int_scaled(s, scale)) {
             gs.height = v as f64;
@@ -2183,7 +2227,7 @@ impl ZplParser {
                 };
                 let key = ensure_extension(&path, "ZPL");
                 delete_matching(&mut self.printer.stored_formats, &key);
-                delete_matching(&mut self.format_decoding, &key);
+                delete_matching(&mut self.formats, &key);
                 delete_matching(&mut self.printer.format_saves, &key);
                 delete_matching(&mut fields.formats, &key);
             }
@@ -2292,45 +2336,17 @@ fn image_key(name: &str) -> String {
     format!("{path}{default_name}.{ext}").to_ascii_uppercase()
 }
 
-/// Apply `^LS`/`^LT` offsets to every positioned element at label emission time:
-/// `^LS` shifts x left by `shift_x` (clamped at 0 per element), `^LT` shifts y down
-/// by `top_y` (clamped at 0) — exactly Labelary's rendering. Stored formats keep
-/// raw positions; only emitted labels are shifted, so a recalled format shifts with
-/// the recall format's own `^LT`/`^LS`.
-pub(super) fn finalize_field_positions(elements: &mut [LabelElement], shift_x: i32, top_y: i32) {
+/// Label top is a whole-page adjustment. Apply it after substitutions,
+/// before QR padding can put the first module outside the page.
+pub(super) fn finalize_field_positions(elements: &mut [LabelElement], top_y: i32) {
     for el in elements {
-        let pos = match el {
-            LabelElement::Text(t) => &mut t.position,
-            LabelElement::GraphicBox(g) => &mut g.position,
-            LabelElement::GraphicCircle(g) => &mut g.position,
-            LabelElement::GraphicEllipse(g) => &mut g.position,
-            LabelElement::DiagonalLine(g) => &mut g.position,
-            LabelElement::GraphicField(g) => &mut g.position,
-            LabelElement::RasterLabel(g) => &mut g.position,
-            LabelElement::Barcode128(b) => &mut b.position,
-            LabelElement::BarcodeEan13(b) => &mut b.position,
-            LabelElement::BarcodeEan8(b) => &mut b.position,
-            LabelElement::BarcodeUca(b) => &mut b.position,
-            LabelElement::BarcodeUcpe(b) => &mut b.position,
-            LabelElement::Barcode2of5(b) => &mut b.position,
-            LabelElement::Barcode39(b) => &mut b.position,
-            LabelElement::BarcodeSymbol(b) => &mut b.position,
-            LabelElement::BarcodePdf417(b) => &mut b.position,
-            LabelElement::BarcodeAztec(b) => &mut b.position,
-            LabelElement::BarcodeDatamatrix(b) => &mut b.position,
-            LabelElement::BarcodeQr(b) => &mut b.position,
-            LabelElement::Maxicode(m) => &mut m.position,
-            LabelElement::StoredField(sf) => &mut sf.field.position,
-            _ => continue,
-        };
-        if shift_x != 0 {
-            pos.x = pos.x.saturating_sub(shift_x).max(0);
-        }
-        if top_y != 0 {
+        if top_y != 0
+            && let Some(pos) = el.position_mut()
+            && pos.reference != PositionReference::Page
+            && !pos.follows_y()
+        {
             pos.y = pos.y.saturating_add(top_y).max(0);
         }
-        // Offset the original anchor before QR byte padding can put the
-        // first module outside the label, including on recalled formats.
         if let LabelElement::BarcodeQr(qr) = el {
             super::qr_payload::resolve_qr_layout(qr);
         }

@@ -20,7 +20,7 @@ use crate::elements::barcode_39::{Barcode39, Barcode39WithData};
 use crate::elements::barcode_datamatrix::{
     BarcodeDatamatrix, BarcodeDatamatrixWithData, DatamatrixRatio,
 };
-use crate::elements::barcode_pdf417::{BarcodePdf417, BarcodePdf417WithData};
+mod pdf417;
 use crate::elements::barcode_qr::{BarcodeQr, BarcodeQrWithData, QrErrorCorrectionLevel};
 use crate::elements::field_alignment::FieldAlignment;
 use crate::elements::field_block::FieldBlock;
@@ -115,7 +115,9 @@ impl TsplParser {
                 TsplCommand::Bitmap { header, data } => {
                     self.parse_bitmap(&header, data, &mut state)?
                 }
-                TsplCommand::Pdf417 { header, data } => parse_pdf417(&header, data, &mut state)?,
+                TsplCommand::Pdf417 { header, data } => {
+                    pdf417::parse(&header, data, &mut state, self.dpmm)?
+                }
                 TsplCommand::Qr { header, data } => parse_qrcode(&header, data, &mut state)?,
             }
         }
@@ -134,7 +136,7 @@ impl TsplParser {
             if trace.enabled {
                 state.record_media(trace.page(labels.len()));
             }
-            labels.push(state.to_label());
+            labels.push(state.take_label());
         }
 
         Ok(labels)
@@ -171,8 +173,7 @@ impl TsplParser {
                 let first = labels.len();
                 if !state.elements.is_empty() {
                     policy.check_count(labels.len() + 1, trace)?;
-                    labels.push(state.to_label());
-                    state.elements.clear();
+                    labels.push(state.take_label());
                 }
                 trace.finish(first..labels.len(), end);
                 Ok(())
@@ -293,10 +294,8 @@ impl TsplState {
 
     fn position(&self, x: i32, y: i32) -> LabelPosition {
         LabelPosition {
-            x: x.saturating_add(self.reference_x)
-                .saturating_add(self.shift_x),
-            y: y.saturating_add(self.reference_y)
-                .saturating_add(self.shift_y),
+            x: x.saturating_add(self.reference_x),
+            y: y.saturating_add(self.reference_y),
             ..Default::default()
         }
     }
@@ -307,14 +306,22 @@ impl TsplState {
         self.changed = [false; 2];
     }
 
-    fn to_label(&self) -> LabelInfo {
+    fn take_label(&mut self) -> LabelInfo {
+        // REFERENCE belongs to the field. SHIFT moves the entire buffer
+        // at print time, including regions that invert the finished page.
+        let mut elements = std::mem::take(&mut self.elements);
+        if self.shift_x != 0 || self.shift_y != 0 {
+            for position in elements.iter_mut().filter_map(LabelElement::position_mut) {
+                position.translate(self.shift_x, self.shift_y);
+            }
+        }
         LabelInfo {
             mirrored: self.mirrored,
             print_width: 0,
             inverted: self.inverted,
             label_width_mm: self.label_width_mm,
             label_height_mm: self.label_height_mm,
-            elements: self.elements.clone(),
+            elements,
         }
     }
 }
@@ -715,9 +722,9 @@ fn parse_dimension_mm(arg: &str, dpmm: i32) -> Option<f64> {
 
 fn parse_direction(line: &str, state: &mut TsplState) -> Result<(), String> {
     let args = command_args(line, "DIRECTION");
-    if let Some(v) = args.first().and_then(|arg| parse_i32_arg(arg)) {
+    if let Some(v @ (0 | 1)) = args.first().and_then(|arg| arg.parse::<u8>().ok()) {
         state.inverted = v == 0;
-        state.mirrored = args.get(1).and_then(|arg| parse_i32_arg(arg)) == Some(1);
+        state.mirrored = args.get(1).is_some_and(|arg| arg == "1");
     }
     Ok(())
 }
@@ -1335,9 +1342,16 @@ fn parse_qrcode(line: &str, content: Vec<u8>, state: &mut TsplState) -> Result<(
     }
 
     let mut barcode = BarcodeQr::new(magnification, orientation);
+    let mut justification = 0;
+    let mut max_side = None;
     for option in &args[6..] {
-        if let [b'S' | b's', digit @ b'0'..=b'7'] = option.trim().as_bytes() {
-            barcode.encoding.mask = Some(*digit - b'0');
+        match option.trim().as_bytes() {
+            [b'S' | b's', digit @ b'0'..=b'7'] => barcode.encoding.mask = Some(*digit - b'0'),
+            [b'J' | b'j', digit @ b'1'..=b'9'] => justification = i32::from(*digit - b'1'),
+            [b'X' | b'x', ..] => {
+                max_side = option[1..].trim().parse::<i32>().ok().filter(|v| *v > 0)
+            }
+            _ => {}
         }
     }
     let content = if args[4].eq_ignore_ascii_case("M") {
@@ -1350,20 +1364,41 @@ fn parse_qrcode(line: &str, content: Vec<u8>, state: &mut TsplState) -> Result<(
         super::super::qr_segments::automatic(&content, &mut barcode.encoding)
     };
 
+    let error_correction = match level {
+        'L' => QrErrorCorrectionLevel::L,
+        'Q' => QrErrorCorrectionLevel::Q,
+        'H' => QrErrorCorrectionLevel::H,
+        _ => QrErrorCorrectionLevel::M,
+    };
+    let mut position = state.position(x, y);
+    if justification != 0 || max_side.is_some() {
+        // TSC guide pp. 96, 101–102. The nine anchors span the actual
+        // modules, excluding the transparent quiet zone. The area limits
+        // the whole-dot cell width before the anchor is measured.
+        let modules =
+            crate::barcodes::qrcode::symbol_modules(&content, error_correction, &barcode.encoding)
+                .ok_or("TSPL QRCODE payload does not fit a symbol")?;
+        if let Some(limit) = max_side {
+            barcode.magnification = magnification.min(limit / modules);
+            if barcode.magnification == 0 {
+                return Err(format!("TSPL QRCODE area must be at least {modules} dots"));
+            }
+        }
+        let side = modules * barcode.magnification;
+        position.translate(
+            -((justification % 3) * side / 2),
+            -((justification / 3) * side / 2),
+        );
+    }
     state
         .elements
         .push(LabelElement::BarcodeQr(BarcodeQrWithData {
             reverse_print: ReversePrint::default(),
             barcode,
             height: 0,
-            position: state.position(x, y),
+            position,
             data: content,
-            error_correction: match level {
-                'L' => QrErrorCorrectionLevel::L,
-                'Q' => QrErrorCorrectionLevel::Q,
-                'H' => QrErrorCorrectionLevel::H,
-                _ => QrErrorCorrectionLevel::M,
-            },
+            error_correction,
         }));
     Ok(())
 }
@@ -1469,102 +1504,6 @@ pub(super) fn counted_payload(
         }
     }
     (start..end, end)
-}
-
-fn parse_pdf417(header: &str, content: Vec<u8>, state: &mut TsplState) -> Result<(), String> {
-    let flat = header.replace(['\r', '\n'], " ");
-    let args = command_args(&flat, "PDF417");
-    if args.len() < 5 {
-        return Err(format!(
-            "TSPL PDF417 command requires at least 6 parameters, got {}",
-            args.len() + 1
-        ));
-    }
-    let x = parse_i32_arg(&args[0]).unwrap_or(0);
-    let y = parse_i32_arg(&args[1]).unwrap_or(0);
-    let expected_height = parse_i32_arg(&args[3]).unwrap_or(10).max(1);
-    let orientation = tspl_rotation(&args[4]);
-    let mut barcode = BarcodePdf417 {
-        binary_compaction: false,
-        orientation,
-        row_height: 0,
-        security: 0,
-        columns: 0,
-        rows: 0,
-        truncate: false,
-        module_width: 2,
-        by_height: expected_height,
-    };
-
-    for option in &args[5..] {
-        apply_pdf417_option(option, &mut barcode);
-    }
-
-    if !barcode.binary_compaction && std::str::from_utf8(&content).is_err() {
-        return Err("TSPL PDF417 non-UTF-8 payload requires P1".into());
-    }
-    state.elements.push(LabelElement::BarcodePdf417(
-        BarcodePdf417WithData::from_bytes(
-            barcode,
-            state.position(x, y),
-            ReversePrint::default(),
-            content,
-        ),
-    ));
-    Ok(())
-}
-
-fn apply_pdf417_option(option: &str, barcode: &mut BarcodePdf417) {
-    // Options arrive either comma-separated (`E3,R4,C4`) or packed into one
-    // compound token (`E3R4C4`, TSC's documented sample style). Split the
-    // latter into single-letter runs and apply each; a trailing `L<len>` raw
-    // length was already consumed by the splitter and is ignored here.
-    let upper = option.trim().to_ascii_uppercase();
-    let mut current: Option<(u8, String)> = None;
-    for ch in upper.chars() {
-        if ch.is_ascii_alphabetic() {
-            if let Some((letter, digits)) = current {
-                apply_pdf417_pair(letter, &digits, barcode);
-            }
-            current = Some((ch as u8, String::new()));
-        } else if ch.is_ascii_digit() {
-            let Some((letter, digits)) = current.as_ref() else {
-                continue; // digits before any letter: malformed, skip
-            };
-            // The ECC level's domain is 0-8 — a single digit. A second
-            // digit after `E` belongs to the next (often letterless)
-            // parameter: TSC's documented sample `E30R4C4L26` reads as E3,
-            // stray 0, R4, C4, L26.
-            if letter == &b'E' && !digits.is_empty() {
-                let (letter, digits) = current.take().unwrap();
-                apply_pdf417_pair(letter, &digits, barcode);
-                continue;
-            }
-            current.as_mut().unwrap().1.push(ch);
-        }
-        // anything else: ignored
-    }
-    if let Some((letter, digits)) = current {
-        apply_pdf417_pair(letter, &digits, barcode);
-    }
-}
-
-fn apply_pdf417_pair(letter: u8, digits: &str, barcode: &mut BarcodePdf417) {
-    if letter == b'L' {
-        // Raw-data length — consumed by the command splitter, not an option.
-        return;
-    }
-    let value = digits.parse::<i32>().unwrap_or(0);
-    match letter {
-        b'P' => barcode.binary_compaction = value == 1,
-        b'E' => barcode.security = value.clamp(0, 8),
-        b'W' => barcode.module_width = value.max(1),
-        b'H' => barcode.row_height = value.max(1),
-        b'R' => barcode.rows = value,
-        b'C' => barcode.columns = value,
-        b'T' => barcode.truncate = value == 1,
-        _ => {}
-    }
 }
 
 fn tspl_rotation(arg: &str) -> FieldOrientation {

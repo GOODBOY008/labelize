@@ -46,7 +46,7 @@ fn fixed_text_buffer(
     height: u32,
 ) -> TextBuffer {
     let orientation = text.font.orientation;
-    let (mut x, y) = state.get_text_position(text);
+    let (mut x, y) = state.text_layout_origin(text);
     let (dx, dy) = field_anchor(
         width as i32,
         height as i32,
@@ -77,7 +77,10 @@ fn fixed_text_buffer(
         };
         x -= f64::from(displayed_width) * 0.5;
     }
-    state.update_automatic_text_position(text, f64::from(width));
+    state.update_automatic_text_position(
+        text,
+        continuation_width(text, &text.text, f64::from(width)),
+    );
     TextBuffer {
         width,
         height,
@@ -206,15 +209,8 @@ impl TextLayout {
         for (face, glyphs) in self.fonts.runs(&self.glyphs) {
             let font = FontRef::try_from_slice(face.ttf_data()).map_err(|e| e.to_string())?;
             for placed in glyphs {
-                if let Some(outline) = raster_outline(&font, &placed.glyph) {
-                    blit_glyph(
-                        canvas,
-                        placed.color,
-                        &outline,
-                        placed.x,
-                        placed.y,
-                        placed.dedot,
-                    );
+                if let Some(outline) = raster_outline(&font, placed) {
+                    blit_glyph(canvas, placed.color, &outline, placed.x, placed.y);
                 }
             }
         }
@@ -609,6 +605,27 @@ impl ResidentMetrics {
             y: font_size,
         };
 
+        // Align the fixed mono matrix to the printer's body width. The
+        // substitute's nominal width ratio can miss the next cell by
+        // several dots on long rows. Field fonts retain their calibrated
+        // advances. Keep the separator in the advance multiplier.
+        let fixed_pitch = if matches!(face, FontFace::BitmapMono | FontFace::BitmapBoldWide)
+            && face == text.font.face
+            && text.flow.origin != TextOrigin::Field
+        {
+            let space = font.glyph_id(' ');
+            scale.x =
+                text.font.width as f32 * font.height_unscaled() / font.h_advance_unscaled(space);
+            // The scale round trip can turn a 16-dot step into 15.999999.
+            // Lay out whole cells using the printer's original pitch.
+            Some((
+                font.as_scaled(scale).h_advance(space),
+                (text.font.width * text.font.advance_mult) as f32,
+            ))
+        } else {
+            None
+        };
+
         // Compute font ascent for ^FT baseline positioning.
         // Use a ZPL-proportional ascent (~76% of cell height) to match Zebra font metrics,
         // since our substitute TTF fonts have different ascent ratios.
@@ -629,6 +646,7 @@ impl ResidentMetrics {
         // it remains correct for any font size or magnification.
         let subst = SubstMetrics {
             f0,
+            fixed_pitch,
             left_align_ink: face == FontFace::BitmapBold,
             ocr_body: if face == text.font.face && text.flow.cell.is_some_and(|c| c.uppercase_ocr) {
                 text.font.width as f32
@@ -899,6 +917,35 @@ fn line_advance(value: &str, font: &FontRef, scale: PxScale, subst: SubstMetrics
     )
 }
 
+/// A fixed-cell run continues at its last dot in the direction of
+/// writing. Quantize once per field, independently of the substitute
+/// outline's fractional advances. In a positive direction a span of N
+/// dots ends at N-1. In a negative direction the first dot is at -1.
+fn continuation_width(text: &TextField, run: &str, measured: f64) -> f64 {
+    if text.flow.origin != TextOrigin::Field
+        || text.block.is_some()
+        || !matches!(
+            text.font.face,
+            FontFace::BitmapMono | FontFace::BitmapBold | FontFace::Symbol
+        )
+        || run.contains(REGISTERED_MARK)
+    {
+        return measured;
+    }
+    let pitch =
+        (text.font.width * text.font.advance_mult).round() + f64::from(text.flow.character_spacing);
+    let width = pitch * run.chars().count() as f64;
+    let reversed = matches!(
+        text.font.orientation,
+        FieldOrientation::Rotated180 | FieldOrientation::Rotated270
+    );
+    if reversed == (text.alignment == FieldAlignment::Right) {
+        (width - 1.).max(0.)
+    } else {
+        width
+    }
+}
+
 /// Size, paint and extract text from one shared set of wrap decisions.
 fn layout(
     text: &TextField,
@@ -975,7 +1022,17 @@ fn layout(
     // face. The nudge lives in LOCAL text space (pen axis) so it rotates
     // with the field instead of shifting page-space X for R/I/B.
     let pen_x_offset: f32 = face.pen_x_offset() as f32;
-    state.update_automatic_text_position(text, pos_width);
+    state.advance_text(
+        text,
+        continuation_width(text, &drawn_text, pos_width),
+        if f0 {
+            // Quantize the baseline in local dots before reversal. For
+            // example a 22-dot cell has 16 above and 6 below the pen.
+            (f64::from(font_size) * 0.75).floor()
+        } else {
+            f64::from(ascent)
+        },
+    );
 
     let color = Rgba([0, 0, 0, 255]);
 
@@ -1505,7 +1562,7 @@ pub(super) fn directed_buffer(
     if orientation == FieldOrientation::Normal {
         return None;
     }
-    let (x, y) = state.get_text_position(text);
+    let (x, y) = state.text_layout_origin(text);
     let cell_width = text.flow.origin_width;
     let cell_height = text.font.height;
     let height = if text.flow.direction == TextDirection::Vertical {
@@ -1999,9 +2056,10 @@ fn draw_justified_line(
 /// zero, leaving an unbalanced winding count in all subsequent rows.
 pub(super) fn raster_outline(
     font: &FontRef,
-    glyph: &ab_glyph::Glyph,
+    placed: &PlacedGlyph,
 ) -> Option<ab_glyph::OutlinedGlyph> {
-    let mut outline = font.outline(glyph.id)?;
+    let mut outline = glyphs::outline(font, placed)?;
+    let glyph = &placed.glyph;
     let scale = font.as_scaled(glyph.scale).scale_factor();
     let bounds = outline.px_bounds(scale, glyph.position);
     let offset = glyph.position.x - bounds.min.x;
@@ -2018,11 +2076,10 @@ fn blit_glyph(
     g: &ab_glyph::OutlinedGlyph,
     x: i32,
     y: i32,
-    dedot: bool,
 ) {
     use image::Pixel;
     let (cw, ch) = (canvas.width() as i32, canvas.height() as i32);
-    visit_glyph(g, x, y, dedot, color[3], |px, py, a| {
+    visit_glyph(g, x, y, color[3], |px, py, a| {
         if (0..i64::from(cw)).contains(&px) && (0..i64::from(ch)).contains(&py) {
             let mut pixel = *canvas.get_pixel(px as u32, py as u32);
             let src = Rgba([color[0], color[1], color[2], a]);
@@ -2038,28 +2095,13 @@ pub(super) fn visit_glyph(
     g: &ab_glyph::OutlinedGlyph,
     x: i32,
     y: i32,
-    dedot: bool,
     alpha: u8,
     mut visit: impl FnMut(i64, i64, u8),
 ) {
     let bb = g.px_bounds();
     let x_shift = i64::from(x) + bb.min.x.round() as i64;
     let y_shift = i64::from(y) + bb.min.y.round() as i64;
-    // Which pixels to drop: when de-dotting a bitmap-font zero, ink not
-    // connected to the raster border is skipped entirely (see
-    // `dedotted_pixels`). Computed once as a coverage grid.
-    let dropped = if dedot {
-        Some(dedotted_pixels(g))
-    } else {
-        None
-    };
-    let raster_w = dropped_w(&bb);
     g.draw(|gx, gy, gv| {
-        if let Some(dropped) = &dropped
-            && dropped[(gy as usize) * raster_w + gx as usize]
-        {
-            return;
-        }
         let px = i64::from(gx) + x_shift;
         let py = i64::from(gy) + y_shift;
         let gv = gv.clamp(0.0, 1.0);

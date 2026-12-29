@@ -23,7 +23,7 @@ use crate::elements::line_color::LineColor;
 use crate::elements::maxicode::{Maxicode, MaxicodeWithData};
 use crate::elements::reverse_print::ReversePrint;
 use crate::elements::text_field::TextField;
-use crate::elements::text_flow::{TextDirection, TextFlow, TextOrigin};
+use crate::elements::text_flow::{TextCell, TextDirection, TextFlow, TextOrigin};
 
 // EPL Programming Guide, q/Q/R (pp. 137–143). Media settings belong to
 // the job, not to the image buffer cleared by N or consumed by P.
@@ -213,6 +213,7 @@ impl EplParser {
         let mut current_elements: Vec<LabelElement> = Vec::new();
         let mut ref_x = 0i32;
         let mut ref_y = 0i32;
+        let mut inverted = false;
         let mut settings = TextSettings::default();
         let mut files = super::download::Files::default();
 
@@ -289,19 +290,35 @@ impl EplParser {
                 trace.cursor.opened = Some(start);
                 current_elements.clear();
                 resized_after_drawing = false;
-                ref_x = 0;
-                ref_y = 0;
+                // N clears the buffer. The margins and feed direction
+                // are printer settings (EPL guide pp. 122, 143, 170).
                 cursor = next_cursor;
                 continue;
             }
 
-            if policy.use_declared_dimensions && line.starts_with(['q', 'Q']) {
+            if matches!(line, "ZT" | "ZB") {
+                inverted = line == "ZB";
+                cursor = next_cursor;
+                continue;
+            }
+
+            if line.starts_with('q') || policy.use_declared_dimensions && line.starts_with('Q') {
                 let (command, parameters) = line.split_at(1);
                 let result = if command == "q" {
                     media.set_width(parameters)
                 } else {
                     media.set_length(parameters)
                 };
+                // q reformats the horizontal buffer and supersedes the
+                // left margin from R. Legacy previews retain the caller's
+                // canvas, with the printable region centered inside it.
+                if command == "q" && result.is_ok() {
+                    ref_x = 0;
+                }
+                if !policy.use_declared_dimensions {
+                    cursor = next_cursor;
+                    continue;
+                }
                 let axis = usize::from(command == "Q");
                 let span = start..end;
                 media.changed[axis] = true;
@@ -338,7 +355,7 @@ impl EplParser {
 
             if is_epl_reference_point(line) {
                 // R selects the full print head, superseding an earlier q.
-                if media.width.take().is_some() {
+                if media.width.take().is_some() && policy.use_declared_dimensions {
                     media.width_overridden = true;
                     media.spans[0] = Some(cursor..line_end);
                 }
@@ -355,6 +372,14 @@ impl EplParser {
 
             if let Some(params) = line.strip_prefix('I') {
                 settings.select(params);
+                cursor = next_cursor;
+                continue;
+            }
+            // The resident Latin zero is plain by default. The embedded
+            // mono face uses a dot to distinguish the marked variant.
+            // oR changes subsequent fields, including across a buffer clear.
+            if matches!(line, "oR0" | "oR" | "o") {
+                settings.marked_zero = line == "oR0" && !settings.marked_zero;
                 cursor = next_cursor;
                 continue;
             }
@@ -434,10 +459,13 @@ impl EplParser {
                 resized_after_drawing = false;
                 trace.finish(results.len()..results.len() + 1, end);
                 results.push(LabelInfo {
-                    print_width: 0,
-                    inverted: false,
+                    print_width: i32::from(media.width.unwrap_or(0)),
+                    inverted,
                     mirrored: false,
-                    label_width_mm: media.width.map(mm),
+                    label_width_mm: media
+                        .width
+                        .filter(|_| policy.use_declared_dimensions)
+                        .map(mm),
                     label_height_mm: media.height.map(mm),
                     elements: std::mem::take(&mut current_elements),
                 });
@@ -465,10 +493,13 @@ impl EplParser {
             media.record(trace, results.len(), epl_data, resized_after_drawing)?;
             trace.finish(results.len()..results.len() + 1, end);
             results.push(LabelInfo {
-                print_width: 0,
-                inverted: false,
+                print_width: i32::from(media.width.unwrap_or(0)),
+                inverted,
                 mirrored: false,
-                label_width_mm: media.width.map(mm),
+                label_width_mm: media
+                    .width
+                    .filter(|_| policy.use_declared_dimensions)
+                    .map(mm),
                 label_height_mm: media.height.map(mm),
                 elements: current_elements,
             });
@@ -479,8 +510,12 @@ impl EplParser {
 }
 
 fn is_epl_reference_point(line: &str) -> bool {
-    let bytes = line.as_bytes();
-    bytes.len() > 1 && bytes[0] == b'R' && bytes[1].is_ascii_digit()
+    line.strip_prefix('R').is_some_and(|p| {
+        p.trim_start()
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_digit)
+    })
 }
 
 fn is_epl_print_command(line: &str, require_complete: bool) -> bool {
@@ -592,6 +627,11 @@ fn parse_epl_text(
             (24, 26, 24, FontFace::BitmapMono)
         } else if asian {
             (base_w, base_h, advance, FontFace::BitmapSquare)
+        } else if matches!(font_num, 1..=4) && v_mult >= 3 * h_mult {
+            // In very tall cells the regular substitute loses almost
+            // half the stem width. The wide bold face includes the gap
+            // in its side bearings, so fit it to one complete advance.
+            (advance, base_h, advance, FontFace::BitmapBoldWide)
         } else {
             (base_w, base_h, advance, FontFace::BitmapMono)
         };
@@ -614,6 +654,15 @@ fn parse_epl_text(
         output.push(LabelElement::Text(TextField {
             flow: TextFlow {
                 origin: TextOrigin::TopLeft,
+                cell: (face == FontFace::BitmapBoldWide).then(|| {
+                    let cap = cell_height as f32 * 0.75;
+                    TextCell {
+                        cap_height: cap,
+                        baseline: cap,
+                        proportional_unit: 0.,
+                        uppercase_ocr: false,
+                    }
+                }),
                 // EPL guide, A, example 6. The field supplies its own
                 // black rectangle under the white lettering.
                 // Allow a matrix row on either side of the ink. Scale
@@ -634,6 +683,7 @@ fn parse_epl_text(
                 name: font_num.to_string(),
                 face,
                 advance_mult: f64::from(pitch) / f64::from(w),
+                dedot_zero: matches!(font_num, 1..=4) && !settings.marked_zero,
                 width: f64::from(w * h_mult),
                 height: f64::from(cell_height),
                 orientation,

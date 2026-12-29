@@ -53,6 +53,74 @@ at 66 dots in both backends, within the 260-dot ceiling.
 The renderer test compares the symbol area and independently scans the
 carrier fields and secondary bytes. [Reference crop](../testdata/maxicode/mode3-12dpmm.png)
 
+## Page layout and continuation
+
+Media dimensions, field origins and finished-page transforms apply at different times.
+With default ZPL parsing the caller supplies the canvas. A smaller `^PW` clips and
+centers the print buffer within it. With declared media enabled the effective `^PW`
+and `^LL` set the page dimensions. A change after the first printed field (width)
+or first field separator (length) carries forward without resizing that page.
+Stored formats replay geometry in order when recalled, using the caller's current
+defaults for omitted settings. A stored `^FN` still accepts the caller's data.
+
+For example, at 8 dpmm the first box below starts at (60, 30) and ends
+at (160, 90) in half-open coordinates. The second starts at (160, 130).
+Its horizontal position already includes the home offset and shift.
+
+```zpl
+^XA^LH40,20^LS10^FO30,10^GB100,60,60^FS
+^FT,130^GB35,20,20^FS^XZ
+```
+
+`^FT` uses the previous endpoint independently on each omitted axis. A printed
+box or recalled graphic advances by its displayed extent. Text advances on its
+baseline and a barcode uses its symbol geometry, excluding the caption.
+Changing field direction changes the endpoint. The origin of an inline `^GF`
+does not establish the same continuation as a recalled `^XG`. `^LT` changes
+the final vertical offset. Page inversion and then horizontal reflection act
+on the complete canvas. See the [measured cases](../testdata/layout-display/README.md).
+
+### Fixed-width text placement
+
+For ordinary ZPL bitmap fonts A–H and `^GS`, the last dot of a field
+determines where the next `^FT` continues. A 52-dot symbol beginning at
+X = 100 occupies columns 100 through 151. The next normal field starts at
+151. With right justification the same cell ends at 48 in the opposite
+direction. Each new field updates the endpoint. Six such fields in a row
+advance 306 dots, while one field with six cells advances 311. See the
+[rotation markers](../testdata/unit/layout_cell_turns.zpl) and
+[chained fields](../testdata/unit/layout_cell_chain.zpl).
+
+In EPL, TSPL, CPCL and DPL the resident bitmap fonts are approximated with
+a monospaced outline. Its advance is scaled to the requested body width.
+Any separator remains part of the pitch. A rounded width ratio used to put
+the last ink of a long row one or two dots too far left, sometimes leaving
+a narrow stroke on a clipped page. The [placement tests](../tests/unit_layout_display.rs)
+compare the last character of a row with the same character placed directly
+at the expected cell. The check covers both PNG modes. ZPL retains its
+own font calibration.
+
+### Low-level Rust positions
+
+`LabelPosition` has two additional public fields. Callers using the render
+functions or `..Default::default()` need no changes. Exhaustive literals and
+patterns from 1.16.3 require a source change. For example, replace a literal
+that lists all four flags as `false` and an exhaustive pattern with the following.
+
+```rust
+use labelize::elements::label_position::LabelPosition;
+
+let position = LabelPosition { x: 20, y: 40, ..Default::default() };
+let LabelPosition { x, y, .. } = position;
+```
+
+To keep existing flags explicitly, add `reference: PositionReference::Field`
+and `transform: FieldTransform::None` from the same module. With
+`automatic_position` set, `Field` follows both prior coordinates. `PreviousX`
+and `PreviousY` select just one. `Page` uses absolute print-buffer coordinates.
+`MirrorX` reflects a field about its anchor. `Rotate(degrees)` turns scalable
+text clockwise about its anchor. Cardinal field directions retain their values.
+
 ## Field anchors
 
 The third parameter `1` selects right justification for `^FO` and `^FT`.

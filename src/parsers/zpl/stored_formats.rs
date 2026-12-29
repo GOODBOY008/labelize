@@ -80,7 +80,7 @@ pub(super) fn bind_encoding(
 pub fn resolve_elements(rf: &RecalledFormat) -> Result<Vec<LabelElement>, String> {
     let mut elements =
         resolve_copy(&rf.elements, 0, &Default::default(), &Default::default())?.elements;
-    super::parser::finalize_field_positions(&mut elements, 0, 0);
+    super::parser::finalize_field_positions(&mut elements, 0);
     Ok(elements)
 }
 
@@ -231,12 +231,7 @@ pub(super) fn resolve_field(
             );
             // A ZPL field with impossible dimensions is omitted. Other
             // frontends may treat explicit rows as a minimum instead.
-            let dimensions = crate::barcodes::pdf417_encoding::dimensions(
-                &payload,
-                bc.security,
-                bc.columns,
-                bc.rows,
-            );
+            let dimensions = crate::barcodes::pdf417_encoding::dimensions(&payload, bc);
             use crate::barcodes::pdf417_encoding::SymbolError;
             let reason = match dimensions {
                 Ok((cols, rows))

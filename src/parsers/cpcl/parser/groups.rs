@@ -116,7 +116,7 @@ pub(super) fn text(
         let mut gap = s.spacing;
         for t in &mut fields {
             t.font = font.clone();
-            let limit = f64::from(line_extent(s, &t.position, orientation));
+            let limit = f64::from(line_extent(s, &t.position, orientation, true));
             let extra = limit - resident_advance(t)?;
             if extra.round() < 0. {
                 continue 'candidate;
@@ -139,6 +139,7 @@ struct Part {
     text: TextField,
     offset: f64,
     scaled: bool,
+    grouped: bool,
     gap: i32,
     width: f64,
     smaller: Vec<(FontInfo, f64)>,
@@ -230,6 +231,7 @@ impl Part {
             text,
             offset,
             scaled,
+            grouped: first == "FG",
             gap,
             width,
             smaller,
@@ -310,8 +312,9 @@ pub(super) fn concat(
         }
     }
     let mut turn = if vertical { Rotated270 } else { Normal };
+    let mut transform = super::FieldTransform::None;
     if parts.iter().all(|p| p.scaled) {
-        if s.rotate_deg.is_some_and(|n| n.rem_euclid(360.) != 0.)
+        if s.rotate_deg.is_some_and(|n| n != 0)
             && parts
                 .iter()
                 .any(|p| p.text.font.name.to_ascii_uppercase().ends_with(".TTF"))
@@ -319,8 +322,14 @@ pub(super) fn concat(
             return Err("ROTATE with TrueType in CONCAT is unsupported".into());
         }
         turn = rotated_by(s.rotate_deg, turn);
+        transform = super::placement::extra_rotation(s.rotate_deg);
     }
-    let available = f64::from(line_extent(s, &origin, turn));
+    let available = f64::from(line_extent(
+        s,
+        &origin,
+        turn,
+        parts.iter().any(|p| p.grouped),
+    ));
     let Some(width) = fit(&mut parts, available) else {
         return Ok(Flow::Continue);
     };
@@ -331,12 +340,12 @@ pub(super) fn concat(
     };
     for mut p in parts {
         let along = cursor.round() as i32;
-        let (dx, dy) = match turn {
-            Normal => (along, s.h(p.offset)),
-            Rotated90 => (s.w(p.offset).saturating_neg(), along),
-            Rotated180 => (along.saturating_neg(), s.h(p.offset).saturating_neg()),
-            Rotated270 => (s.w(p.offset), along.saturating_neg()),
+        let across = match turn {
+            Normal | Rotated180 => s.h(p.offset),
+            Rotated90 | Rotated270 => s.w(p.offset),
         };
+        let (dx, dy) = super::placement::offset(turn, transform, along, across);
+        p.text.position.transform = transform;
         p.text.font.orientation = turn;
         p.text.position.x = origin.x.saturating_add(dx);
         p.text.position.y = origin.y.saturating_add(dy);

@@ -257,7 +257,7 @@ fn epl_interleaved_check_is_encoded_even_when_hidden_from_the_caption() {
 }
 
 #[test]
-fn bottom_origin_uses_the_rotated_bar_extent_including_retail_guards() {
+fn bottom_left_pivot_rotates_bars_captions_and_retail_guards_together() {
     use image::imageops;
     use BarcodeFormat::*;
     for (kind, data, format, expected) in [
@@ -278,9 +278,11 @@ fn bottom_origin_uses_the_rotated_bar_extent_including_retail_guards() {
             };
             let mut normal = None;
             for rotation in 1..=4 {
-                // At 8 dots/mm, column 50 and row 75 place the left
-                // edge at 40 and the bottom edge at 420-60=360 dots.
-                let z = format!("\x02L\rm\r{rotation}{code}4210000750050{data}\rE\r");
+                // DPL guide figure 8-1. Turn the unrotated origin (40,360)
+                // around the centre of the 420-dot page. The entire page,
+                // including both margins, must then rotate exactly with it.
+                let (row, column) = [(75, 50), (475, 75), (450, 475), (50, 450)][rotation - 1];
+                let z = format!("\x02L\rm\r{rotation}{code}42100{row:04}{column:04}{data}\rE\r");
                 let out = render_png(
                     z.as_bytes(),
                     RenderOptions {
@@ -299,7 +301,12 @@ fn bottom_origin_uses_the_rotated_bar_extent_including_retail_guards() {
                         (l.min(x), t.min(y), r.max(x + 1), b.max(y + 1))
                     });
                 if !hri {
-                    assert_eq!((l, b), (40, 360), "{code} {rotation}");
+                    let corner = [(l, b), (l, t), (r, t), (r, b)][rotation - 1];
+                    assert_eq!(
+                        corner,
+                        (column * 4 / 5, 420 - row * 4 / 5),
+                        "{code} {rotation}"
+                    );
                 }
                 assert!(
                     l > 0 && r < 420 && t > 0 && b < 420,
@@ -317,11 +324,10 @@ fn bottom_origin_uses_the_rotated_bar_extent_including_retail_guards() {
                     4 => (420 - b, l, b - t, r - l),
                     _ => (l, t, r - l, b - t),
                 };
-                let ink = imageops::crop_imm(&upright, x, y, w, h).to_image();
                 if let Some(ref original) = normal {
-                    assert!(original == &ink, "{code} {rotation}");
+                    assert!(original == &upright, "{code} {rotation}");
                 } else {
-                    normal = Some(ink);
+                    normal = Some(upright.clone());
                 }
                 let cropped = imageops::crop_imm(
                     &upright,

@@ -6,14 +6,10 @@ use common::render_helpers;
 const LABELARY_WIDTH: u32 = 813;
 const LABELARY_HEIGHT: u32 = 1626;
 
-/// Unit test reference dimensions.
-/// Labelary-bootstrapped goldens are 812 × 1624 px (101.5mm × 203.0mm at 8 dpmm).
-/// Renderer-baseline goldens (produced via LABELIZE_UPDATE_GOLDEN) are 813 × 1626 px
-/// (default_options canvas — same as labels/).
-const UNIT_WIDTH_LABELARY: u32 = 812;
-const UNIT_HEIGHT_LABELARY: u32 = 1624;
-const UNIT_WIDTH_RENDERER: u32 = 813;
-const UNIT_HEIGHT_RENDERER: u32 = 1626;
+/// The monochrome unit canvas is smaller than the standard Labelary canvas.
+/// The fixture's provenance cannot be inferred from image dimensions alone.
+const UNIT_WIDTH: u32 = 812;
+const UNIT_HEIGHT: u32 = 1624;
 
 /// Compute the canvas a `.tspl` fixture's own `SIZE` command implies, at
 /// 8 dpmm, rounding up like the renderer's mm→px conversion. TSPL goldens
@@ -44,7 +40,7 @@ fn cpcl_fixture_dims(path: &std::path::Path) -> Option<(u32, u32)> {
 
 /// Verify that every golden PNG has the expected dimensions for its directory.
 /// - `testdata/` and `testdata/labels/` → 813 × 1626 px (Labelary reference at 101.625mm × 203.25mm)
-/// - `testdata/unit/` → 812 × 1624 px (Labelary) OR 813 × 1626 px (renderer baseline)
+/// - `testdata/unit/` → 812 × 1624 px (unit) or 813 × 1626 px (standard)
 /// - `.tspl` fixtures are exempt: their canvas comes from the fixture's own
 ///   SIZE command and is verified against it instead.
 #[test]
@@ -84,7 +80,7 @@ fn all_golden_pngs_have_standard_dimensions() {
         }
     }
 
-    // testdata/unit/ — accept either 812×1624 (Labelary bootstrap) or 813×1626 (renderer baseline)
+    // testdata/unit/ — check declared sizes or one of the two standard canvases.
     for entry in std::fs::read_dir(dir.join("unit"))
         .into_iter()
         .flatten()
@@ -125,9 +121,9 @@ fn all_golden_pngs_have_standard_dimensions() {
                 None => false,
             }
         } else if dpl_source.exists() {
-            // DPL declares no in-band label size; real-corpus goldens
-            // derive their canvas from the external reference (dpmm 12),
-            // pinned by the golden test itself rather than a fixed size.
+            // DPL sizes depend on configuration and stock. The 12 dpmm
+            // carrier cases use the external reference size. Fixed masks
+            // check the actual canvas dimensions in the golden suite.
             checked += 1;
             continue;
         } else if cpcl_source.exists() {
@@ -145,19 +141,12 @@ fn all_golden_pngs_have_standard_dimensions() {
                 None => false,
             }
         } else {
-            (w == UNIT_WIDTH_LABELARY && h == UNIT_HEIGHT_LABELARY)
-                || (w == UNIT_WIDTH_RENDERER && h == UNIT_HEIGHT_RENDERER)
+            (w == UNIT_WIDTH && h == UNIT_HEIGHT) || (w == LABELARY_WIDTH && h == LABELARY_HEIGHT)
         };
         if !ok {
             failures.push(format!(
                 "  {} — {}×{} (expected {}×{} or {}×{})",
-                name,
-                w,
-                h,
-                UNIT_WIDTH_LABELARY,
-                UNIT_HEIGHT_LABELARY,
-                UNIT_WIDTH_RENDERER,
-                UNIT_HEIGHT_RENDERER,
+                name, w, h, UNIT_WIDTH, UNIT_HEIGHT, LABELARY_WIDTH, LABELARY_HEIGHT,
             ));
         }
         checked += 1;

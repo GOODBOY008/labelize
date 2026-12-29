@@ -371,9 +371,15 @@ fn draw_run(
 ) -> Result<(), LabelizeError> {
     let mut rest = glyphs;
     while let Some(first) = rest.first() {
+        // Individually positioned characters can keep their native ink
+        // beside a corrected zero. Keep shaped runs together for search.
         let count = rest
             .iter()
-            .take_while(|g| g.glyph.scale == first.glyph.scale && g.color == first.color)
+            .take_while(|g| {
+                g.glyph.scale == first.glyph.scale
+                    && g.color == first.color
+                    && (native_run || g.dedot == first.dedot)
+            })
             .count();
         let (run, tail) = rest.split_at(count);
         let corrected = run.iter().any(|glyph| glyph.dedot);
@@ -386,9 +392,9 @@ fn draw_run(
         // Corrected resident zero outlines need a searchable text layer with
         // the original glyph mapping; its ink is replaced by the shared path.
         // Fill opacity leaves the text in the page stream (no form XObject).
+        let ink = krilla::color::rgb::Color::new(first.color[0], first.color[1], first.color[2]);
         surface.set_fill(Some(Fill {
-            paint: krilla::color::rgb::Color::new(first.color[0], first.color[1], first.color[2])
-                .into(),
+            paint: ink.into(),
             opacity: if corrected {
                 krilla::num::NormalizedF32::ZERO
             } else {
@@ -446,7 +452,11 @@ fn draw_run(
         }
         surface.pop();
         if corrected {
-            surface.set_fill(Some(Fill::default()));
+            // A reverse field paints white letters on a black backing.
+            surface.set_fill(Some(Fill {
+                paint: ink.into(),
+                ..Fill::default()
+            }));
             for g in run {
                 if let Some(path) = super::glyphs::path(metrics, g) {
                     let path = pdf_path(&path)?;
@@ -480,6 +490,7 @@ mod tests {
                 width_mm: 1.0,
                 height_mm: 1.0,
                 dpmm: 8,
+                page_flip: (false, false),
                 ops: vec![Op::Image {
                     image: Arc::new(RgbaImage::from_pixel(8, 8, pixel)),
                     x: 0.0,

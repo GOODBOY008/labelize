@@ -260,7 +260,7 @@ Source: https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands
 |---------|-------------|-----|
 | ^FE | Field concatenation | https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-fe.html |
 | ^FL | Link fonts | https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-fl.html |
-| ^FM | Field mask | https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-fm.html |
+| ^FM | Multiple field origin locations | https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-fm.html |
 | ^KD | Key delete | https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-kd.html |
 | ^KL | Key list | https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-kl.html |
 | ^KN | Key name | https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-kn.html |
@@ -296,14 +296,13 @@ The following commands are currently implemented in this project:
 
 ### Label Control
 - `^XA` starts a format. `^XZ` completes pending field data or a numbered field before closing the format, including when the final `^FS` is absent.
-- `^LH` - Label home position
-- `^LR` - Label reverse print
-- `^LT` - Label top (shift content down/up; |value| > 120 dots ignored, per Zebra)
-- `^LS` - Label shift (positive = left, clamped at the left edge)
-- `^LL` - Label length (opt-in declared dimensions; default parsing uses the caller's canvas)
-- `^PO` - Print orientation
-- `^PW` - Print width
-- `^MU` - Units of measurement
+- `^LH` changes label home for subsequent fields, including a field without an explicit origin. Omitting one coordinate preserves that axis.
+- `^LR` reverses field ink.
+- `^LT` moves the page vertically at print time. Positive values move down. Values outside ±120 dots are ignored.
+- `^LS` changes the horizontal shift for subsequent fields. Positive values move left, with the origin clamped at zero.
+- `^LL` sets label length and `^PW` sets print width. The first field separator locks the current length. The first printed field locks the width. Later changes carry to subsequent formats. See [media and positioning](RENDERING_NOTES.md#page-layout-and-continuation).
+- `^POI` rotates the page 180°. `^PON` restores normal orientation. `^PMY` and `^PMN` enable and disable horizontal [print mirror](RENDERING_NOTES.md#print-mirror). Both settings persist on the same parser.
+- `^MU` selects dots, inches or millimetres. When both density parameters are positive the target-to-base ratio scales subsequent lengths.
 - `^PQq,p,r` emits `q` labels in total. Each serial value is used on up to `r` consecutive labels. A missing or zero replicate count advances the serial on every label.
 - `^CC` / `~CC`, `^CT` / `~CT` and `^CD` / `~CD` change the format prefix, control prefix and parameter delimiter. Counted binary payloads retain their original bytes.
 - `^MCN` retains the printed background for subsequent formats. Fields marked with `^FV` remain variable. `^MCY` clears the retained background.
@@ -322,7 +321,9 @@ The following commands are currently implemented in this project:
   `Z:E8.FNT` and `Z:H8.FNT` select OCR-B and OCR-A. Fonts P through V
   use proportional advances.
 - `^FO` locates a field by its origin. `^FT` uses a typeset baseline.
+  `^FT,80` continues the previous X coordinate at Y = 80. `^FT90,` keeps the previous Y. Zero explicitly sets a coordinate.
   See [field anchors](RENDERING_NOTES.md#field-anchors) for right justification, rotation and clipping at the media edge.
+- `^FM` sets an absolute position for a single PDF417 or MicroPDF417 symbol. Labelize uses the first pair and skips the field when it contains `e`. Splitting a message across multiple origins is unsupported.
 - `^FW` sets orientation and default justification. Value 2 selects
   script-dependent justification for text origins and text boxes.
   An explicit field choice wins.
@@ -488,8 +489,9 @@ for digit-only byte input, legacy separators and correction-level selection.
 - `^IM` - Draw a stored image at the field origin, without magnification
 - `^IS` - Save the completed label bitmap; `,N` suppresses printing
 - `~EG` - Erase graphics (blank name erases all)
-- `^DF` - Download format
-- `^XF` - Recall format
+- `^DF` stores a format without applying its `^PA` settings to the next label.
+- `^XF` recalls a format using the caller's text properties until a stored
+  `^PA` changes them. This includes resets and nested recalls.
 
 ## Known Limitations
 

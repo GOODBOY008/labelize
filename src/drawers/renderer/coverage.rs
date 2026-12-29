@@ -145,59 +145,10 @@ impl Ink {
         let (w, h) = img.dimensions();
         for (u, v, p) in img.enumerate_pixels() {
             if p[3] != 0 && p[0] < 255 {
-                let (dx, dy) = rotate(i64::from(u), i64::from(v), w, h, rotation);
+                let (dx, dy) = glyphs::rotate_dot(i64::from(u), i64::from(v), w, h, rotation);
                 self.rect(i64::from(x) + dx, i64::from(y) + dy, 1, 1);
             }
         }
-    }
-
-    fn text(
-        &mut self,
-        run: &text_layout::TextLayout,
-        grayscale: bool,
-    ) -> Result<(), LabelizeError> {
-        for (face, glyphs) in run.fonts.runs(&run.glyphs) {
-            let font = FontRef::try_from_slice(face.ttf_data())
-                .map_err(|e| LabelizeError::Render(e.to_string()))?;
-            for placed in glyphs {
-                let Some(outline) = text_layout::raster_outline(&font, &placed.glyph) else {
-                    continue;
-                };
-                let bounds = outline.px_bounds();
-                let area = bounds.width() * bounds.height();
-                if !area.is_finite() || area > 16.0 * 1024.0 * 1024.0 {
-                    return Err(LabelizeError::Render(
-                        "Glyph exceeds analysis bounds".into(),
-                    ));
-                }
-                text_layout::visit_glyph(
-                    &outline,
-                    placed.x,
-                    placed.y,
-                    placed.dedot,
-                    placed.color[3],
-                    |mut x, mut y, alpha| {
-                        if alpha == 0 || (!grayscale && alpha < 127) {
-                            return;
-                        }
-                        if let Some(buf) = &run.buffer {
-                            // A local text block may intentionally crop glyphs. Only
-                            // its surviving marks are positioned on the paper.
-                            if !(0..i64::from(buf.width)).contains(&x)
-                                || !(0..i64::from(buf.height)).contains(&y)
-                            {
-                                return;
-                            }
-                            (x, y) = rotate(x, y, buf.width, buf.height, buf.orientation);
-                            x += i64::from(buf.x);
-                            y += i64::from(buf.y);
-                        }
-                        self.rect(x, y, 1, 1);
-                    },
-                );
-            }
-        }
-        Ok(())
     }
 
     fn bitmap(&mut self, rows: BitmapRows<'_>, pos: &LabelPosition, mag: (i32, i32), offset: i64) {
@@ -239,16 +190,6 @@ impl Ink {
     }
 }
 
-fn rotate(x: i64, y: i64, w: u32, h: u32, orientation: Rotation) -> (i64, i64) {
-    let (w, h) = (i64::from(w), i64::from(h));
-    match orientation {
-        Rotation::Normal => (x, y),
-        Rotation::Rotated90 => (h - 1 - y, x),
-        Rotation::Rotated180 => (w - 1 - x, h - 1 - y),
-        Rotation::Rotated270 => (y, w - 1 - x),
-    }
-}
-
 pub(crate) fn inspect(
     label: &LabelInfo,
     options: &DrawerOptions,
@@ -274,7 +215,7 @@ pub(crate) fn inspect(
     let mut context = RenderContext::new(text.clone());
     for (index, raw) in label.elements.iter().enumerate() {
         let element = index + 1;
-        let adjusted = resolve_fixed_origin(raw, height);
+        let adjusted = resolve_field(raw, height, &mut state);
         let item = adjusted.as_ref().unwrap_or(raw);
         let mut ink = Ink::new(page);
         if item.is_reverse_print() {
@@ -293,7 +234,11 @@ pub(crate) fn inspect(
         let kind = match item {
             LabelElement::Text(t) => {
                 for run in text_layout::layouts(t, &mut state, text)?.runs {
-                    ink.text(&run, options.antialias || vector)?;
+                    glyphs::visit(&run, &t.position, |x, y, color| {
+                        if color[3] > 0 && (options.antialias || vector || color[3] >= 127) {
+                            ink.rect(x, y, 1, 1);
+                        }
+                    })?;
                 }
                 ElementKind::Text
             }
@@ -355,18 +300,8 @@ pub(crate) fn inspect(
                 ElementKind::Graphic
             }
             LabelElement::GraphicField(g) => {
-                if g.row_bytes <= 0 {
+                let Some(rows) = BitmapRows::of(g) else {
                     continue;
-                }
-                let n = if g.total_bytes > 0 {
-                    (g.total_bytes as usize).min(g.data.len())
-                } else {
-                    g.data.len()
-                };
-                let rows = BitmapRows {
-                    data: &g.data[..n],
-                    row_bytes: g.row_bytes as usize,
-                    zero_bits_black: g.zero_bits_black,
                 };
                 let mag = (g.magnification_x, g.magnification_y);
                 ink.bitmap(rows, &g.position, mag, 0);
@@ -385,6 +320,13 @@ pub(crate) fn inspect(
                 // Page-relative saved frames include the print margins.
                 if g.page_relative {
                     ink.page.width = paper;
+                } else {
+                    bitmap.rows().advance(
+                        &g.position,
+                        (g.magnification_x, g.magnification_y),
+                        height,
+                        &mut state,
+                    );
                 }
                 ink.bitmap(
                     bitmap.rows(),
@@ -408,10 +350,10 @@ pub(crate) fn inspect(
             | LabelElement::Maxicode(_)
             | LabelElement::BarcodeUcpe(_) => {
                 let mut caption = Ink::new(page);
-                for part in barcode_layout::layout(item, height, options)
-                    .map_err(LabelizeError::Render)?
-                    .parts
-                {
+                let barcode =
+                    barcode_layout::layout(item, height, options).map_err(LabelizeError::Render)?;
+                barcode.advance(item, &mut state);
+                for part in barcode.parts {
                     match part {
                         barcode_layout::BarcodePart::Symbol {
                             image,
@@ -427,7 +369,11 @@ pub(crate) fn inspect(
                             layout,
                         } => {
                             if vector {
-                                caption.text(&layout, true)?;
+                                if let Some(position) = item.position() {
+                                    glyphs::visit(&layout, position, |x, y, _| {
+                                        caption.rect(x, y, 1, 1)
+                                    })?;
+                                }
                             } else {
                                 caption.image(&raster, x, y, Rotation::Normal);
                             }

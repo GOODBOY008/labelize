@@ -17,6 +17,7 @@ use super::graphic_ellipse::GraphicEllipse;
 use super::graphic_field::GraphicField;
 use super::graphic_symbol::GraphicSymbol;
 use super::invert_region::InvertRegion;
+use super::label_position::LabelPosition;
 use super::maxicode::{Maxicode, MaxicodeWithData};
 use super::raster_label::RasterLabel;
 use super::stored_format::{RecalledField, RecalledFieldData, RecalledFormat, StoredField};
@@ -72,7 +73,48 @@ pub enum LabelElement {
     RecalledFormat(RecalledFormat),
 }
 
+// Each drawable has one anchor, including fields still awaiting data.
+// Keep the read and write views in sync as new elements are added.
+macro_rules! field_position {
+    ($element:expr, $($mut:ident)?) => {
+        match $element {
+            Self::Text(t) => & $($mut)? t.position,
+            Self::GraphicBox(g) => & $($mut)? g.position,
+            Self::GraphicCircle(g) => & $($mut)? g.position,
+            Self::GraphicEllipse(g) => & $($mut)? g.position,
+            Self::DiagonalLine(g) => & $($mut)? g.position,
+            Self::GraphicField(g) => & $($mut)? g.position,
+            Self::RasterLabel(g) => & $($mut)? g.position,
+            Self::InvertRegion(g) => & $($mut)? g.position,
+            Self::Barcode128(b) => & $($mut)? b.position,
+            Self::BarcodeEan13(b) => & $($mut)? b.position,
+            Self::BarcodeEan8(b) => & $($mut)? b.position,
+            Self::BarcodeUca(b) => & $($mut)? b.position,
+            Self::BarcodeUcpe(b) => & $($mut)? b.position,
+            Self::Barcode2of5(b) => & $($mut)? b.position,
+            Self::Barcode39(b) => & $($mut)? b.position,
+            Self::BarcodeSymbol(b) => & $($mut)? b.position,
+            Self::BarcodePdf417(b) => & $($mut)? b.position,
+            Self::BarcodeAztec(b) => & $($mut)? b.position,
+            Self::BarcodeDatamatrix(b) => & $($mut)? b.position,
+            Self::BarcodeQr(b) => & $($mut)? b.position,
+            Self::Maxicode(b) => & $($mut)? b.position,
+            Self::StoredField(s) => & $($mut)? s.field.position,
+            Self::RecalledField(r) => & $($mut)? r.stored.field.position,
+            _ => return None,
+        }
+    };
+}
+
 impl LabelElement {
+    pub(crate) fn position(&self) -> Option<&LabelPosition> {
+        Some(field_position!(self,))
+    }
+
+    pub(crate) fn position_mut(&mut self) -> Option<&mut LabelPosition> {
+        Some(field_position!(self, mut))
+    }
+
     pub(crate) fn set_reverse_print(&mut self, value: bool) {
         match self {
             LabelElement::Text(t) => t.reverse_print.value = value,

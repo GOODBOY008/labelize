@@ -7,12 +7,20 @@ use crate::elements::field_info::FieldInfo;
 use crate::elements::field_orientation::FieldOrientation;
 use crate::elements::font::FontInfo;
 use crate::elements::label_element::LabelElement;
-use crate::elements::label_position::LabelPosition;
+use crate::elements::label_position::{LabelPosition, PositionReference};
 use crate::elements::raster_label::RasterLabel;
 use crate::elements::reverse_print::ReversePrint;
 use crate::elements::stored_format::StoredFormat;
 use crate::elements::stored_graphics::StoredGraphics;
 use crate::elements::text_flow::TextFlow;
+
+/// First position of a ^FM list for a single PDF417 or MicroPDF417
+/// symbol. An excluded position must not fall back to the label home.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PdfOrigin {
+    At(i32, i32),
+    Excluded,
+}
 
 pub struct VirtualPrinter {
     pub(super) fonts: super::objects::Fonts,
@@ -20,6 +28,9 @@ pub struct VirtualPrinter {
     pub saved_images: HashMap<String, RasterLabel>,
     pub stored_formats: HashMap<String, StoredFormat>,
     pub label_home_position: LabelPosition,
+    pub(super) media: super::format_layout::Media,
+    pub(super) last_inline: bool,
+    pub(super) pdf_origin: Option<PdfOrigin>,
     pub next_element_position: LabelPosition,
     pub default_font: FontInfo,
     pub last_field_font: FontInfo,
@@ -68,8 +79,7 @@ pub struct VirtualPrinter {
     /// label is emitted, and it persists across formats like `^LH` (Labelary behavior).
     /// Zebra/Labelary cap the magnitude at 120 dots; larger values are ignored.
     pub label_top: i32,
-    /// Label shift from `^LS` (dots). Positive values shift content LEFT, negative
-    /// RIGHT; per-element x is clamped at 0 (Labelary behavior).
+    /// Horizontal shift for subsequent fields. Positive shifts left, clamped at zero.
     pub label_shift: i32,
     /// Font identifier map from `^CW` (identifier char -> font name).
     pub font_map: HashMap<String, String>,
@@ -100,6 +110,9 @@ impl Default for VirtualPrinter {
             saved_images: HashMap::new(),
             stored_formats: HashMap::new(),
             label_home_position: LabelPosition::default(),
+            media: Default::default(),
+            last_inline: false,
+            pdf_origin: None,
             next_element_position: LabelPosition::default(),
             default_font: FontInfo {
                 name: "A".to_string(),
@@ -212,11 +225,39 @@ impl VirtualPrinter {
             })
     }
 
-    pub(super) fn field_position(&self) -> LabelPosition {
-        LabelPosition {
-            right_anchored: self.get_next_element_alignment_or_default() == FieldAlignment::Right,
-            ..self.next_element_position.clone()
+    pub(super) fn active_pdf_origin(&self) -> Option<PdfOrigin> {
+        use crate::elements::barcode_symbol::{BarcodeKind, BarcodeSymbol};
+        match self.next_element_field_element.as_deref() {
+            Some(
+                LabelElement::BarcodePdf417Config(_)
+                | LabelElement::BarcodeSymbolConfig(BarcodeSymbol {
+                    kind: BarcodeKind::MicroPdf417 { .. },
+                    ..
+                }),
+            ) => self.pdf_origin,
+            _ => None,
         }
+    }
+
+    pub(super) fn field_position(&self) -> LabelPosition {
+        // The home and horizontal shift in force when the field is
+        // formatted apply even between an origin command and its data.
+        let right_anchored = self.get_next_element_alignment_or_default() == FieldAlignment::Right;
+        if let Some(PdfOrigin::At(x, y)) = self.active_pdf_origin() {
+            return LabelPosition {
+                x,
+                y,
+                right_anchored,
+                reference: PositionReference::Page,
+                ..Default::default()
+            };
+        }
+        let mut position = self.next_element_position.add(&self.label_home_position);
+        position.right_anchored = right_anchored;
+        if !position.follows_x() {
+            position.x = position.x.saturating_sub(self.label_shift).max(0);
+        }
+        position
     }
 
     pub fn get_reverse_print(&self) -> ReversePrint {
@@ -246,6 +287,7 @@ impl VirtualPrinter {
     }
 
     pub fn reset_field_state(&mut self) {
+        self.pdf_origin = None;
         self.next_element_position = LabelPosition::default();
         self.next_element_field_element = None;
         self.next_element_field_data = String::new();
@@ -278,9 +320,9 @@ impl VirtualPrinter {
     pub fn reset_label_state(&mut self) {
         self.next_download_format_name = String::new();
         self.image_saves.clear();
-        self.label_inverted = false;
+        self.last_inline = false;
         self.format_mirrored = None;
-        // Do not reset label_mirrored: ^PM persists across label formats.
+        // ^PO and ^PM both persist across label formats.
         // ^PQ is scoped to the label format it appears in.
         self.print_quantity = 1;
         self.print_copies = 1;

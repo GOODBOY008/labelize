@@ -323,6 +323,7 @@ fn looks_like_epl_line(line: &str) -> bool {
     match command.len() {
         0 => false,
         1 => rest.is_empty() || starts_parameter(rest),
+        2 if matches!(line, "ZT" | "ZB") => true,
         2 => {
             matches!(
                 command.as_str(),

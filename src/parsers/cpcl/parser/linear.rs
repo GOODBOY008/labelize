@@ -188,7 +188,7 @@ pub(super) fn place(s: &CpclSession, position: &mut LabelPosition, vertical: boo
     } else {
         (
             &mut position.x,
-            ((s.justify_end_mm + s.offset_mm) * s.dpmm).round() as i32,
+            ((s.horizontal_end() + s.offset_mm) * s.dpmm).round() as i32,
         )
     };
     // A field that cannot fit in the specified range remains left aligned.
