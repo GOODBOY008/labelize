@@ -101,3 +101,82 @@ fn historical_width_and_variable_length_change_the_actual_ink() {
         assert_eq!((0..800).rfind(ink), Some(right - 1));
     }
 }
+
+#[test]
+fn reverse_video_is_the_exact_module_complement_even_over_existing_ink() {
+    use labelize::job::{prepare_with_quality, CopyPolicy};
+    let read = |name: &str| String::from_utf8(fixture(&format!("bytes/aztec-{name}.job"))).unwrap();
+    for mode in [labelize::OutputMode::Raster, labelize::OutputMode::Vector] {
+        if !cfg!(feature = "vector") && mode == labelize::OutputMode::Vector {
+            continue;
+        }
+        for media in [MediaPolicy::Fixed, MediaPolicy::Follow] {
+            let options = JobOptions {
+                media,
+                ..stock(Language::Epl)
+            };
+            let render = |job: &str, pdf: bool| {
+                let target = AnalysisTarget {
+                    output: OutputOptions {
+                        mode,
+                        ..Default::default()
+                    },
+                    pdf,
+                    ..Default::default()
+                };
+                let checked =
+                    prepare_with_quality(job.as_bytes(), &options, &target, CopyPolicy::Declared)
+                        .unwrap();
+                assert_eq!(
+                    checked.quality().warnings,
+                    0,
+                    "{job}: {:?}",
+                    checked.quality()
+                );
+                let page = &checked.verified().prepared().pages()[0];
+                render_label_with_output(
+                    page.label(),
+                    page.geometry().drawer_options(false),
+                    target.output,
+                    pdf,
+                )
+                .unwrap()
+            };
+            let image = |job: &str| {
+                assert!(render(job, true).starts_with(b"%PDF"));
+                image::load_from_memory(&render(job, false))
+                    .unwrap()
+                    .into_luma8()
+            };
+            let normal = image(&read("normal"));
+            let reverse = image(&read("reverse"));
+            let large = image(&read("larger"));
+            let covered = image(&read("reverse").replace("b32", "LO30,30,49,49\nb32"));
+            let mut white = 0;
+            for (x, y, dot) in normal.enumerate_pixels() {
+                let inside = (32..77).contains(&x) && (32..77).contains(&y);
+                let background = (30..79).contains(&x) && (30..79).contains(&y);
+                let expected = if inside { 255 - dot[0] } else { 255 };
+                assert_eq!(
+                    reverse.get_pixel(x, y)[0],
+                    expected,
+                    "reverse {mode:?} {x},{y}"
+                );
+                assert_eq!(
+                    covered.get_pixel(x, y)[0],
+                    if background && !inside { 0 } else { expected },
+                    "backing {mode:?} {x},{y}"
+                );
+                white += usize::from(inside && expected == 255);
+            }
+            assert!(white > 0 && white < 45 * 45);
+            let larger = image(&read("reverse").replace(",r,", ",rd4,"));
+            assert_eq!(larger, image(&read("reverse").replace(",r,", ",d4r,")));
+            for y in 32..92 {
+                for x in 32..92 {
+                    assert_eq!(larger.get_pixel(x, y)[0], 255 - large.get_pixel(x, y)[0]);
+                }
+            }
+        }
+    }
+}

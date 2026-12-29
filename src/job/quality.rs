@@ -2,6 +2,39 @@
 //! The established layout and integrity reports keep their wire formats.
 use super::*;
 
+/// Additional evidence on a prepared page. The element number starts at one.
+/// Reasons identify printer options, never the user's encoded data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize), serde(tag = "code"))]
+#[non_exhaustive]
+pub enum QualityFinding {
+    /// The payload is known but its visible presentation is approximate.
+    #[cfg_attr(feature = "serde", serde(rename = "command.approximate"))]
+    CommandApproximate {
+        element: usize,
+        bytes: Range<usize>,
+        reason: &'static str,
+    },
+}
+
+impl Trace {
+    pub(crate) fn approximate(&mut self, index: usize, element: usize, reason: &'static str) {
+        if self.verify_quality
+            && let Some(bytes) = self.cursor.bytes.clone()
+        {
+            let records = &mut self.page(index).quality;
+            // Keep one overflow sentinel. Only a printed buffer spends budget.
+            if records.len() <= report::MAX_DETAILS {
+                records.push(QualityFinding::CommandApproximate {
+                    element,
+                    bytes,
+                    reason,
+                });
+            }
+        }
+    }
+}
+
 /// Evidence for one physical output page. Format, page and copy are one-based.
 /// Byte offsets are in the original job, with an exclusive end.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,6 +50,7 @@ pub struct QualityPage {
     pub layout_warnings: usize,
     /// Fields that did not reach layout and therefore have no ink bounds.
     pub omitted_barcodes: usize,
+    pub findings: Vec<QualityFinding>,
 }
 
 /// Review counts are per physical page, including all requested copies.
@@ -76,7 +110,8 @@ pub fn prepare_with_quality(
     target: &AnalysisTarget,
     copies: CopyPolicy,
 ) -> Result<CheckedJob, IntegrityError> {
-    let verified = prepare_with_integrity_and_copies(bytes, options, target, copies)?;
+    let verified = verification::verify(bytes, options, target, copies, true)?;
+    let mut detail_left = verified.analyzed.detail_left;
     let integrity = verified.report();
     let mut quality = QualityReport {
         version: 1,
@@ -107,7 +142,24 @@ pub fn prepare_with_quality(
                 "Output review needs more detail. Split the job before printing.",
             ));
         }
+        let available = target
+            .max_details
+            .min(report::MAX_DETAILS)
+            .saturating_sub(layout.findings.len() + evidence.omissions.len());
+        // Bound the additional serialized data across the entire job,
+        // including copies. Layout and omission details were charged first.
+        let detail_bytes = page.quality.len() * 512;
+        if page.quality.len() > available || detail_bytes > detail_left {
+            return Err(IntegrityError::at(
+                page,
+                integrity.expected_pages,
+                "limit.exceeded",
+                "Too many quality findings. Split the job before printing.",
+            ));
+        }
+        detail_left -= detail_bytes;
         let item = QualityPage {
+            findings: page.quality.to_vec(),
             page: page.number,
             format: page.format,
             copy: page.copy,
@@ -116,7 +168,7 @@ pub fn prepare_with_quality(
             layout_warnings: layout.summary.warnings,
             omitted_barcodes: evidence.omissions.len(),
         };
-        quality.warnings += item.layout_warnings + item.omitted_barcodes;
+        quality.warnings += item.layout_warnings + item.omitted_barcodes + item.findings.len();
         quality.pages.push(item);
     }
     Ok(CheckedJob { verified, quality })
