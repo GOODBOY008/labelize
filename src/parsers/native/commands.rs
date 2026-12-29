@@ -34,6 +34,8 @@ impl Symbol {
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct Command {
+    pub(super) target: Target,
+    pub(super) base_kind: &'static str,
     pub head: String,
     pub codec: String,
     pub tail: &'static str,
@@ -147,6 +149,8 @@ impl Target {
             Language::Dpl => dpl(kind, p, self)?,
         };
         Ok(Command {
+            target: self,
+            base_kind: kind.name(),
             head,
             codec,
             tail,

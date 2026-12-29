@@ -114,6 +114,38 @@ impl Codec {
     }
 }
 
+/// The writer and reader accept exactly the same charsets and field encodings.
+pub(crate) fn native_encoding(language: Language, charset: &str) -> Result<bool, String> {
+    match (language, charset) {
+        (Language::Zpl, _) => Err("ZPL uses field markers instead of a directory".into()),
+        (_, "US-ASCII") => Ok(true),
+        (Language::Tspl | Language::Cpcl, "UTF-8") => Ok(false),
+        _ => Err(format!(
+            "Unsupported {} template encoding: {charset}",
+            language.name()
+        )),
+    }
+}
+
+pub(crate) fn native_sample(
+    language: Language,
+    charset: &str,
+    kind: &str,
+    command: &crate::native::Command,
+    expression: Option<&str>,
+    sample: &str,
+) -> Result<Vec<u8>, String> {
+    if let Some(expr) = expression {
+        Expression::parse(expr.as_bytes())?;
+    }
+    let field = Field {
+        ascii_only: native_encoding(language, charset)?,
+        content: Content::parse(kind, &command.parameters)?,
+        codec: Codec::parse(language, kind, &command.codec)?,
+    };
+    field.encode(kind, sample)
+}
+
 pub(super) fn load(language: Language, bytes: &[u8]) -> Result<(Vec<u8>, Vec<Slot>), String> {
     let split = bytes
         .windows(2)
@@ -138,11 +170,7 @@ pub(super) fn load(language: Language, bytes: &[u8]) -> Result<(Vec<u8>, Vec<Slo
             language.name()
         ));
     }
-    let ascii_only = match charset {
-        "US-ASCII" => true,
-        "UTF-8" if matches!(language, Language::Tspl | Language::Cpcl) => false,
-        _ => return Err(format!("Unsupported {target} template encoding: {charset}")),
-    };
+    let ascii_only = native_encoding(language, charset)?;
     let mut slots = Vec::new();
     let mut previous_end = 0;
     for (i, line) in lines.enumerate() {

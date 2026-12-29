@@ -156,7 +156,7 @@ and leaves field alignment, caption placement and choice of stock to the
 caller. It never rewrites an existing job.
 
 ```rust
-use labelize::{Language, elements::field_orientation::FieldOrientation};
+use labelize::{Language, PrintTemplate, TemplateValues, elements::field_orientation::FieldOrientation};
 use labelize::native::{Barcode, InkBox, Media, Target};
 
 let target = Target::new(Language::Cpcl, 8, 320)?;
@@ -171,7 +171,14 @@ let plan = target.place(kind, ink, pitch)?;
 assert_eq!((plan.ink.left, plan.ink.right), (97, 382));
 assert_eq!((plan.with_quiet.left, plan.with_quiet.right), (64, 403));
 let field = target.barcode(kind, ink, pitch, false)?;
-assert!(field.head.contains("EAN13"));
+let mut template = target.template(false)?;
+template.push(1, kind.name(), field, Some("{{code}}"), "5901234123457")?;
+// This example uses image 0.25 for the fixed background.
+let canvas = image::GrayImage::from_pixel(480, 320, image::Luma([255]));
+let bytes = template.finish(Media::Printer, &canvas)?;
+let values = TemplateValues::from([("code".into(), "5901234123457".into())]);
+let job = PrintTemplate::load(Language::Cpcl, &bytes)?.fill(&values)?;
+assert!(job.ends_with(b"PRINT\r\n"));
 let stock = Target::new(Language::Epl, 8, 256)?.page(384, Media::EplGap(24))?;
 assert!(stock.start.contains("q384\r\nQ256,24"));
 # Ok::<(), labelize::LabelizeError>(())
@@ -181,7 +188,10 @@ The top-left position is measured after rotation. Supply the unrotated ink
 size including retail guards. Check both half-open rectangles returned by
 `place`, especially near paper edges or on DPL's metric grid. A fixed
 module width must be representable. Automatic sizing can choose a smaller
-pitch. Use the returned command's codec and parameters when creating slots.
+pitch. For TSPL, EPL, CPCL and DPL, `Target::template` chooses the device
+charset. `TemplateWriter::push` validates the sample with the same field
+encoder as `fill`. Pass `None` for a literal field. The writer accounts for
+binary graphics before computing offsets. ZPL uses inline markers instead.
 Use `Target::font` and `ResidentFont::measure` for resident text.
 
 EPL gap stock requires a measured gap of 16–240 dots at 8 dots/mm or

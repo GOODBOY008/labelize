@@ -263,3 +263,86 @@ fn resident_fonts_use_verified_ids_native_cells_and_separator_widths() {
         .unwrap();
     assert_eq!(chinese.measure("A保B温", 24, false).unwrap().width, 72);
 }
+
+#[test]
+fn writer_and_binder_share_the_same_field_codec_and_byte_offsets() {
+    use image::{GrayImage, Luma};
+    use labelize::{native::Media, PrintTemplate, TemplateValues};
+
+    for language in [Cpcl, Tspl, Epl, Dpl] {
+        let t = Target::new(language, 8, 320).unwrap();
+        let mut out = t.template(false).unwrap();
+        let command = || t.barcode(Code128, ink(Normal), 2, false).unwrap();
+        // A rejected field must leave neither an offset nor a command behind.
+        assert!(out
+            .push(1, "code128", command(), Some("{{bad}}"), "A\nB")
+            .is_err());
+        assert!(out
+            .push(1, "code128", command(), Some("{{bad}}"), "中文")
+            .is_err());
+        assert!(out
+            .push(1, "text", command(), Some("{{bad}}"), "A")
+            .is_err());
+        assert!(out
+            .push(1, "code128", command(), Some("{{bad"), "A")
+            .is_err());
+        out.push(2, "code128", command(), None, "KEEP").unwrap();
+        out.push(3, "code128", command(), Some("{{id}}"), "ABC")
+            .unwrap();
+        // Variable data after a binary graphic must not shift the fixed bytes.
+        let mut image = GrayImage::from_pixel(480, 320, Luma([255]));
+        image.put_pixel(9, 17, Luma([0]));
+        let bytes = out.finish(Media::Printer, &image).unwrap();
+        let template = PrintTemplate::load(language, &bytes).unwrap();
+        assert_eq!(template.fields().len(), 1);
+        let values = TemplateValues::from([("id".into(), "123".into())]);
+        let filled = template.fill(&values).unwrap();
+        assert!(!filled.windows(2).any(|pair| pair == b"{{"));
+        assert!(filled.windows(4).any(|bytes| bytes == b"KEEP"));
+        let job = labelize::job::prepare(
+            &filled,
+            &labelize::job::JobOptions {
+                language: Some(language),
+                width_mm: 60.,
+                height_mm: 40.,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(job.pages().len(), 1);
+        assert!(job.pages()[0].label().elements.len() >= 3, "{language:?}");
+        let bad = TemplateValues::from([("id".into(), "A\nB".into())]);
+        assert_eq!(template.validate(&bad).len(), 1);
+    }
+}
+
+#[test]
+fn writer_rejects_mixed_targets_and_unsafe_control_records() {
+    use image::GrayImage;
+    use labelize::native::Media;
+    let t = Target::new(Cpcl, 8, 320).unwrap();
+    let mut out = t.template(true).unwrap();
+    assert!(Target::new(Epl, 8, 320).unwrap().template(true).is_err());
+    assert!(Target::new(Dpl, 8, 320).unwrap().template(true).is_err());
+    assert!(Target::new(Zpl, 8, 320).unwrap().template(false).is_err());
+    let pdf = Pdf417 {
+        columns: 3,
+        security: 2,
+    };
+    for value in ["endpdf", "  ENDPDF   ", "ENDPDF\nPRINT"] {
+        let cmd = t.barcode(pdf, ink(Normal), 2, false).unwrap();
+        assert!(out
+            .push(1, "pdf417", cmd, Some("{{value}}"), value)
+            .is_err());
+    }
+    let cmd = Target::new(Cpcl, 12, 320)
+        .unwrap()
+        .barcode(Code128, ink(Normal), 2, false)
+        .unwrap();
+    assert!(out
+        .push(1, "code128", cmd, Some("{{value}}"), "ABC")
+        .is_err());
+    assert!(out
+        .finish(Media::Printer, &GrayImage::new(480, 320))
+        .is_err());
+}
