@@ -15,6 +15,15 @@
 /testdata/syntax-display/labelary/*.csv text eol=lf
 /testdata/syntax-display/labelary/*.tsv text eol=lf
 /testdata/labelary/forward.tsv text eol=lf
+/testdata/labelary/indirect.tsv text eol=lf
+/testdata/labelary/indirect/*.zpl text eol=lf
+# The indirect manifest also checks the original printer bytes. More specific
+# rules below preserve counted binary fields and the existing text overrides.
+/testdata/labels/*.epl -text
+/testdata/unit/*.epl -text
+/testdata/unit/*.tspl -text
+/testdata/unit/*.cpcl -text
+/testdata/unit/*.dpl -text
 /testdata/unit/zpl_spec_*.zpl text eol=lf
 /testdata/unit/text_*.zpl text eol=lf
 /testdata/unit/graphic_*.zpl text eol=lf

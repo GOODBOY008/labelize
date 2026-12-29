@@ -253,11 +253,25 @@ fn bootstrap_golden_pngs() {
     );
 }
 
+fn check_digest(path: &std::path::Path, expected: &str) {
+    use sha2::{Digest, Sha256};
+
+    let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    assert_eq!(
+        Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>(),
+        expected,
+        "{}",
+        path.display()
+    );
+}
+
 /// Offline provenance check. Never accept a Labelize-rendered PNG as the
 /// expected image for a ZPL job, even when updating other local snapshots.
 #[test]
 fn forward_zpl_captures_match_the_audited_requests() {
-    use sha2::{Digest, Sha256};
     use std::collections::BTreeSet;
     use std::fs;
 
@@ -283,18 +297,8 @@ fn forward_zpl_captures_match_the_audited_requests() {
             "unknown or duplicate request {name}"
         );
         let png = source.with_extension("png");
-        for (path, expected) in [(&source, source_hash), (&png, png_hash)] {
-            let bytes = fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-            assert_eq!(
-                Sha256::digest(&bytes)
-                    .iter()
-                    .map(|b| format!("{b:02x}"))
-                    .collect::<String>(),
-                **expected,
-                "{}",
-                path.display()
-            );
-        }
+        check_digest(&source, source_hash);
+        check_digest(&png, png_hash);
         assert_eq!(
             image::image_dimensions(&png).unwrap(),
             (813, 1626),
@@ -302,4 +306,60 @@ fn forward_zpl_captures_match_the_audited_requests() {
         );
     }
     assert!(pending.is_empty(), "missing Labelary records: {pending:?}");
+}
+
+/// Indirect comparisons complement the native goldens. The form and clock
+/// controls have their own manifest and test in e2e_syntax_display.
+#[test]
+fn indirect_labelary_captures_cover_the_other_native_jobs() {
+    use std::collections::BTreeSet;
+    use std::fs;
+
+    let dir = render_helpers::testdata_dir();
+    let controls = dir.join("syntax-display/controls");
+    let mut pending = BTreeSet::new();
+    for group in ["labels", "unit", "reverse"] {
+        for entry in fs::read_dir(dir.join(group)).unwrap() {
+            let source = entry.unwrap().path();
+            let extension = source.extension().and_then(|ext| ext.to_str());
+            if matches!(extension, Some("epl" | "tspl" | "cpcl" | "dpl"))
+                && !(group == "unit" && controls.join(source.file_name().unwrap()).is_file())
+            {
+                pending.insert(source);
+            }
+        }
+    }
+    let manifest = include_str!("../testdata/labelary/indirect.tsv");
+    for line in manifest.lines().skip(1) {
+        let fields: Vec<_> = line.split('\t').collect();
+        let [name, request, response, url, native_hash, request_hash, png_hash, method, notes] =
+            fields.as_slice()
+        else {
+            panic!("invalid indirect Labelary record {line}");
+        };
+        let source = dir.join(name);
+        assert!(pending.remove(&source), "unknown or duplicate job {name}");
+        assert!(!method.is_empty() && !notes.is_empty(), "{name}");
+        assert!(url.starts_with("https://api.labelary.com/v1/printers/") && url.ends_with("/0/"));
+        let folder = if name.starts_with("reverse/") {
+            dir.join("reverse")
+        } else {
+            dir.join("labelary/indirect")
+        };
+        let zpl = folder
+            .join(source.file_stem().unwrap())
+            .with_extension("zpl");
+        let png = zpl.with_extension("png");
+        assert_eq!(dir.join(request), zpl);
+        assert_eq!(dir.join(response), png);
+        check_digest(&source, native_hash);
+        check_digest(&zpl, request_hash);
+        check_digest(&png, png_hash);
+        assert_eq!(
+            image::image_dimensions(&png).unwrap(),
+            image::image_dimensions(source.with_extension("png")).unwrap(),
+            "{name}"
+        );
+    }
+    assert!(pending.is_empty(), "missing indirect records: {pending:?}");
 }

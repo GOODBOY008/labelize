@@ -30,6 +30,18 @@ def read(path):
     return json.loads((DATA / path).read_text(encoding="utf8"))
 
 
+def indirect():
+    """Check both inputs and the response, including the four shared reverse captures."""
+    with (HERE / "indirect.tsv").open(encoding="utf8", newline="") as stream:
+        for row in csv.DictReader(stream, delimiter="\t"):
+            for path, digest in (("source", "source_sha256"), ("request", "request_sha256"),
+                                 ("reference", "png_sha256")):
+                file = DATA / row[path]
+                if sha(file.read_bytes()) != row[digest]:
+                    raise ValueError(f"Unpinned indirect input or capture: {file}")
+            yield row
+
+
 def captures():
     for folder in ("labels", "unit"):
         for source in sorted((DATA / folder).glob("*.zpl")):
@@ -48,6 +60,9 @@ def captures():
     for item in read("syntax-display/labelary/manifest.json")["captures"]:
         if item["kind"] != "direct":
             yield DATA.parent / item["request"], DATA.parent / item["response"], item["endpoint"], None
+    for item in indirect():
+        if not item["source"].startswith("reverse/"):
+            yield DATA / item["request"], DATA / item["reference"], item["endpoint"], None
     for index, page in enumerate(("first", "second")):
         folder = DATA / "page-order"
         url = BASE + f"8dpmm/labels/0.317x0.2/{index}/"
