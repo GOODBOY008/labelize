@@ -113,7 +113,12 @@ impl IntegrityError {
         }
     }
 
-    fn at(page: &PreparedPage, expected: usize, code: &'static str, message: &str) -> Self {
+    pub(super) fn at(
+        page: &PreparedPage,
+        expected: usize,
+        code: &'static str,
+        message: &str,
+    ) -> Self {
         let mut error = JobError::new(code, message);
         error.page = Some(page.number);
         let omission = page.omissions.first();

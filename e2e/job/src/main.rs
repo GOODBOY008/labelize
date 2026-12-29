@@ -9,6 +9,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         b"N\nq384\nQ256,24\nLO16,16,80,24\nP1\n",
         &JobOptions::default(),
     )?;
+    let proof = labelize::job::prepare_with_quality(
+        b"N\nq384\nQ256,24\nLO16,16,80,24\nP2,2\n",
+        &JobOptions::default(),
+        &AnalysisTarget::default(),
+        labelize::job::CopyPolicy::Declared,
+    )?;
+    assert_eq!(proof.quality().warnings, 0);
+    assert_eq!(proof.quality().pages[3].copy, 4);
+    assert_eq!(proof.verified().prepared().pages().len(), 4);
     let page = &job.pages()[0];
     let geometry = page.geometry();
     assert_eq!(geometry.size(), (384, 256));
