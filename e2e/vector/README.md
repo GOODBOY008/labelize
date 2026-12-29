@@ -1,8 +1,11 @@
 # Independent output verification
 
 The `Vector PDF structure and visual regression` CI job checks PDF structure,
-searchability, negative controls and fixed visual snapshots on every PR. On
-pushes to `main` or `master`, it also runs the complete corpus audit below.
+searchability, negative controls and fixed visual snapshots on every PR.
+Pushes to `main` or `master` and PRs that change `.github/workflows/ci.yml`
+also run the complete corpus audit below. Those runs have a 45-minute job
+limit to include compilation, export and both PDF readers. The fixed cases
+alone retain their 20-minute limit.
 The committed baseline fixtures and real CLI/HTTP e2e checks are documented in
 [`testdata/vector/README.md`](../../testdata/vector/README.md).
 
@@ -30,6 +33,10 @@ source dot at 3x. A nonzero exit does not hide those differences: inspect
 `verification.json` and the documented viewer/source limitations in
 [Vector output](../../docs/VECTOR_OUTPUT.md#hybrid-output-and-fidelity-boundaries).
 The script does not silently enlarge tolerances or skip failed pages.
+The tolerance covers a square around each ink pixel. A horizontal pass
+followed by a vertical pass gives the same neighborhood as a square maximum
+filter. The [metric tests](test_verify_corpus.py) check both radii against
+Pillow, including corners and page edges.
 
 Run controls after the strict verifier, even if it exits with status 1:
 

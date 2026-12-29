@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       ci_changed: ${{ steps.workflow.outputs.changed }}
+      full_vector_audit: ${{ github.event_name == 'push' || steps.workflow.outputs.changed == 'true' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -81,8 +82,12 @@ jobs:
 
   vector-output:
     name: Vector PDF structure and visual regression
+    needs: check
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The full job includes compilation, export, and two PDF readers at
+    # both resolutions. Exercise that path on workflow changes before merge.
+    timeout-minutes: ${{ needs.check.outputs.full_vector_audit == 'true' && 45 || 20 }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -108,10 +113,10 @@ jobs:
       - name: Compare independent PDF renderings and persisted barcode payloads
         run: python e2e/vector/verify_pdf.py --check visual
       - name: Export the complete five-language corpus
-        if: github.event_name == 'push'
+        if: needs.check.outputs.full_vector_audit == 'true'
         run: cargo run --locked --features vector,serde --example vector_audit -- output/pdf/vector-audit
       - name: Verify corpus in PDFium and Poppler at 1x and 3x
-        if: github.event_name == 'push'
+        if: needs.check.outputs.full_vector_audit == 'true'
         run: python e2e/vector/verify_corpus.py output/pdf/vector-audit
       - name: Verify golden references were not changed
         run: test -z "$(git status --porcelain -- testdata/vector)"
@@ -126,7 +131,7 @@ jobs:
             output/pdf/vector-audit/manifest.json
             output/pdf/vector-audit/verification.json
       - name: Upload full corpus on failure
-        if: failure() && github.event_name == 'push'
+        if: failure() && needs.check.outputs.full_vector_audit == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: vector-output-failed-corpus
