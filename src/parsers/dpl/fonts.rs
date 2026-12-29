@@ -38,7 +38,7 @@ pub fn bitmap_font(b: u8) -> Option<DplFont> {
 /// Appendix C, tables C-2 through C-5. The separation column is part of
 /// the advance, not the glyph body. At 300 and 600 dpi the printer uses
 /// different native matrices, not a fractional 203 dpi bitmap.
-pub(super) fn bitmap_metrics(id: u8, dpmm: f64) -> (DplFont, f64) {
+pub(crate) fn bitmap_metrics(id: u8, dpmm: f64) -> (DplFont, f64) {
     let index = usize::from(id - b'0');
     let mut font = bitmap_font(id).unwrap();
     let (gap, factor) = match dpmm.round() as i32 {

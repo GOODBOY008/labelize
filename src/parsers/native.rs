@@ -2,6 +2,7 @@
 //! target and positions the ink. Language rules translate it to a device
 //! anchor, dot pitch and bar height. Input printer programs are never edited.
 mod commands;
+mod fonts;
 mod media;
 use super::retail::Retail;
 use crate::drawers::renderer::field_anchor;
@@ -9,6 +10,7 @@ use crate::elements::{barcode_qr::QrErrorCorrectionLevel, field_orientation::Fie
 use crate::error::Result;
 use crate::{LabelizeError, Language};
 pub use commands::{Command, Symbol};
+pub use fonts::{ResidentFont, TextExtent};
 pub use media::{Media, PageCommands};
 use Barcode::*;
 use FieldOrientation::*;
