@@ -3,6 +3,7 @@
 //! table and the bottom-left home position are resolved here (never via
 //! the Zebra tables).
 
+mod clock;
 pub mod fonts;
 pub mod format;
 mod images;

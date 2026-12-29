@@ -3,6 +3,7 @@
 
 mod aztec;
 mod barcode;
+mod clock;
 mod download;
 pub mod fonts;
 pub mod format;

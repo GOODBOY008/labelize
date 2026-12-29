@@ -107,6 +107,7 @@ impl DplParser {
         let mut cursor = DplCursor::new(dpl_data);
         let mut labels = Vec::new();
         let mut state = DplState::new(self.dpmm, self.explicit_qr_masks);
+        let mut clock = super::clock::Clock::new(trace.timestamp());
 
         let mut elements: Vec<LabelElement> = Vec::new();
         let mut in_format = false;
@@ -161,6 +162,7 @@ impl DplParser {
                     state.xor = false;
                     state.placement.mirror = false;
                     record_no = 0;
+                    clock.reset_offset();
                 } else if in_format {
                     // System commands may not appear inside a format; treat
                     // as leaving it (matches "must be issued outside").
@@ -172,6 +174,8 @@ impl DplParser {
                     state.images.clear();
                 } else if let Some(name) = line.strip_prefix(b"\x02xDG") {
                     state.images.remove(images::image_name(name)?);
+                } else if let Some(value) = line.strip_prefix(b"\x02A") {
+                    clock.set(value)?;
                 } else {
                     state.configure(&line[1..]);
                 }
@@ -187,7 +191,7 @@ impl DplParser {
                 b'1'..=b'4' => {
                     record_no += 1;
                     let start = elements.len();
-                    parse_record(&mut state, &mut elements, line)
+                    parse_record(&mut state, &mut elements, line, &clock)
                         .map_err(|e| format!("DPL record {record_no}: {e}"))?;
                     // The remaining record types are barcodes, including
                     // W extensions, counted fields and PDF417.
@@ -199,6 +203,9 @@ impl DplParser {
                             element.set_reverse_print(true);
                         }
                     }
+                }
+                b't' if matches!(line.get(1), Some(b'D' | b'W' | b'M' | b'Y')) => {
+                    clock.adjust(line[1], &line[2..])?
                 }
                 b'Q' => {
                     trace.quantity("1", std::str::from_utf8(&line[1..]).unwrap_or(""), 99999);
@@ -299,6 +306,7 @@ fn parse_record(
     state: &mut DplState,
     elements: &mut Vec<LabelElement>,
     line: &[u8],
+    clock: &super::clock::Clock,
 ) -> Result<(), String> {
     let header_len = if line.get(1) == Some(&b'W') { 17 } else { 15 };
     if line.len() < header_len {
@@ -327,15 +335,23 @@ fn parse_record(
         ..Default::default()
     };
     let data_start = counted_header_len(line).map_or(header_len, |length| length + 4);
+    let data = line
+        .get(data_start..)
+        .ok_or("DPL record missing byte count")?;
+    let expanded;
+    let rest = if data_start == header_len && !matches!(b, b'X' | b'Y') {
+        expanded = clock.expand(data);
+        expanded.as_ref()
+    } else {
+        data
+    };
     let ctx = RecordCtx {
         orientation,
         c: line[2 + shift],
         d: line[3 + shift],
         eee,
         position,
-        rest: line
-            .get(data_start..)
-            .ok_or("DPL record missing byte count")?,
+        rest,
     };
     let start = elements.len();
     parse_field(state, elements, ctx, line)?;

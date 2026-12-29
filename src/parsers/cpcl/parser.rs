@@ -261,6 +261,7 @@ impl CpclParser {
         trace: &mut crate::job::Trace,
     ) -> Result<Vec<LabelInfo>, String> {
         let mut lines = CpclLines::new(cpcl_data);
+        let mut clock = super::clock::Clock(trace.timestamp());
         let mut labels = Vec::new();
         let mut settings = Persistent {
             width_mm: None,
@@ -363,6 +364,7 @@ impl CpclParser {
                     artwork::image_mode(&mut next, args.trim());
                 }
                 if utility.eq_ignore_ascii_case("U1") {
+                    clock.set(cmd, args);
                     next.layout_setting(
                         &cmd.to_ascii_uppercase(),
                         &args.split_whitespace().collect::<Vec<_>>(),
@@ -379,11 +381,18 @@ impl CpclParser {
 
             // The trimmed whitespace is valid UTF-8. Align the raw view so
             // TEXT can decode its original bytes after the ASCII command.
+            if s.height_raw.is_none() {
+                let (command, args) = next_token(line);
+                clock.set(command, args);
+            }
             let raw = &raw[text.len() - line.len()..];
-            let expanded = lines.coordinates.expand(raw);
-            let line = match &expanded {
-                std::borrow::Cow::Borrowed(_) => std::borrow::Cow::Borrowed(line),
-                std::borrow::Cow::Owned(bytes) => String::from_utf8_lossy(bytes),
+            let dated = clock.expand(raw);
+            let expanded = lines.coordinates.expand(&dated);
+            let line = match (&dated, &expanded) {
+                (std::borrow::Cow::Borrowed(_), std::borrow::Cow::Borrowed(_)) => {
+                    std::borrow::Cow::Borrowed(line)
+                }
+                _ => String::from_utf8_lossy(&expanded),
             };
             match parse_line(s, &line, &expanded, &mut lines) {
                 Ok(Flow::Continue) => {}
