@@ -190,7 +190,13 @@ pub fn prepare_with_integrity_and_copies(
     target: &AnalysisTarget,
     copies: CopyPolicy,
 ) -> Result<VerifiedJob, IntegrityError> {
-    verify(bytes, options, target, copies, false)
+    verify(bytes, options, target, copies, Check::Integrity)
+}
+
+pub(super) enum Check {
+    Integrity,
+    Quality,
+    Fields,
 }
 
 pub(super) fn verify(
@@ -198,10 +204,11 @@ pub(super) fn verify(
     options: &JobOptions,
     target: &AnalysisTarget,
     copies: CopyPolicy,
-    verify_quality: bool,
+    check: Check,
 ) -> Result<VerifiedJob, IntegrityError> {
     let mut trace = Trace {
-        verify_quality,
+        verify_quality: !matches!(check, Check::Integrity),
+        track_fields: matches!(check, Check::Fields),
         quantities: quantity::Quantities::new(copies),
         verify_integrity: true,
         ..Trace::active()

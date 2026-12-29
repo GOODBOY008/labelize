@@ -333,7 +333,7 @@ pub(super) fn analyze(
         let vector = target.output.mode == OutputMode::Vector;
         let mut review = trace
             .verify_quality
-            .then(|| coverage::composition::Review::new(&mut work));
+            .then(|| coverage::composition::Review::new(&mut work, trace.track_fields));
         coverage::inspect(
             source.label(),
             &drawer,

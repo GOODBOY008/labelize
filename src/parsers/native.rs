@@ -15,7 +15,7 @@ pub use bounds::Bounds;
 pub use commands::{Command, Symbol};
 pub use fonts::{ResidentFont, TextExtent};
 pub use media::{Media, PageCommands};
-pub use writer::TemplateWriter;
+pub use writer::{Align, TemplateWriter, ZplText};
 use Barcode::*;
 use FieldOrientation::*;
 

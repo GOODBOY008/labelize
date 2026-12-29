@@ -49,6 +49,14 @@ pub(crate) struct Proof {
     pub checked: usize,
     pub margins: usize,
     pub impacts: Vec<Impact>,
+    pub placements: Vec<Placement>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Placement {
+    pub element: usize,
+    pub bounds: [i64; 4],
+    pub quiet: Option<[i64; 4]>,
 }
 
 /// Work is bounded across copies as well as within a page. Masks use one
@@ -159,6 +167,7 @@ pub(crate) struct Review<'a> {
     candidates: Vec<Candidate>,
     probes: Vec<Probe>,
     proof: Proof,
+    track_fields: bool,
 }
 
 // Linear symbols need margins only on the scanning axis. The QR encoder
@@ -206,12 +215,13 @@ fn geometry(item: &LabelElement) -> (&'static str, [i64; 4], i64) {
 }
 
 impl<'a> Review<'a> {
-    pub(crate) fn new(work: &'a mut Work) -> Self {
+    pub(crate) fn new(work: &'a mut Work, track_fields: bool) -> Self {
         Self {
             work,
             candidates: Vec::new(),
             probes: Vec::new(),
             proof: Proof::default(),
+            track_fields,
         }
     }
 
@@ -251,6 +261,18 @@ impl<'a> Review<'a> {
             dark
         };
         Ok(BitmapExtent { bounds, ink: dark })
+    }
+
+    pub(super) fn text(&mut self, element: usize, ink: &Ink) -> Result<(), LabelizeError> {
+        if self.track_fields && (ink.inside || ink.outside) && !ink.uncertain {
+            self.work.charge(0, 0, 1)?;
+            self.proof.placements.push(Placement {
+                element,
+                bounds: ink.page.physical(ink.bounds),
+                quiet: None,
+            });
+        }
+        Ok(())
     }
 
     pub(super) fn extent(
@@ -335,10 +357,6 @@ impl<'a> Review<'a> {
             y + i64::from(height) - pad,
         ];
         self.work.charge(u64::from(w) * u64::from(h), 0, 1)?;
-        let Some(visible) = intersect(local, [0, 0, page.width, page.height]) else {
-            return Ok(());
-        };
-        self.proof.margins += usize::from(margins != [0; 4]);
         if item
             .position()
             .is_some_and(|p| p.transform == FieldTransform::MirrorX)
@@ -354,6 +372,24 @@ impl<'a> Review<'a> {
             Rotation::Rotated180 => 2,
             Rotation::Rotated270 => 3,
         });
+        let bounds = page.physical(local);
+        let zone = page.physical([
+            local[0] - margins[0],
+            local[1] - margins[1],
+            local[2] + margins[2],
+            local[3] + margins[3],
+        ]);
+        if self.track_fields && rotation.is_some() {
+            self.proof.placements.push(Placement {
+                element,
+                bounds,
+                quiet: Some(zone),
+            });
+        }
+        let Some(visible) = intersect(local, [0, 0, page.width, page.height]) else {
+            return Ok(());
+        };
+        self.proof.margins += usize::from(margins != [0; 4]);
         let mut probe = Probe {
             page,
             light_strokes: Vec::new(),
@@ -361,13 +397,8 @@ impl<'a> Review<'a> {
             symbology,
             caption: rotation.is_none(),
             reverse: needs_inversion(item),
-            bounds: page.physical(local),
-            zone: page.physical([
-                local[0] - margins[0],
-                local[1] - margins[1],
-                local[2] + margins[2],
-                local[3] + margins[3],
-            ]),
+            bounds,
+            zone,
             visible: page.physical(visible),
             bits: vec![0; area(visible).div_ceil(64) as usize],
         };

@@ -409,7 +409,11 @@ impl EplParser {
             }
 
             if line.starts_with('A') {
+                let start = current_elements.len();
                 parse_epl_text(line, ref_x, ref_y, dpmm, &settings, &mut current_elements)?;
+                if trace.track_fields {
+                    trace.remember(results.len(), start..current_elements.len());
+                }
                 cursor = next_cursor;
                 continue;
             }

@@ -192,8 +192,11 @@ impl DplParser {
                         .map_err(|e| format!("DPL record {record_no}: {e}"))?;
                     // The remaining record types are barcodes, including
                     // W extensions, counted fields and PDF417.
-                    if !matches!(line[1], b'0'..=b'9' | b'X' | b'Y') {
+                    let barcode = !matches!(line[1], b'0'..=b'9' | b'X' | b'Y');
+                    if barcode || trace.track_fields {
                         trace.remember(labels.len(), start..elements.len());
+                    }
+                    if barcode {
                         trace.barcode_result(elements.len() > start);
                     }
                     if state.xor {

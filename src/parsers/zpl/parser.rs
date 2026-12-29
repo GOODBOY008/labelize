@@ -310,6 +310,12 @@ impl ZplParser {
                 }
                 if trace.verify_quality && upper.starts_with("^B") && !upper.starts_with("^BY") {
                     symbol_start = Some(start);
+                } else if trace.track_fields
+                    && (upper.starts_with("^FD") || upper.starts_with("^FV"))
+                {
+                    // Capture standalone text and human-readable variables without
+                    // shortening a barcode span that already began at its command.
+                    symbol_start.get_or_insert(start);
                 }
                 if upper.starts_with("^B7") {
                     fields.start = Some(start);

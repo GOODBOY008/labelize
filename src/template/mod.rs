@@ -7,16 +7,20 @@ pub(crate) mod barcode;
 mod expression;
 mod native;
 pub(crate) use native::{native_encoding, native_sample};
+mod origin;
 #[cfg(feature = "template-json")]
 mod request;
 mod zpl;
 use barcode::*;
 use expression::Expression;
+pub use expression::{encode_expression, ExpressionPart};
+pub use origin::{Binding, BoundField, FieldOrigin, FieldProblem, FieldRole, FieldSource};
 #[cfg(feature = "template-json")]
 pub use request::{
     fill_json_job, fill_json_request, FilledTemplateJob, TemplateRequestError,
     MAX_TEMPLATE_OUTPUT_BYTES, MAX_TEMPLATE_REQUEST_BYTES,
 };
+pub(crate) use zpl::marker;
 
 /// One input record. Identifiers such as order numbers retain their leading zeros.
 pub type TemplateValues = BTreeMap<String, String>;
@@ -66,6 +70,7 @@ enum Encoder {
 
 #[derive(Debug)]
 struct Slot {
+    origin: FieldOrigin,
     range: Range<usize>,
     usage: TemplateUse,
     expr: Expression,
@@ -105,6 +110,7 @@ impl Slot {
 /// An immutable, reusable printer template. Parsing and field discovery happen once.
 #[derive(Debug)]
 pub struct PrintTemplate {
+    start: usize,
     body: Vec<u8>,
     slots: Vec<Slot>,
     fields: Vec<TemplateField>,
@@ -143,7 +149,7 @@ impl fmt::Display for FillError {
 impl PrintTemplate {
     /// Load ZPL field markers or a Studio `LABELIZE-TPL/1` directory.
     pub fn load(language: Language, bytes: &[u8]) -> Result<Self, LabelizeError> {
-        let (body, slots) = match language {
+        let (start, slots) = match language {
             Language::Zpl => zpl::load(bytes),
             _ => native::load(language, bytes),
         }
@@ -168,7 +174,8 @@ impl PrintTemplate {
             }
         }
         Ok(Self {
-            body,
+            start,
+            body: bytes.to_vec(),
             slots,
             fields,
         })
@@ -194,12 +201,23 @@ impl PrintTemplate {
     }
 
     fn fill_job(&self, values: &TemplateValues, mode: FillMode) -> Result<Vec<u8>, FillError> {
-        let limit = match mode {
-            FillMode::CollectProblems => usize::MAX,
+        let (limit, fail_fast) = match mode {
+            FillMode::CollectProblems => (usize::MAX, false),
             #[cfg(feature = "template-json")]
-            FillMode::FailFast { max_bytes } => max_bytes,
+            FillMode::FailFast { max_bytes } => (max_bytes, true),
         };
-        let mut job = Vec::with_capacity(self.body.len().min(limit));
+        self.encode_job(values, limit, fail_fast, |_, _| {})
+    }
+
+    fn encode_job(
+        &self,
+        values: &TemplateValues,
+        limit: usize,
+        fail_fast: bool,
+        mut record: impl FnMut(usize, Option<Range<usize>>),
+    ) -> Result<Vec<u8>, FillError> {
+        let body = &self.body[self.start..];
+        let mut job = Vec::with_capacity(body.len().min(limit));
         let mut append = |chunk: &[u8]| {
             if chunk.len() > limit - job.len() {
                 return Err(FillError::TooLarge);
@@ -211,29 +229,31 @@ impl PrintTemplate {
                 job.reserve_exact(next - job.len());
             }
             job.extend_from_slice(chunk);
-            Ok(())
+            Ok(end - chunk.len()..end)
         };
         let mut problems = Vec::new();
         let mut cursor = 0;
-        for slot in &self.slots {
+        for (index, slot) in self.slots.iter().enumerate() {
             match slot.encode(values) {
                 Ok(data) if problems.is_empty() => {
-                    append(&self.body[cursor..slot.range.start])?;
-                    append(&data)?;
+                    append(&body[cursor..slot.range.start])?;
+                    record(index, Some(append(&data)?));
                 }
                 Ok(_) => {}
-                Err(problem) => match mode {
-                    FillMode::CollectProblems => problems.push(problem),
-                    #[cfg(feature = "template-json")]
-                    FillMode::FailFast { .. } => return Err(FillError::Fields(vec![problem])),
-                },
+                Err(problem) => {
+                    if fail_fast {
+                        return Err(FillError::Fields(vec![problem]));
+                    }
+                    record(index, None);
+                    problems.push(problem);
+                }
             }
             cursor = slot.range.end;
         }
         if !problems.is_empty() {
             return Err(FillError::Fields(problems));
         }
-        append(&self.body[cursor..])?;
+        append(&body[cursor..])?;
         Ok(job)
     }
 }
