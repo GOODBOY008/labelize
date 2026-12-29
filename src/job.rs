@@ -28,7 +28,7 @@ mod integrity;
 mod quality;
 mod quantity;
 pub(crate) use integrity::PrintPlan;
-pub use quality::{prepare_with_quality, CheckedJob, QualityPage, QualityReport};
+pub use quality::{prepare_with_quality, CheckedJob, QualityFinding, QualityPage, QualityReport};
 pub use quantity::{Batch, CopyPolicy};
 use std::sync::Arc;
 mod report;
@@ -218,6 +218,7 @@ pub struct PreparedPage {
     pub copies: usize,
     source_bytes: Option<Range<usize>>,
     omissions: Vec<BarcodeOmission>,
+    quality: Arc<[QualityFinding]>,
     geometry: PageGeometry,
     label: Arc<LabelInfo>,
     batch: Batch,
@@ -302,6 +303,7 @@ pub(crate) struct PageTrace {
     /// One-based printable format for parsers with an explicit print plan.
     pub format: usize,
     pub omitted_pdf417: Vec<BarcodeOmission>,
+    pub quality: Vec<QualityFinding>,
     pub width_inherited: bool,
     pub height_inherited: bool,
     pub copy: usize,
@@ -315,6 +317,7 @@ pub(crate) struct Trace {
     pub enabled: bool,
     pub detailed_preview: bool,
     pub verify_integrity: bool,
+    pub verify_quality: bool,
     pub parsed_pages: Option<usize>,
     // A barcode command may be accepted but produce no element. Keep only
     // the first unresolved field in the current printer buffer.
@@ -572,6 +575,7 @@ fn prepare_traced(
             batch,
             source_bytes: meta.source_bytes,
             omissions: meta.omitted_pdf417,
+            quality: meta.quality.into(),
             diagnostics: meta.diagnostics,
             geometry,
             label: Arc::new(label),

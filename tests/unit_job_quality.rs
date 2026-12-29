@@ -83,3 +83,65 @@ fn unreviewable_or_incomplete_jobs_never_produce_a_checked_prefix() {
     .unwrap_err();
     assert_eq!(tail.error.code, "job.incomplete");
 }
+
+#[test]
+fn epl_options_distinguish_presentation_from_payload_and_ignored_device_settings() {
+    use labelize::job::QualityFinding;
+    let target = AnalysisTarget::default();
+    let review = |job: &[u8]| prepare_with_quality(job, &fixed(), &target, CopyPolicy::Declared);
+    for (token, reason) in [
+        ("D,vh3", "datamatrix.inverse"),
+        ("Q,m1s4eHiA", "qr.model"),
+        ("P,f0x2y4w300", "pdf417.print_box"),
+        ("P,f1x2y4", "pdf417.center"),
+    ] {
+        let b = format!("b10,10,{token},\"123\"");
+        let job = format!("N\r\nLO0,0,1,1\r\n   {b}\r\nP2\r\n");
+        let checked = review(job.as_bytes()).unwrap();
+        assert_eq!(checked.quality().warnings, 2, "{token}: {checked:?}");
+        assert_eq!(checked.verified().layout().summary.warnings, 0);
+        for p in &checked.quality().pages {
+            let [QualityFinding::CommandApproximate {
+                element: 2,
+                bytes,
+                reason: got,
+            }] = &p.findings[..]
+            else {
+                panic!("{p:?}")
+            };
+            assert_eq!(*got, reason);
+            assert_eq!(&job[bytes.clone()], b);
+        }
+    }
+    for token in ["A,m", "A,fd4", "Q,iM", "Q,D01", "M,m6", "A,d999", "D,z1"] {
+        let line = format!("b30,30,{token},\"123\"");
+        let job = format!("N\nLO2,3,4,5\nP1\nN\n{line}\nP1\n");
+        let e = review(job.as_bytes()).unwrap_err();
+        assert_eq!(e.error.code, "job.invalid");
+        assert_eq!(e.error.page, Some(2));
+        assert_eq!(&job[e.error.bytes.unwrap()], line);
+    }
+    let job = b"N\nb8,8,D,v,\"1\"\nN\nS3\nb30,30,Q,m2s3eMiA,\"X\"\nP1\n";
+    assert_eq!(review(job).unwrap().quality().warnings, 0);
+    let data = b"\nb1,1,D,v,\"123\"\n";
+    let mut job = format!("N\nGW0,0,{},1,", data.len()).into_bytes();
+    job.extend_from_slice(data);
+    job.extend_from_slice(b"\nP1\n");
+    assert_eq!(review(&job).unwrap().quality().warnings, 0);
+}
+
+#[test]
+fn approximation_details_share_the_job_budget_across_copies_and_layout() {
+    for (bytes, slots, budget) in [
+        (&b"N\nb10,10,D,v,\"123\"\nP2\n"[..], 2, 512),
+        (&b"N\nLO501,20,10,10\nb10,10,D,v,\"123\"\nP1\n"[..], 1, 4096),
+    ] {
+        let target = AnalysisTarget {
+            max_details: slots,
+            detail_bytes: budget,
+            ..Default::default()
+        };
+        let err = prepare_with_quality(bytes, &fixed(), &target, CopyPolicy::Declared).unwrap_err();
+        assert_eq!(err.error.code, "limit.exceeded");
+    }
+}
