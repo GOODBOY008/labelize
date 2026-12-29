@@ -6,6 +6,7 @@ use std::{collections::BTreeMap, fmt, ops::Range};
 pub(crate) mod barcode;
 mod expression;
 mod native;
+pub(crate) use native::{native_encoding, native_sample};
 #[cfg(feature = "template-json")]
 mod request;
 mod zpl;

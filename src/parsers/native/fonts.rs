@@ -208,6 +208,8 @@ impl ResidentFont {
             Language::Zpl => return Err(error("Use an explicit ZPL font field")),
         };
         Ok(Command {
+            target: self.target,
+            base_kind: "text",
             head,
             tail,
             codec: codec.into(),

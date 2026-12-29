@@ -5,6 +5,7 @@ mod bounds;
 mod commands;
 mod fonts;
 mod media;
+mod writer;
 use super::retail::Retail;
 use crate::drawers::renderer::field_anchor;
 use crate::elements::{barcode_qr::QrErrorCorrectionLevel, field_orientation::FieldOrientation};
@@ -14,6 +15,7 @@ pub use bounds::Bounds;
 pub use commands::{Command, Symbol};
 pub use fonts::{ResidentFont, TextExtent};
 pub use media::{Media, PageCommands};
+pub use writer::TemplateWriter;
 use Barcode::*;
 use FieldOrientation::*;
 
@@ -51,7 +53,7 @@ pub struct InkBox {
 }
 
 /// Native template targets use whole dots at the 203 or 300 dpi class.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Target {
     language: Language,
     dpmm: u32,
