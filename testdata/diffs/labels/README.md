@@ -22,7 +22,7 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [canadapost.zpl](../../labels/canadapost.zpl) | PASS | 1.661349% | 5.00% | 813x1626 | [813x1626](../../labels/canadapost.png) | [Pair](zpl/canadapost.png) · [Mask](zpl/canadapost_diff.png) |
 | [cjlogistics.zpl](../../labels/cjlogistics.zpl) | PASS | 1.665055% | 3.00% | 813x1626 | [813x1626](../../labels/cjlogistics.png) | [Pair](zpl/cjlogistics.png) · [Mask](zpl/cjlogistics_diff.png) |
 | [colissimo.zpl](../../labels/colissimo.zpl) | PASS | 1.897139% | 4.50% | 813x1626 | [813x1626](../../labels/colissimo.png) | [Pair](zpl/colissimo.png) · [Mask](zpl/colissimo_diff.png) |
-| [correiosbr.zpl](../../labels/correiosbr.zpl) | PASS | 3.466728% | 3.70% | 813x1626 | [813x1626](../../labels/correiosbr.png) | [Pair](zpl/correiosbr.png) · [Mask](zpl/correiosbr_diff.png) |
+| [correiosbr.zpl](../../labels/correiosbr.zpl) | PASS | 3.468166% | 3.70% | 813x1626 | [813x1626](../../labels/correiosbr.png) | [Pair](zpl/correiosbr.png) · [Mask](zpl/correiosbr_diff.png) |
 | [correos.zpl](../../labels/correos.zpl) | PASS | 1.607942% | 5.00% | 813x1626 | [813x1626](../../labels/correos.png) | [Pair](zpl/correos.png) · [Mask](zpl/correos_diff.png) |
 | [dbs.zpl](../../labels/dbs.zpl) | PASS | 1.794184% | 5.00% | 813x1626 | [813x1626](../../labels/dbs.png) | [Pair](zpl/dbs.png) · [Mask](zpl/dbs_diff.png) |
 | [dbschenker.zpl](../../labels/dbschenker.zpl) | PASS | 1.862568% | 5.50% | 813x1626 | [813x1626](../../labels/dbschenker.png) | [Pair](zpl/dbschenker.png) · [Mask](zpl/dbschenker_diff.png) |
@@ -39,7 +39,7 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [fedex_express.zpl](../../labels/fedex_express.zpl) | PASS | 2.874189% | 7.00% | 813x1626 | [813x1626](../../labels/fedex_express.png) | [Pair](zpl/fedex_express.png) · [Mask](zpl/fedex_express_diff.png) |
 | [fedex_ground.zpl](../../labels/fedex_ground.zpl) | PASS | 2.122868% | 6.00% | 813x1626 | [813x1626](../../labels/fedex_ground.png) | [Pair](zpl/fedex_ground.png) · [Mask](zpl/fedex_ground_diff.png) |
 | [glscz.zpl](../../labels/glscz.zpl) | PASS | 1.622769% | 3.50% | 813x1626 | [813x1626](../../labels/glscz.png) | [Pair](zpl/glscz.png) · [Mask](zpl/glscz_diff.png) |
-| [glsdk_return.zpl](../../labels/glsdk_return.zpl) | PASS | 2.140040% | 5.50% | 813x1626 | [813x1626](../../labels/glsdk_return.png) | [Pair](zpl/glsdk_return.png) · [Mask](zpl/glsdk_return_diff.png) |
+| [glsdk_return.zpl](../../labels/glsdk_return.zpl) | PASS | 2.143671% | 5.50% | 813x1626 | [813x1626](../../labels/glsdk_return.png) | [Pair](zpl/glsdk_return.png) · [Mask](zpl/glsdk_return_diff.png) |
 | [icapaket.zpl](../../labels/icapaket.zpl) | PASS | 2.523492% | 5.50% | 813x1626 | [813x1626](../../labels/icapaket.png) | [Pair](zpl/icapaket.png) · [Mask](zpl/icapaket_diff.png) |
 | [inpost.zpl](../../labels/inpost.zpl) | PASS | 1.779509% | 5.50% | 813x1626 | [813x1626](../../labels/inpost.png) | [Pair](zpl/inpost.png) · [Mask](zpl/inpost_diff.png) |
 | [jcpenney.zpl](../../labels/jcpenney.zpl) | PASS | 2.032622% | 6.00% | 813x1626 | [813x1626](../../labels/jcpenney.png) | [Pair](zpl/jcpenney.png) · [Mask](zpl/jcpenney_diff.png) |
@@ -54,7 +54,7 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [posteit.zpl](../../labels/posteit.zpl) | PASS | 2.269017% | 2.50% | 813x1626 | [813x1626](../../labels/posteit.png) | [Pair](zpl/posteit.png) · [Mask](zpl/posteit_diff.png) |
 | [posten.zpl](../../labels/posten.zpl) | PASS | 0.610467% | 3.00% | 813x1626 | [813x1626](../../labels/posten.png) | [Pair](zpl/posten.png) · [Mask](zpl/posten_diff.png) |
 | [postnl.zpl](../../labels/postnl.zpl) | PASS | 1.580861% | 5.00% | 813x1626 | [813x1626](../../labels/postnl.png) | [Pair](zpl/postnl.png) · [Mask](zpl/postnl_diff.png) |
-| [purolator.zpl](../../labels/purolator.zpl) | PASS | 1.782156% | 4.00% | 813x1626 | [813x1626](../../labels/purolator.png) | [Pair](zpl/purolator.png) · [Mask](zpl/purolator_diff.png) |
+| [purolator.zpl](../../labels/purolator.zpl) | PASS | 1.436300% | 4.00% | 813x1626 | [813x1626](../../labels/purolator.png) | [Pair](zpl/purolator.png) · [Mask](zpl/purolator_diff.png) |
 | [royalmail.zpl](../../labels/royalmail.zpl) | PASS | 1.397645% | 4.50% | 813x1626 | [813x1626](../../labels/royalmail.png) | [Pair](zpl/royalmail.png) · [Mask](zpl/royalmail_diff.png) |
 | [seur.zpl](../../labels/seur.zpl) | PASS | 1.564219% | 4.50% | 813x1626 | [813x1626](../../labels/seur.png) | [Pair](zpl/seur.png) · [Mask](zpl/seur_diff.png) |
 | [shipping_sheet_demo.zpl](../../labels/shipping_sheet_demo.zpl) | PASS | 1.646068% | 2.00% | 813x1626 | [813x1626](../../labels/shipping_sheet_demo.png) | [Pair](zpl/shipping_sheet_demo.png) · [Mask](zpl/shipping_sheet_demo_diff.png) |
