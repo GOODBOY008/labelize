@@ -419,6 +419,7 @@ Serve Options:
   --printer-dpmm <N>    Network printer dots per mm: 6, 8, 12, or 24 [default: 8]
   --printer-width <MM>  Media width for jobs that declare none [default: 102]
   --printer-height <MM> Media height for jobs that declare none [default: 152]
+  --printer-declared-copies  Expand EPL, TSPL, CPCL and DPL copies [default: off]
   --printer-history <N> Maximum recent labels within a 128 MiB history budget [default: 50]
 ```
 
