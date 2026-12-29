@@ -166,7 +166,7 @@ dependencies = [
  "num-traits",
  "pastey",
  "rayon",
- "thiserror 2.0.21",
+ "thiserror 2.0.24",
  "v_frame",
  "y4m",
 ]
@@ -527,9 +527,9 @@ dependencies = [
 
 [[package]]
 name = "datamatrix"
-version = "0.4.0"
+version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f14d845ef277a5433b63b957c9c299ed093ffa45fb56eb1cf2386ed5789898b8"
+checksum = "d1a8c379011e820125c0106245edc8cbe6f7fcc14dc33eebbe7daf762ecf7e08"
 dependencies = [
  "arrayvec",
  "flagset",
@@ -1056,7 +1056,7 @@ dependencies = [
  "base64 0.23.1",
  "bwipp-rs",
  "chrono",
- "datamatrix 0.4.0",
+ "datamatrix 0.4.1",
  "encoding_rs",
  "flate2",
  "image",
@@ -1068,7 +1068,7 @@ dependencies = [
  "qrcode 0.15.0",
  "rustybuzz",
  "rxing",
- "thiserror 2.0.21",
+ "thiserror 2.0.24",
  "tiny-skia",
  "unicode-bidi",
  "unicode-normalization",
@@ -1153,7 +1153,7 @@ dependencies = [
  "rayon",
  "sha2",
  "stringprep",
- "thiserror 2.0.21",
+ "thiserror 2.0.24",
  "weezl 0.2.1",
 ]
 
@@ -1663,7 +1663,7 @@ dependencies = [
  "rand 0.9.5",
  "rand_chacha",
  "simd_helpers",
- "thiserror 2.0.21",
+ "thiserror 2.0.24",
  "v_frame",
  "wasm-bindgen",
 ]
@@ -1848,7 +1848,7 @@ dependencies = [
  "num",
  "once_cell",
  "regex",
- "thiserror 2.0.21",
+ "thiserror 2.0.24",
  "unicode-segmentation",
 ]
 
@@ -2074,11 +2074,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.21"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
+checksum = "c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6"
 dependencies = [
- "thiserror-impl 2.0.21",
+ "thiserror-impl 2.0.24",
 ]
 
 [[package]]
@@ -2094,9 +2094,9 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.21"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
+checksum = "a34eeede7ab47a68da2c8682932c532f95f05d48040854615b1abea0beb3f2a1"
 dependencies = [
  "proc-macro2",
  "quote",

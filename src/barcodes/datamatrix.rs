@@ -132,16 +132,19 @@ fn zpl_c40_words(bytes: &[u8], auto: &DataMatrix) -> Option<Vec<u8>> {
     {
         return None;
     }
-    let (mut words, _) = datamatrix::data::encode_data(
-        &[Segment::Data(bytes)],
-        &auto.size.into(),
+    let data = [Segment::Data(bytes)];
+    let symbols = auto.size.into();
+    // The planner can prepend ASCII even when C40 fits the selected symbol.
+    // Retry with C40 alone to keep the reference's starting mode.
+    let mut words = [
         EncodationType::Ascii | EncodationType::C40,
-        false,
-    )
-    .ok()?;
-    if words.first() != Some(&C40) {
-        return None;
-    }
+        EncodationType::C40.into(),
+    ]
+    .into_iter()
+    .find_map(|modes| {
+        let (words, _) = datamatrix::data::encode_data(&data, &symbols, modes, false).ok()?;
+        (words.first() == Some(&C40)).then_some(words)
+    })?;
 
     // With two values left over, a C40 triplet can end with a nonprinting
     // shift before unlatching. Labelary uses Shift 1 (0), whereas the
