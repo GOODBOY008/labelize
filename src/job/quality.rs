@@ -49,7 +49,7 @@ pub enum QualityFinding {
 }
 
 impl PreparedPage {
-    fn command_range(&self, element: usize) -> Option<Range<usize>> {
+    pub(super) fn command_range(&self, element: usize) -> Option<Range<usize>> {
         self.commands
             .binary_search_by_key(&element, |c| c.0)
             .ok()
@@ -204,7 +204,16 @@ pub fn prepare_with_quality(
     target: &AnalysisTarget,
     copies: CopyPolicy,
 ) -> Result<CheckedJob, IntegrityError> {
-    let mut verified = verification::verify(bytes, options, target, copies, true)?;
+    checked(
+        verification::verify(bytes, options, target, copies, verification::Check::Quality)?,
+        target,
+    )
+}
+
+pub(super) fn checked(
+    mut verified: VerifiedJob,
+    target: &AnalysisTarget,
+) -> Result<CheckedJob, IntegrityError> {
     let proofs = std::mem::take(&mut verified.analyzed.proofs);
     let mut detail_left = verified.analyzed.detail_left;
     let integrity = verified.report();

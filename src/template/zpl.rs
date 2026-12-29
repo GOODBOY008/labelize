@@ -27,7 +27,7 @@ enum Format {
     Aztec,
 }
 
-pub(super) fn load(bytes: &[u8]) -> Result<(Vec<u8>, Vec<Slot>), String> {
+pub(super) fn load(bytes: &[u8]) -> Result<(usize, Vec<Slot>), String> {
     let source = std::str::from_utf8(bytes).map_err(|_| "Invalid UTF-8 in ZPL template")?;
     let mut slots = Vec::new();
     let mut cursor = 0;
@@ -45,6 +45,7 @@ pub(super) fn load(bytes: &[u8]) -> Result<(Vec<u8>, Vec<Slot>), String> {
         let (field, expr) = Field::parse(kind, field_line)
             .map_err(|err| format!("ZPL field {} ({kind}): {err}", slots.len() + 1))?;
         slots.push(Slot {
+            origin: super::FieldOrigin::default(),
             range: start..cursor + field_line.len(),
             usage: TemplateUse {
                 object: slots.len() + 1,
@@ -55,7 +56,7 @@ pub(super) fn load(bytes: &[u8]) -> Result<(Vec<u8>, Vec<Slot>), String> {
         });
         cursor = next;
     }
-    Ok((bytes.to_vec(), slots))
+    Ok((0, slots))
 }
 
 // Accept CR, LF, and CRLF. Returning byte offsets preserves the original
@@ -239,6 +240,51 @@ fn field_hex(data: &[u8], target: &mut Vec<u8>) {
     }
 }
 
+/// Inline markers and the reader share one grammar. Only the expression
+/// goes into the template. The sample is checked by the binding encoder.
+pub(crate) fn marker(
+    kind: &str,
+    command: &crate::native::Command,
+    expr: &str,
+    sample: &str,
+) -> Result<Vec<u8>, String> {
+    if command.tail != "^FS\n"
+        || !command.head.starts_with("^FO")
+        || command.head.contains(['\r', '\n', '~'])
+        || command.head.split('^').skip(1).any(|cmd| {
+            !matches!(
+                cmd.get(..2),
+                Some(
+                    "FO" | "FR"
+                        | "FB"
+                        | "A0"
+                        | "A@"
+                        | "BY"
+                        | "BC"
+                        | "B3"
+                        | "BE"
+                        | "B8"
+                        | "BU"
+                        | "B2"
+                        | "B7"
+                        | "BQ"
+                        | "BX"
+                        | "BO"
+                        | "FH"
+                        | "FD"
+                )
+            )
+        })
+        || kind.contains(['\r', '\n'])
+    {
+        return Err("Invalid ZPL field delimiters".into());
+    }
+    let line = format!("{}{expr}^FS", command.head);
+    let (field, _) = Field::parse(kind, &line)?;
+    field.encode(kind, sample)?;
+    Ok(format!("{MARKER}{kind}^FS\n{line}\n").into_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,9 +297,10 @@ mod tests {
     #[test]
     fn byte_ranges_leave_fixed_graphics_and_line_endings_untouched() {
         let bytes = b"^XA\r\n^FO0,0^GFA,1,1,1,FF^FS\r\n^FXLabelize field text^FS\r\n^A0N,2,2^FH^FD{{v}}^FS\r\n^FD{{unmarked}}^FS\r\n^XZ";
-        let (body, slots) = load(bytes).unwrap();
+        let (start, slots) = load(bytes).unwrap();
+        assert_eq!(start, 0);
         assert_eq!(slots.len(), 1);
-        let mut out = body;
+        let mut out = bytes[start..].to_vec();
         out.splice(
             slots[0].range.clone(),
             b"^A0N,2,2^FH^FDabc^FS".iter().copied(),

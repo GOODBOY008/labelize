@@ -146,7 +146,7 @@ pub(crate) fn native_sample(
     field.encode(kind, sample)
 }
 
-pub(super) fn load(language: Language, bytes: &[u8]) -> Result<(Vec<u8>, Vec<Slot>), String> {
+pub(super) fn load(language: Language, bytes: &[u8]) -> Result<(usize, Vec<Slot>), String> {
     let split = bytes
         .windows(2)
         .position(|w| w == b"\n\n")
@@ -200,6 +200,10 @@ pub(super) fn load(language: Language, bytes: &[u8]) -> Result<(Vec<u8>, Vec<Slo
         let expr = Expression::parse(&body[start..end])
             .map_err(|error| format!("Invalid field expression at line {line_number}: {error}"))?;
         slots.push(Slot {
+            origin: super::FieldOrigin {
+                object: Some(object),
+                expected: None,
+            },
             range: start..end,
             usage: TemplateUse {
                 object,
@@ -214,7 +218,7 @@ pub(super) fn load(language: Language, bytes: &[u8]) -> Result<(Vec<u8>, Vec<Slo
         });
         previous_end = end;
     }
-    Ok((body.to_vec(), slots))
+    Ok((split + 2, slots))
 }
 
 impl Field {
@@ -498,8 +502,10 @@ mod tests {
     fn binary_body_is_opaque_outside_declared_ranges() {
         let directory = b"LABELIZE-TPL/1 epl US-ASCII\n7 5 19 text epl -\n\n";
         let body = b"\x00\xff{{x}}{{v}}\r\n\xff\0";
-        let (fixed, slots) = load(Language::Epl, &[directory.as_slice(), body].concat()).unwrap();
-        assert_eq!(fixed, body);
+        let bytes = [directory.as_slice(), body].concat();
+        let (start, slots) = load(Language::Epl, &bytes).unwrap();
+        assert_eq!(start, directory.len());
+        assert_eq!(&bytes[start..], body);
         assert_eq!(slots.len(), 1);
         assert_eq!(slots[0].range, 7..12);
         assert_eq!(slots[0].usage.object, 19);

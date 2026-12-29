@@ -42,6 +42,14 @@ pub struct Command {
     pub parameters: String,
 }
 
+impl Command {
+    /// Field marker used for the main symbol or text. Caption markers
+    /// use the symbol name followed by "-caption".
+    pub fn kind(&self) -> &'static str {
+        self.base_kind
+    }
+}
+
 impl Barcode {
     pub fn encode(self, value: &str) -> Result<Symbol> {
         if value.is_empty() {
