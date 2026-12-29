@@ -61,6 +61,14 @@ cases! {
         golden_gd_thin_l: "gd_thin_l" => 1.0,
         golden_gd_thin_r: "gd_thin_r" => 1.0,
         golden_ge_ellipse: "ge_ellipse" => 2.0,
+        golden_graphic_anchors: "graphic_anchors" => 0.0,
+        golden_graphic_base64: "graphic_base64" => Fixed,
+        golden_graphic_curves: "graphic_curves" => 0.01,
+        golden_graphic_flags: "graphic_flags" => 0.0,
+        golden_graphic_recall_reverse: "graphic_recall_reverse" => Fixed,
+        golden_graphic_reverse: "graphic_reverse" => Fixed,
+        golden_graphic_rounding: "graphic_rounding" => 0.0,
+        golden_graphic_white_mask: "graphic_white_mask" => 0.0,
         golden_gs: "gs" => 2.0,
         golden_gs1_modes: "gs1_modes" => 1.00,
         _: "inpost_qr" => ReportOnly,
@@ -143,6 +151,8 @@ cases! {
         golden_zpl_spec_field_reverse: "zpl_spec_field_reverse" => Fixed,
     }
     Epl {
+        golden_epl_graphic_axes: "epl_graphic_axes" => Fixed,
+        golden_epl_graphic_files: "epl_graphic_files" => Fixed,
         golden_epl_spec_gw: "epl_spec_gw" => Fixed,
         golden_epl_spec_line_order: "epl_spec_line_order" => Fixed,
         golden_epl_text_cells: "epl_text_cells" => 0.0,
@@ -150,6 +160,9 @@ cases! {
         golden_epl_text_pages: "epl_text_pages" => 0.0,
     }
     Tspl {
+        golden_tspl_graphic_files: "tspl_graphic_files" => Fixed,
+        golden_tspl_graphic_mirror: "tspl_graphic_mirror" => Fixed,
+        golden_tspl_graphic_modes: "tspl_graphic_modes" => Fixed,
         golden_tspl_bitmap_hex: "tspl_bitmap_hex" => Fixed,
         golden_tspl_bitmap_manual: "tspl_bitmap_manual" => Fixed,
         golden_tspl_graphics: "tspl_graphics" => 0.01,
@@ -168,6 +181,11 @@ cases! {
         golden_tspl_text_styles: "tspl_text_styles" => 0.01,
     }
     Cpcl {
+        golden_cpcl_graphic_axes: "cpcl_graphic_axes" => Fixed,
+        golden_cpcl_graphic_layout: "cpcl_graphic_layout" => Fixed,
+        golden_cpcl_graphic_patterns: "cpcl_graphic_patterns" => Fixed,
+        golden_cpcl_graphic_pcx: "cpcl_graphic_pcx" => Fixed,
+        golden_cpcl_graphic_vertical: "cpcl_graphic_vertical" => Fixed,
         golden_cpcl_2d_graphics: "cpcl_2d_graphics" => 0.01,
         golden_cpcl_manual_examples: "cpcl_manual_examples" => Fixed,
         golden_cpcl_real_asset_tag: "cpcl_real_asset_tag" => Fixed,
@@ -184,6 +202,10 @@ cases! {
         golden_cpcl_text_pages: "cpcl_text_pages" => 0.0,
     }
     Dpl {
+        golden_dpl_graphic_circles: "dpl_graphic_circles" => Fixed,
+        golden_dpl_graphic_files: "dpl_graphic_files" => Fixed,
+        golden_dpl_graphic_paths: "dpl_graphic_paths" => Fixed,
+        golden_dpl_graphic_xor: "dpl_graphic_xor" => Fixed,
         golden_dpl_2d_graphics: "dpl_2d_graphics" => 0.01,
         golden_dpl_real_manual_component: "dpl_real_manual_component" => 13.0,
         golden_dpl_real_manual_order: "dpl_real_manual_order" => 7.0,

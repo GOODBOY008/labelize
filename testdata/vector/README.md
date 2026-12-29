@@ -8,6 +8,26 @@ probe and PDF structural baselines extend that coverage without changing the
 original images. They preserve the reviewed implementation; they are not new
 printer-vendor reference images.
 
+The graphics update based on `1a074db` replaces polygon approximations
+with shared cubic paths for circles, ellipses and rounded boxes. The
+`native-content` and `unit-tspl_graphics-001` cases cover the changes.
+The latter also paints paper in the overwrite bitmap. Its opaque black
+and white runs are PDF paths. The two scene snapshots and the PDFium
+snapshots for each affected case are local regression baselines.
+[Independent masks and Labelary captures](../../docs/TEST_CORPUS.md#graphics-and-image-fixtures)
+cover the printer jobs separately.
+
+The same update aligns solid PDF rectangle edges and their opaque
+masks. This prevents a one-device-pixel line in an erased region, as
+exercised by `dpl_graphic_xor`. The edge correction affects nine PDFium
+snapshots across seven cases (`labels-fedex-001`, `labels-bpost-001`,
+`labels-canadapost-001`, `labels-epl2_showcase-001`, `unit-tspl_real_probe_full-001`,
+`unit-tspl_graphics-001` and `unit-cpcl_manual_examples-001`).
+Compared with the same-scale scene, 3,022 of the 3,026 changed pixels
+moved closer in gray value. The remaining four are light edge samples
+on `bpost`. None switched to the wrong side of the ink threshold, and
+no existing decoded barcode was lost.
+
 The barcode caption update based on `15f15a8` refreshes the 1× and 3×
 PNG and PDFium snapshots for `labels-bpost-001` and `labels-canadapost-001`.
 Pixel changes are confined to the human-readable line under each barcode.
@@ -119,15 +139,16 @@ are written under ignored `output/vector-golden/`, with separate structure and
 visual JSON reports. Missing references fail; normal tests never bootstrap or
 replace them.
 
-On every PR, Linux runs the Rust visual goldens and CLI/HTTP tests. Windows
-exercises the release executable with the CLI and HTTP scripts. A separate
-Linux job checks PDF structure, searchability, negative controls and fixed
-visual snapshots.
+On every PR and push to `main` or `master`, Linux runs the Rust visual goldens
+and CLI/HTTP tests. The Windows build runs the CLI and HTTP scripts against
+the release executable it uploads. A separate Linux job checks PDF structure,
+searchability, negative controls and fixed visual snapshots.
 
-Pushes to `main` or `master` also run the full Windows test suite and check the
-complete PDF corpus in **both PDFium and Poppler**. The corpus audit checks
-barcode payloads and spatial agreement at 1x and 3x. CI uploads the verification
-reports and includes viewer images when the corpus audit fails.
+The full Windows Rust suite runs on pushes to `main` or `master` and on PRs
+that change [the CI workflow](../../.github/workflows/ci.yml). Branch pushes
+also check the complete PDF corpus in **both PDFium and Poppler**. The audit
+checks barcode payloads and spatial agreement at 1x and 3x. CI uploads the
+verification reports and includes viewer images when the corpus audit fails.
 
 ## Explicitly update a reviewed baseline
 

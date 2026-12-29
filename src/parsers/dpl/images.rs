@@ -1,12 +1,10 @@
 //! Volatile downloads in module D. The native 7-bit format is specified in
 //! "Image Loading" in the DPL Programmer's Manual (Figures 7-3 and 7-4).
 
+use crate::parsers::graphics;
 use std::collections::HashMap;
-use std::io::Cursor;
 
-use image::{codecs::bmp::BmpDecoder, DynamicImage, ImageDecoder};
-
-use crate::elements::graphic_field::{GraphicField, GraphicFieldFormat};
+use crate::elements::graphic_field::{GraphicField, GraphicFieldFormat, GraphicFieldMode};
 use crate::elements::label_position::LabelPosition;
 
 const MAX_PACKED_BYTES: usize = 2 * 1024 * 1024; // 16 Mi dots of monochrome artwork
@@ -44,6 +42,15 @@ impl ImageBank {
         }
     }
 
+    /// Account for generated masks and repeated downloads in the same job.
+    pub(super) fn reserve(&mut self, bytes: usize) -> Result<(), String> {
+        if self.stored_bytes + self.recalled_bytes + bytes > MAX_JOB_BYTES {
+            return Err("DPL images exceed job size limit".into());
+        }
+        self.recalled_bytes += bytes;
+        Ok(())
+    }
+
     pub(super) fn recall(
         &mut self,
         name: &str,
@@ -51,17 +58,14 @@ impl ImageBank {
         mx: u8,
         my: u8,
     ) -> Result<GraphicField, String> {
-        let image = self
+        let size = self
             .images
             .get(name)
-            .ok_or_else(|| format!("unresolved DPL image {name:?}"))?;
-        let size = self.recalled_bytes + image.data.len();
-        if self.stored_bytes + size > MAX_JOB_BYTES {
-            return Err("DPL images exceed job size limit".into());
-        }
-        let field = image.field(position, mx, my)?;
-        self.recalled_bytes = size;
-        Ok(field)
+            .ok_or_else(|| format!("unresolved DPL image {name:?}"))?
+            .data
+            .len();
+        self.reserve(size)?;
+        self.images[name].field(position, mx, my)
     }
 }
 
@@ -89,7 +93,7 @@ impl StoredImage {
             total_bytes: self.data.len() as i32,
             row_bytes: self.row_bytes as i32,
             data: self.data.clone(),
-            mode: Default::default(),
+            mode: GraphicFieldMode::Or,
             reverse_print: Default::default(),
             zero_bits_black: false,
         })
@@ -123,7 +127,37 @@ pub(super) fn download(input: &[u8]) -> Result<(&str, StoredImage, usize), crate
     let name = image_name(name)?;
     let (image, consumed) = match kind {
         b'F' => datamax_rows(payload)?,
-        b'b' if !ascii => bitmap(payload)?,
+        b'b' | b'B' | b'p' | b'P' if !ascii => {
+            let pcx = kind.eq_ignore_ascii_case(&b'p');
+            // A PCX file starts with 0x0a. Do not swallow that byte as
+            // part of a CRLF when the name uses a bare CR separator.
+            let file =
+                if pcx && !payload.starts_with(b"\n") && input[header.len()..].starts_with(b"\r\n")
+                {
+                    &input[header.len() + 1..]
+                } else {
+                    payload
+                };
+            let (image, consumed) = if pcx {
+                graphics::pcx(file)?
+            } else {
+                bitmap(file)?
+            };
+            if image.bits.len() > MAX_PACKED_BYTES {
+                return Err(crate::job::ScanError::Limit("DPL image exceeds size limit"));
+            }
+            let (w, h) = (image.width, image.height);
+            let image = if kind.is_ascii_uppercase() {
+                graphics::transform(image, 2, w, h)?
+            } else {
+                image
+            };
+            let stored = StoredImage {
+                row_bytes: image.row_bytes,
+                data: image.bits,
+            };
+            return Ok((name, stored, input.len() - file.len() + consumed));
+        }
         _ => return Err(format!("unsupported DPL image format {}", kind as char).into()),
     };
     Ok((name, image, input.len() - payload.len() + consumed))
@@ -198,7 +232,7 @@ fn datamax_rows(input: &[u8]) -> Result<(StoredImage, usize), crate::job::ScanEr
     Ok((StoredImage { row_bytes, data }, input.len() - rest.len()))
 }
 
-fn bitmap(input: &[u8]) -> Result<(StoredImage, usize), crate::job::ScanError> {
+fn bitmap(input: &[u8]) -> Result<(crate::reverse::InkBitmap, usize), crate::job::ScanError> {
     if !input.starts_with(b"BM") || input.len() < 6 {
         return Err("invalid DPL BMP header".into());
     }
@@ -206,29 +240,7 @@ fn bitmap(input: &[u8]) -> Result<(StoredImage, usize), crate::job::ScanError> {
     let payload = input.get(..size).ok_or(crate::job::ScanError::Truncated(
         "truncated DPL BMP download",
     ))?;
-    let decoder =
-        BmpDecoder::new(Cursor::new(payload)).map_err(|e| format!("invalid DPL BMP: {e}"))?;
-    let (w, h) = decoder.dimensions();
-    let (width, height) = (w as usize, h as usize);
-    let row_bytes = width.div_ceil(8);
-    if width == 0
-        || height == 0
-        || width > MAX_DIMENSION
-        || height > MAX_DIMENSION
-        || row_bytes * height > MAX_PACKED_BYTES
-    {
-        return Err(crate::job::ScanError::Limit("DPL image exceeds size limit"));
-    }
-    let pixels = DynamicImage::from_decoder(decoder)
-        .map_err(|e| format!("invalid DPL BMP: {e}"))?
-        .into_luma8();
-    let mut data = vec![0; row_bytes * height];
-    for (x, y, pixel) in pixels.enumerate_pixels() {
-        if pixel[0] < 128 {
-            data[y as usize * row_bytes + x as usize / 8] |= 0x80 >> (x % 8);
-        }
-    }
-    Ok((StoredImage { row_bytes, data }, size))
+    Ok((crate::reverse::packed_image(payload)?, size))
 }
 
 #[cfg(test)]

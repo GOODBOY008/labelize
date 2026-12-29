@@ -201,24 +201,18 @@
         ],
         "painted_text_runs": 0,
         "nonpainting_text_runs": 0,
-        "painted_paths": 5,
+        "painted_paths": 7,
         "curved_paths": 3,
-        "image_draws": 1,
+        "image_draws": 0,
         "inline_image_draws": 0,
         "path_segments": {
-          "c": 104,
-          "h": 150,
-          "l": 440,
-          "m": 150
+          "c": 24,
+          "h": 179,
+          "l": 527,
+          "m": 179
         },
         "fonts": [],
-        "images": [
-          {
-            "width": 32,
-            "height": 16,
-            "inline": false
-          }
-        ]
+        "images": []
       }
     ]
   },
@@ -367,7 +361,7 @@
         "image_draws": 0,
         "inline_image_draws": 0,
         "path_segments": {
-          "c": 64,
+          "c": 16,
           "h": 124,
           "l": 360,
           "m": 124

@@ -17,6 +17,8 @@
 //! misrendering; device-only commands are no-ops like the TSPL/CPCL
 //! frontends.
 
+mod artwork;
+
 use super::super::linear::LinearField;
 use super::images::{self, ImageBank, StoredImage};
 use super::linear;
@@ -151,6 +153,7 @@ impl DplParser {
                     trace.cursor.opened = Some(start);
                     in_format = true;
                     state.plain_zero = false;
+                    state.xor = false;
                     record_no = 0;
                 } else if in_format {
                     // System commands may not appear inside a format; treat
@@ -174,8 +177,14 @@ impl DplParser {
                 // Print records start with a rotation digit.
                 b'1'..=b'4' => {
                     record_no += 1;
+                    let start = elements.len();
                     parse_record(&mut state, &mut elements, line)
                         .map_err(|e| format!("DPL record {record_no}: {e}"))?;
+                    if state.xor {
+                        for element in &mut elements[start..] {
+                            element.set_reverse_print(true);
+                        }
+                    }
                 }
                 // X terminates without printing. The image is the same.
                 b'E' | b'e' | b'X' | b'x' => {
@@ -214,6 +223,7 @@ struct DplState {
     dpmm: f64,
     metric: bool,
     plain_zero: bool,
+    xor: bool,
     /// Column offset (`Cnnnn`) and row offset (`Rnnnn`), in units.
     column_offset: f64,
     row_offset: f64,
@@ -227,6 +237,7 @@ impl DplState {
             dpmm,
             metric: false,
             plain_zero: false,
+            xor: false,
             column_offset: 0.0,
             row_offset: 0.0,
         }
@@ -531,9 +542,9 @@ fn parse_units(field: &[u8]) -> Result<f64, String> {
 
 /// `X` records: the data field describes the object — `Lhhhvvv` /
 /// `lhhhhvvvv` lines, `Bhhhvvvbbbsss` / `bhhhhvvvvbbbbssss` boxes
-/// (dimensions in units), polygons and circles (unsupported).
+/// (dimensions in units), polygons and circles.
 fn parse_graphic(
-    state: &DplState,
+    state: &mut DplState,
     elements: &mut Vec<LabelElement>,
     ctx: &RecordCtx,
 ) -> Result<(), String> {
@@ -591,10 +602,24 @@ fn parse_graphic(
                 // rectangles. The renderer needs no language-specific box mode.
                 for (dx, dy, w, h) in [
                     (0, 0, width, horizontal),
-                    (0, height - horizontal, width, horizontal),
-                    (0, 0, vertical, height),
-                    (width - vertical, 0, vertical, height),
+                    (
+                        0,
+                        (height - horizontal).max(horizontal),
+                        width,
+                        horizontal.min(height - horizontal),
+                    ),
+                    (0, horizontal, vertical, height - horizontal - horizontal),
+                    (
+                        (width - vertical).max(vertical),
+                        horizontal,
+                        vertical.min(width - vertical),
+                        height - horizontal - horizontal,
+                    ),
                 ] {
+                    // Do not XOR an overlapping corner twice.
+                    if w <= 0 || h <= 0 {
+                        continue;
+                    }
                     let mut edge_position = ctx.position.clone();
                     edge_position.x = edge_position.x.saturating_add(dx);
                     edge_position.y = edge_position.y.saturating_add(dy);
@@ -621,8 +646,14 @@ fn parse_graphic(
             }));
             Ok(())
         }
-        b'P' => Err("DPL polygons are not supported".to_string()),
-        b'C' => Err("DPL circles are not supported".to_string()),
+        kind @ (b'P' | b'C') => {
+            let shape = artwork::shape(state, ctx, kind, dims.as_bytes())?;
+            if let LabelElement::GraphicField(mask) = &shape {
+                state.images.reserve(mask.data.len())?;
+            }
+            elements.push(shape);
+            Ok(())
+        }
         other => Err(format!("unknown DPL graphic kind {}", other as char)),
     }
 }
@@ -1121,6 +1152,7 @@ fn mult_char_to_dots(state: &DplState, ch: u8) -> i32 {
 fn parse_config(state: &mut DplState, line: &[u8]) -> Result<(), String> {
     let arg = String::from_utf8_lossy(&line[1..]).trim().to_string();
     match line[0] {
+        b'A' => state.xor = arg == "1",
         b'z' => state.plain_zero = true,
         b'm' => state.metric = true,
         b'n' => state.metric = false,
@@ -1137,8 +1169,7 @@ fn parse_config(state: &mut DplState, line: &[u8]) -> Result<(), String> {
         // Tnn is handled by the shared byte cursor.
         // Device behaviour / printer state with no drawable effect:
         // D (dot size), Q (quantity), speeds P/S/f/p, heat H, cut :/c,
-        // mirror M (not modeled per-field), format attribute A (XOR/
-        // transparent compositing), font attributes F, symbol set y,
+        // per-field mirror M, font attributes F, symbol set y,
         // counters + - ^, registers G, replacements U.
         _ => {}
     }

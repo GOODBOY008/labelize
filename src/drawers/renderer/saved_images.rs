@@ -1,4 +1,7 @@
-use super::{canvas_dots, BitmapRows, DrawerOptions, LabelElement, LabelInfo, Renderer, RgbaImage};
+use super::{
+    canvas_dots, BitmapRows, DrawerOptions, GraphicFieldMode, LabelElement, LabelInfo, Renderer,
+    RgbaImage,
+};
 use crate::elements::raster_label::RasterLabel;
 use crate::LabelizeError;
 use std::{collections::HashMap, rc::Rc};
@@ -41,8 +44,13 @@ impl SavedBitmap {
     }
 
     pub(super) fn draw_at_origin(&self, target: &mut RgbaImage, offset: i64) {
-        self.rows()
-            .draw(target, &Default::default(), (1, 1), offset, false);
+        self.rows().draw(
+            target,
+            &Default::default(),
+            (1, 1),
+            offset,
+            GraphicFieldMode::Or,
+        );
     }
 
     pub(super) fn draw(
@@ -57,7 +65,11 @@ impl SavedBitmap {
             &placement.position,
             (placement.magnification_x, placement.magnification_y),
             x_offset,
-            xor,
+            if xor {
+                GraphicFieldMode::Xor
+            } else {
+                GraphicFieldMode::Or
+            },
         );
     }
 }

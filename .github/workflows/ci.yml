@@ -17,8 +17,20 @@ jobs:
   check:
     name: Check
     runs-on: ubuntu-latest
+    outputs:
+      ci_changed: ${{ steps.workflow.outputs.changed }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Check for changes to this workflow
+        id: workflow
+        if: github.event_name == 'pull_request'
+        # The first parent of the PR merge commit is the base branch.
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- .github/workflows/ci.yml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Test release note generation
         run: python3 -B .github/skills/release-version/scripts/test_release_notes.py
       - uses: dtolnay/rust-toolchain@stable
@@ -28,15 +40,20 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    # Skip debug symbols for the many test binaries. Keep debug assertions
+    # enabled and reuse the same dependencies for the embedded job client.
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      # A cold build and the full font-character sweeps can exceed eight minutes.
+      # Each cargo test step includes compilation as well as execution.
       - name: Unit & integration tests
         run: cargo test --lib --test 'unit_*' --features skill,vector,playground -- --test-threads=4
-        timeout-minutes: 12
+        timeout-minutes: 20
       - name: Embedded job client without a server
         run: |
           cp Cargo.lock e2e/job/Cargo.lock
@@ -44,7 +61,7 @@ jobs:
           cargo run --manifest-path e2e/job/Cargo.toml --target-dir target --features vector
       - name: Golden diff regression
         run: cargo test --test 'e2e_*' --features vector -- --test-threads=4
-        timeout-minutes: 8
+        timeout-minutes: 15
       # CLI/HTTP process tests need the feature-gated binary.
       - name: CLI and HTTP output e2e
         run: cargo test --bin labelize --test e2e_cli_encode --test e2e_http_encode --test e2e_vector_output --test e2e_templates --test e2e_text_interfaces --test e2e_png_quality --test e2e_printer --features serve,vector -- --test-threads=4
@@ -144,60 +161,29 @@ jobs:
 
   test-windows:
     name: Test (Windows)
-    # PRs exercise the release binary in the Windows build matrix below.
-    if: github.event_name == 'push'
+    needs: check
+    # Exercise workflow changes before merge. All PRs still run the Windows
+    # release binary in the build matrix.
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.check.outputs.ci_changed == 'true') }}
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
-      # ── Rust tests ──────────────────────────────────────────────
-      # A cold vector build plus the complete font-character sweeps exceeds
-      # eight minutes on Windows; retain the full suite with a bounded budget.
+      # A cold MSVC build can take seven minutes before the font sweeps start.
       - name: Unit & integration tests
         run: cargo test --lib --test 'unit_*' --features skill,vector,playground -- --test-threads=4
-        timeout-minutes: 12
+        timeout-minutes: 20
       - name: Golden diff regression
         run: cargo test --test 'e2e_*' --features vector -- --test-threads=4
-        timeout-minutes: 8
+        timeout-minutes: 15
       - name: CLI and HTTP vector output e2e
         run: cargo test --locked --test e2e_vector_output --features serve,vector -- --test-threads=4
         timeout-minutes: 8
-
-      # ── Build binary for e2e scripts ────────────────────────────
-      - name: Build labelize binary
-        run: cargo build --release --features serve,vector
-
-      - name: Add labelize to PATH
-        shell: bash
-        run: echo "$(pwd)/target/release" >> "$GITHUB_PATH"
-
-      - name: Verify installation
-        shell: bash
-        run: labelize --version
-
-      # ── CLI E2E ─────────────────────────────────────────────────
-      - name: Run CLI E2E tests
-        shell: bash
-        run: bash e2e/cli/test_cli.sh
-
-      # ── HTTP E2E ────────────────────────────────────────────────
-      - name: Run HTTP E2E tests
-        shell: bash
-        run: bash e2e/http/test_http.sh
-
-      # ── Upload e2e outputs ──────────────────────────────────────
-      - name: Upload e2e outputs
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: e2e-windows-outputs
-          retention-days: 1
-          path: |
-            e2e/cli-output/
-            e2e/http-output/
 
   fmt:
     name: Format
@@ -246,7 +232,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --features serve,vector --target ${{ matrix.target }}
       - name: Exercise the Windows CLI and HTTP server
-        if: github.event_name == 'pull_request' && runner.os == 'Windows'
+        if: runner.os == 'Windows'
         timeout-minutes: 5
         shell: bash
         run: |
@@ -254,7 +240,7 @@ jobs:
           bash e2e/cli/test_cli.sh
           bash e2e/http/test_http.sh
       - name: Upload Windows CLI and HTTP outputs
-        if: always() && github.event_name == 'pull_request' && runner.os == 'Windows'
+        if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@v7
         with:
           name: e2e-windows-outputs

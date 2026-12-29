@@ -444,7 +444,7 @@ fn ge_renders_ring_and_fill() {
     let options = DrawerOptions {
         label_width_mm: 101.5,
         label_height_mm: 101.5,
-        // Pin the original binary dot at the inside edge of the ring.
+        // Count the requested stroke in binary printer dots.
         antialias: false,
         dpmm: 8,
         ..Default::default()
@@ -462,7 +462,12 @@ fn ge_renders_ring_and_fill() {
     };
     // ring: border 5px, hollow center
     let img = render("^XA^FO100,100^GE200,100,5^FS^XZ");
-    assert_eq!(img.get_pixel(105, 150)[0], 0, "ring left edge dark");
+    // The independent ge_ellipse reference has five dark dots at both
+    // side tangents. The first dot of the hole is paper.
+    for x in 99..=300 {
+        let ink = (100..105).contains(&x) || (295..300).contains(&x);
+        assert_eq!(img.get_pixel(x, 150)[0] == 0, ink, "ring at x={x}");
+    }
     assert_eq!(img.get_pixel(200, 150)[0], 255, "center hollow");
     assert_eq!(img.get_pixel(200, 115)[0], 255, "top interior hollow");
     // filled when thickness >= minor axis

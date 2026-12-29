@@ -180,6 +180,9 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 
 | Fixture | Coverage and known differences |
 | --- | --- |
+| `graphic_base64`, `graphic_reverse`, `graphic_recall_reverse` | Exact Labelary dots for raw, B64 and Z64 fields, inverted shapes and image recall. |
+| `graphic_anchors`, `graphic_flags`, `graphic_rounding`, `graphic_white_mask` | Zero pixels above the ordinary 32-level channel threshold. Fine edge shading can differ. |
+| `graphic_curves` | Thin oval edges at odd and even diameters. 52 of 1,321,938 pixels exceeded the channel threshold on the audited render. |
 | `aztec_ec` | Aztec barcode encoding (correct symbol size, different internal patterns from rxing) |
 | `aztec_ec_1_ec23` | Aztec encoder pattern differences (rxing vs Labelary), EC 23% |
 | `aztec_ec_2_ec45` | Aztec encoder pattern differences, EC 45% |
@@ -324,6 +327,7 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 
 | Fixture | Coverage and known differences |
 | --- | --- |
+| `epl_graphic_axes`, `epl_graphic_files` | Exact dot masks for axis endpoints, overlap, PCX downloads, padding, clipping and recall. |
 | `epl_spec_gw` | Independent dot rows for a counted raw graphic and following marker |
 | `epl_spec_line_order` | Analytical mask of overlapping black, white and XOR rectangles |
 | `epl_text_cells` | Local monochrome snapshot of pitch, turns and reverse text |
@@ -336,6 +340,7 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 
 | Fixture | Coverage and known differences |
 | --- | --- |
+| `tspl_graphic_modes`, `tspl_graphic_mirror`, `tspl_graphic_files` | Exact masks on the declared media for bitmap composition, page reflection and three download formats. |
 | `tspl_bitmap_hex` | Independent 32×8 stripe grid reproducing issue #108. See [TSPL baselines](TSPL_BASELINES.md). |
 | `tspl_bitmap_manual` | Independent 16×16 transcription of the TSC manual cell grid. See [TSPL baselines](TSPL_BASELINES.md). |
 | `tspl_graphics` | Renderer snapshot on a 608×400 canvas |
@@ -359,6 +364,8 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 
 | Fixture | Coverage and known differences |
 | --- | --- |
+| `cpcl_graphic_axes`, `cpcl_graphic_layout`, `cpcl_graphic_patterns` | Exact masks for endpoint order, vertical and horizontal justification, overlay order and patterned strokes. |
+| `cpcl_graphic_vertical`, `cpcl_graphic_pcx` | Exact masks for vertical data, counted separators, rotation and magnification. |
 | `cpcl_2d_graphics` | Renderer baseline on a 576×480 header-defined canvas. Labelixa skips QR/PDF-417/Aztec/EG/ML. |
 | `cpcl_manual_examples` | Labelixa capture with differences in substitute glyph shapes and barcode geometry |
 | `cpcl_real_asset_tag` | labelixa reference (Labelixa/thermal-printer-examples corpus, MIT) |
@@ -380,6 +387,7 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 
 | Fixture | Coverage and known differences |
 | --- | --- |
+| `dpl_graphic_circles`, `dpl_graphic_paths`, `dpl_graphic_xor`, `dpl_graphic_files` | Exact masks for bottom-up coordinates, fills, exclusive OR and recalled files. See [the construction notes](TEST_CORPUS.md#graphics-and-image-fixtures). |
 | `dpl_2d_graphics` | Renderer baseline for QR, Data Matrix, PDF-417, MaxiCode and Aztec |
 | `dpl_real_manual_component` | Appendix B component at 300 dpi. Code 39 is 300 dots high in both renders. The preview uses 3-dot narrow bars for a 2-dot request. |
 | `dpl_real_manual_order` | Appendix B order at 300 dpi. The top barcode has 98 visible rows. Residual differences include bar widths, smooth font metrics and overlapping fields. |

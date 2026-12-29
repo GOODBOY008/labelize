@@ -14,6 +14,7 @@
 //! `CONTRAST`, `TONE` and `PACE` have no effect on rendering. With `COUNT`,
 //! subsequent copies use the same value.
 
+mod artwork;
 mod datamatrix;
 mod groups;
 mod linear;
@@ -35,9 +36,6 @@ use crate::elements::font::FontInfo;
 use crate::elements::font_face::FontFace;
 use crate::elements::graphic_box::GraphicBox;
 use crate::elements::graphic_diagonal_line::GraphicDiagonalLine;
-use crate::elements::graphic_field::GraphicField;
-use crate::elements::graphic_field::GraphicFieldFormat;
-use crate::elements::graphic_field::GraphicFieldMode;
 use crate::elements::label_element::LabelElement;
 use crate::elements::label_info::LabelInfo;
 use crate::elements::label_position::LabelPosition;
@@ -48,6 +46,7 @@ use crate::elements::text_alignment::TextAlignment;
 use crate::elements::text_field::TextField;
 use crate::elements::text_flow::{TextFit, TextFlow, TextOrigin};
 use crate::parsers::text_encoding::TextEncoding;
+use crate::reverse::InkBitmap;
 
 /// Measurement system of a session's numeric fields.
 #[derive(Clone, Copy, PartialEq)]
@@ -81,6 +80,8 @@ fn header_dpmm(dpi: f64) -> f64 {
 /// Settings that survive a label boundary within the current job.
 #[derive(Clone)]
 struct Persistent {
+    graphic_bytes: usize,
+    xor: bool,
     mag_w: f64,
     mag_h: f64,
     scaled_spacing: i32,
@@ -90,6 +91,7 @@ struct Persistent {
 
 /// One control session (`!` header … PRINT/END/ABORT).
 struct CpclSession {
+    pattern: u8,
     explicit_qr_masks: bool,
     encoding: TextEncoding,
     elements: Vec<LabelElement>,
@@ -141,12 +143,12 @@ impl CpclSession {
 
     /// Horizontal position in renderer dots (header offset included).
     fn x(&self, v: f64) -> i32 {
-        ((self.x_mm(v) + self.offset_mm) * self.dpmm + 0.5) as i32
+        ((self.x_mm(v) + self.offset_mm) * self.dpmm).round() as i32
     }
 
     /// Vertical position in renderer dots.
     fn y(&self, v: f64) -> i32 {
-        (self.y_mm(v) * self.dpmm + 0.5) as i32
+        (self.y_mm(v) * self.dpmm).round() as i32
     }
 
     /// Horizontal size in renderer dots.
@@ -156,7 +158,7 @@ impl CpclSession {
 
     /// Vertical size in renderer dots.
     fn h(&self, v: f64) -> i32 {
-        (self.y_mm(v) * self.dpmm + 0.5) as i32
+        (self.y_mm(v) * self.dpmm).round() as i32
     }
 
     /// Include the final printer dot before rounding to the output density.
@@ -240,6 +242,8 @@ impl CpclParser {
         let mut lines = CpclLines::new(cpcl_data);
         let mut labels = Vec::new();
         let mut settings = Persistent {
+            graphic_bytes: 0,
+            xor: false,
             mag_w: 0.,
             mag_h: 0.,
             scaled_spacing: 0,
@@ -276,16 +280,17 @@ impl CpclParser {
             line_no += 1;
             let raw = match command {
                 CpclCommand::Graphic {
-                    row_bytes,
-                    data,
+                    image,
                     x,
                     y,
-                    hex,
+                    placement,
                     ..
                 } => {
                     if let Some(s) = session.as_mut() {
                         s.resolve_header_units();
-                        push_graphic(s, row_bytes, data, x, y, hex);
+                        trace.cursor.at(Some(labels.len() + 1), start..lines.pos);
+                        artwork::place(s, image, x, y, placement)
+                            .map_err(|e| trace.cursor.command_error(e))?;
                     }
                     continue;
                 }
@@ -326,6 +331,9 @@ impl CpclParser {
                 {
                     groups::define(&mut next, &args.split_whitespace().collect::<Vec<_>>())
                         .map_err(|e| format!("CPCL line {line_no}: {e}"))?;
+                }
+                if utility.eq_ignore_ascii_case("U1") && cmd.eq_ignore_ascii_case("IMAGE") {
+                    artwork::image_mode(&mut next, args.trim());
                 }
                 session = Some(next);
                 continue;
@@ -382,6 +390,7 @@ fn start_session(
     explicit_qr_masks: bool,
 ) -> CpclSession {
     let mut s = CpclSession {
+        pattern: 100,
         explicit_qr_masks,
         encoding: TextEncoding::default(),
         elements: Vec::new(),
@@ -515,15 +524,21 @@ fn parse_line(
         }
         "BOX" => parse_box(s, &args).map(|_| Flow::Continue),
         "LINE" | "L" => parse_line_graphic(s, &args, false).map(|_| Flow::Continue),
-        "INVERSE-LINE" | "IL" => parse_line_graphic(s, &args, true).map(|_| Flow::Continue),
-        "VEG" | "VCG" | "VEXPANDED-GRAPHICS" | "VCOMPRESSED-GRAPHICS" => {
-            Err("vertical CPCL graphics are not supported".to_string())
+        "INVERSE-LINE" | "IL" | "REVERSE-LINE" | "RL" => {
+            parse_line_graphic(s, &args, true).map(|_| Flow::Continue)
         }
-        "PCX" => Err("CPCL PCX graphics are not supported".to_string()),
-        "PATTERN" => match args.first().and_then(|v| v.parse::<i32>().ok()) {
-            Some(100) | None => Ok(Flow::Continue),
-            Some(n) => Err(format!("CPCL fill pattern {n} is not supported")),
-        },
+        "IMAGE" => {
+            artwork::image_mode(s, rest.trim());
+            Ok(Flow::Continue)
+        }
+        "PATTERN" => {
+            s.pattern = args
+                .first()
+                .and_then(|v| v.parse().ok())
+                .filter(|&p| p <= 106)
+                .unwrap_or(100);
+            Ok(Flow::Continue)
+        }
         "SETMAG" => {
             let factor = |i: usize| args.get(i).and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
             s.settings.mag_w = f64::from(factor(0).min(16));
@@ -687,7 +702,9 @@ fn parse_text(
             overstrike: if outline { 0 } else { s.bold },
             ..text_flow(spacing)
         },
-        reverse_print: ReversePrint::default(),
+        reverse_print: ReversePrint {
+            value: s.settings.xor && !outline,
+        },
         font,
         position: s.position(x, y),
         alignment: FieldAlignment::Left,
@@ -1476,16 +1493,25 @@ fn parse_box(s: &mut CpclSession, args: &[&str]) -> Result<(), String> {
     let x1 = parse_num(args[2])?;
     let y1 = parse_num(args[3])?;
     let thickness = parse_num(args[4])?;
-    s.elements.push(LabelElement::GraphicBox(GraphicBox {
-        reverse_print: ReversePrint::default(),
-        position: s.position(x0.min(x1), y0.min(y1)),
-        width: s.w((x1 - x0).abs()).max(1),
-        height: s.h((y1 - y0).abs()).max(1),
-        border_thickness: s.w(thickness).max(1),
-        corner_rounding: 0,
-        line_color: LineColor::Black,
-    }));
-    Ok(())
+    // Both X endpoints are included. The final Y is exclusive.
+    let width = s.line_span(s.x_mm((x1 - x0).abs()), s.hdpi);
+    let height = s.h((y1 - y0).abs()).max(1);
+    let border = s
+        .line_span(s.x_mm(thickness), s.hdpi)
+        .min(width.min(height));
+    artwork::rectangle(
+        s,
+        GraphicBox {
+            reverse_print: ReversePrint::default(),
+            position: s.position(x0.min(x1), y0.min(y1)),
+            width,
+            height,
+            border_thickness: border,
+            corner_rounding: 0,
+            line_color: LineColor::Black,
+        },
+        false,
+    )
 }
 
 /// `LINE`/`INVERSE-LINE {x0} {y0} {x1} {y1} {thickness}`. Axis-aligned
@@ -1506,11 +1532,13 @@ fn parse_line_graphic(s: &mut CpclSession, args: &[&str], inverse: bool) -> Resu
     let thickness = parse_num(args[4])?;
 
     let position = s.position(x0.min(x1), y0.min(y1));
-    let reverse_print = ReversePrint { value: inverse };
+    let reverse_print = ReversePrint {
+        value: inverse || s.settings.xor,
+    };
     let dx = (x1 - x0).abs();
     let dy = (y1 - y0).abs();
 
-    let element = if y0 == y1 || x0 == x1 {
+    if y0 == y1 || x0 == x1 {
         let (span_x, span_y) = if y0 == y1 {
             (dx, thickness)
         } else {
@@ -1518,54 +1546,34 @@ fn parse_line_graphic(s: &mut CpclSession, args: &[&str], inverse: bool) -> Resu
         };
         let width = s.line_span(s.x_mm(span_x), s.hdpi);
         let height = s.line_span(s.y_mm(span_y), s.vdpi);
-        LabelElement::GraphicBox(GraphicBox {
-            reverse_print,
-            position,
-            width,
-            height,
-            border_thickness: width.min(height),
-            corner_rounding: 0,
-            line_color: LineColor::Black,
-        })
+        artwork::rectangle(
+            s,
+            GraphicBox {
+                reverse_print,
+                position,
+                width,
+                height,
+                border_thickness: width.min(height),
+                corner_rounding: 0,
+                line_color: LineColor::Black,
+            },
+            x0 == x1 && y0 != y1,
+        )
     } else {
-        LabelElement::DiagonalLine(GraphicDiagonalLine {
-            reverse_print,
-            position,
-            width: s.w(dx).max(1),
-            height: s.h(dy).max(1),
-            border_thickness: s.line_span(s.x_mm(thickness), s.hdpi),
-            line_color: LineColor::Black,
-            top_to_bottom: (x1 > x0) == (y1 > y0),
-        })
-    };
-    s.elements.push(element);
-    Ok(())
+        s.elements
+            .push(LabelElement::DiagonalLine(GraphicDiagonalLine {
+                reverse_print,
+                position,
+                width: s.w(dx).max(1),
+                height: s.h(dy).max(1),
+                border_thickness: s.line_span(s.x_mm(thickness), s.hdpi),
+                line_color: LineColor::Black,
+                top_to_bottom: (x1 > x0) == (y1 > y0),
+            }));
+        Ok(())
+    }
 }
 
-/// The byte cursor resolves counted payloads before any UTF-8 conversion.
-fn push_graphic(s: &mut CpclSession, row_bytes: i32, data: Vec<u8>, x: f64, y: f64, hex: bool) {
-    let total_bytes = data.len() as i32;
-    s.elements.push(LabelElement::GraphicField(GraphicField {
-        reverse_print: ReversePrint::default(),
-        position: s.position(x, y),
-        format: if hex {
-            GraphicFieldFormat::Hex
-        } else {
-            GraphicFieldFormat::Raw
-        },
-        data_bytes: total_bytes,
-        total_bytes,
-        row_bytes,
-        data,
-        magnification_x: 1,
-        magnification_y: 1,
-        mode: GraphicFieldMode::Overwrite,
-        zero_bits_black: false,
-    }));
-}
-
-/// Join the data records with LF. Only ASCII command whitespace delimits the
-/// end tag; UTF-8 spaces and legacy-encoded bytes belong to the payload.
 fn collect_until(lines: &mut CpclLines, end_tag: &'static str) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     while let Some(raw) = lines.next_line_bytes() {
@@ -1606,15 +1614,26 @@ fn parse_num(token: &str) -> Result<f64, String> {
 
 // ── line cursor ─────────────────────────────────────────────────────
 
+pub(super) enum Placement<'a> {
+    Packed {
+        vertical: bool,
+        hex: bool,
+    },
+    Pcx {
+        turns: u8,
+        mag: Option<(f64, f64)>,
+        raw: &'a [u8],
+    },
+}
+
 pub(super) enum CpclCommand<'a> {
     Line(&'a [u8]),
     Graphic {
         header: &'a [u8],
-        row_bytes: i32,
-        data: Vec<u8>,
+        image: InkBitmap,
         x: f64,
         y: f64,
-        hex: bool,
+        placement: Placement<'a>,
     },
 }
 
@@ -1653,11 +1672,25 @@ impl<'a> CpclLines<'a> {
             .next()
             .unwrap_or_default();
         let name = String::from_utf8_lossy(name).to_ascii_uppercase();
-        let hex = matches!(name.as_str(), "EG" | "EXPANDED-GRAPHICS");
-        if hex || matches!(name.as_str(), "CG" | "COMPRESSED-GRAPHICS") {
+        let hex = matches!(
+            name.as_str(),
+            "EG" | "EXPANDED-GRAPHICS" | "VEG" | "VEXPANDED-GRAPHICS"
+        );
+        let pcx = matches!(
+            name.as_str(),
+            "PCX" | "PCX90" | "PCX180" | "PCX270" | "PCXMAG"
+        );
+        if pcx
+            || hex
+            || matches!(
+                name.as_str(),
+                "CG" | "COMPRESSED-GRAPHICS" | "VCG" | "VCOMPRESSED-GRAPHICS"
+            )
+        {
             let mut pos = start + line.len() - trimmed.len() + name.len();
             let mut params = [0.0; 4];
-            for value in &mut params {
+            let count = if pcx && name != "PCXMAG" { 2 } else { 4 };
+            for value in &mut params[..count] {
                 while self
                     .data
                     .get(pos)
@@ -1678,6 +1711,43 @@ impl<'a> CpclLines<'a> {
             }
             pos += 1; // exactly one separator; additional spaces are binary data
             let header = &self.data[start..pos];
+            if pcx {
+                let bytes = &self.data[pos..];
+                if bytes.get(2..4) != Some(&[1, 1]) || bytes.get(65) != Some(&1) {
+                    return Err("CPCL PCX requires a 1-bit single-plane RLE image".into());
+                }
+                let (image, len) = crate::parsers::graphics::pcx(bytes)?;
+                // Unlike the counted formats, PCX ends at the last decoded
+                // scanline. Reject a truncated run that borrowed command bytes.
+                match bytes.get(len) {
+                    Some(b'\r' | b'\n') => {}
+                    Some(_) => return Err("Missing line ending after CPCL PCX".into()),
+                    None => {
+                        return Err(crate::job::ScanError::Truncated(
+                            "Missing line ending after CPCL PCX",
+                        ))
+                    }
+                }
+                self.pos = pos + len;
+                let turns = match name.as_str() {
+                    "PCX90" => 1,
+                    "PCX180" => 2,
+                    "PCX270" => 3,
+                    _ => 0,
+                };
+                let mag = (name == "PCXMAG").then_some((params[2], params[3]));
+                return Ok(Some(CpclCommand::Graphic {
+                    header,
+                    image,
+                    x: params[0],
+                    y: params[1],
+                    placement: Placement::Pcx {
+                        turns,
+                        mag,
+                        raw: &bytes[..len],
+                    },
+                }));
+            }
             let row_bytes = params[0];
             let unit_scale = match self.units {
                 Units::Dots => 1.0,
@@ -1733,11 +1803,18 @@ impl<'a> CpclLines<'a> {
             self.pos = pos;
             return Ok(Some(CpclCommand::Graphic {
                 header,
-                row_bytes: row_bytes as i32,
-                data,
+                image: InkBitmap {
+                    width: row_bytes as u32 * 8,
+                    height: height as u32,
+                    row_bytes: row_bytes as usize,
+                    bits: data,
+                },
                 x: params[2],
                 y: params[3],
-                hex,
+                placement: Placement::Packed {
+                    vertical: name.starts_with('V'),
+                    hex,
+                },
             }));
         }
         match name.as_str() {

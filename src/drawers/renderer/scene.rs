@@ -75,7 +75,10 @@ enum Op {
         glyphs: Vec<text_layout::PlacedGlyph>,
         native_run: bool,
     },
-    TextBackground(Rect),
+    SolidRect {
+        bounds: Rect,
+        color: u8,
+    },
     TextBlock {
         logical_text: String,
         reverse_lines: bool,
@@ -139,7 +142,7 @@ impl LabelScene {
         let mut source_text_bounds = Vec::new();
         let needs_compositing = label.elements.iter().any(|element| {
             needs_inversion(element)
-                || subpixel_diagonal(element)
+                || raster_diagonal(element)
                 || matches!(
                     element,
                     LabelElement::InvertRegion(_)
@@ -220,7 +223,10 @@ impl LabelScene {
                     if let Some((x, y, w, h)) = field.backing
                         && let Some(rect) = Rect::from_xywh(x as f32, y as f32, w as f32, h as f32)
                     {
-                        ops.push(Op::TextBackground(rect));
+                        ops.push(Op::SolidRect {
+                            bounds: rect,
+                            color: 0,
+                        });
                     }
                     let start = ops.len();
                     let logical_text = field
@@ -252,14 +258,25 @@ impl LabelScene {
                     );
                 }
                 LabelElement::GraphicBox(g) => {
-                    let path = shapes::box_outline(g, true);
-                    push_path(&mut ops, path, g.line_color, FillRule::EvenOdd);
+                    let path = shapes::box_outline(g);
+                    if g.corner_rounding == 0
+                        && g.border_thickness.saturating_mul(2) >= g.width.min(g.height)
+                    {
+                        if let Some(path) = path.finish() {
+                            ops.push(Op::SolidRect {
+                                bounds: path.bounds(),
+                                color: line_color_to_rgba(g.line_color)[0],
+                            });
+                        }
+                    } else {
+                        push_path(&mut ops, path, g.line_color, FillRule::EvenOdd);
+                    }
                 }
                 LabelElement::GraphicCircle(g) => {
                     let d = g.circle_diameter as f32;
                     let path = shapes::ellipse(
-                        g.position.x as f32 + 0.5,
-                        g.position.y as f32 + 0.5,
+                        g.position.x as f32,
+                        g.position.y as f32,
                         d,
                         d,
                         g.border_thickness.max(1) as f32,
@@ -268,8 +285,8 @@ impl LabelScene {
                 }
                 LabelElement::GraphicEllipse(g) => {
                     let path = shapes::ellipse(
-                        g.position.x as f32 + 0.5,
-                        g.position.y as f32 + 0.5,
+                        g.position.x as f32,
+                        g.position.y as f32,
                         g.width.max(1) as f32,
                         g.height.max(1) as f32,
                         g.border_thickness.max(1) as f32,
@@ -277,7 +294,7 @@ impl LabelScene {
                     push_path(&mut ops, path, g.line_color, FillRule::EvenOdd);
                 }
                 LabelElement::DiagonalLine(g) => {
-                    if subpixel_diagonal(element) {
+                    if raster_diagonal(element) {
                         // The raster polygon includes its pixel outline. A
                         // subpixel band loses that ink when vector coverage is
                         // thresholded. Preserve just this region from the final
@@ -288,13 +305,17 @@ impl LabelScene {
                             record_fallback(
                                 &mut scene.stats,
                                 index,
-                                "subpixel diagonal band",
+                                if shapes::distant_endpoints(g) {
+                                    "clipped diagonal with distant endpoints"
+                                } else {
+                                    "subpixel diagonal band"
+                                },
                                 bounds,
                             );
                         }
                         continue;
                     }
-                    let mut path = shapes::diagonal(g, g.height as f32 + 1.0);
+                    let mut path = shapes::diagonal(g, options.antialias);
                     // Adjacent opaque lines form one ink region. Painting
                     // their coverage separately darkens crossing subpixel
                     // edges differently in PDF and PNG rasterizers.
@@ -679,7 +700,7 @@ fn rotation(orientation: FieldOrientation, w: u32, h: u32, x: f32, y: f32) -> Tr
 fn count_ops(ops: &[Op], stats: &mut SceneStats) {
     for op in ops {
         match op {
-            Op::Path { .. } | Op::TextBackground(_) => stats.paths += 1,
+            Op::Path { .. } | Op::SolidRect { .. } => stats.paths += 1,
             Op::Text { glyphs, .. } => stats.glyphs += glyphs.len(),
             Op::Image { .. } => stats.images += 1,
             Op::Group { ops, .. } | Op::TextBlock { ops, .. } => count_ops(ops, stats),
@@ -721,10 +742,13 @@ fn covered_bounds(image: &RgbaImage, alpha_threshold: u8) -> Option<[u32; 4]> {
     (x0 < x1 && y0 < y1).then_some([x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0)])
 }
 
-fn subpixel_diagonal(element: &LabelElement) -> bool {
+fn raster_diagonal(element: &LabelElement) -> bool {
     let LabelElement::DiagonalLine(line) = element else {
         return false;
     };
+    if shapes::distant_endpoints(line) {
+        return true;
+    }
     let height = line.height as f32 + 1.0;
     line.border_thickness > 1
         && line.border_thickness as f32 * height < (line.width as f32).hypot(height)

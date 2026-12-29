@@ -73,6 +73,33 @@ pub enum LabelElement {
 }
 
 impl LabelElement {
+    pub(crate) fn set_reverse_print(&mut self, value: bool) {
+        match self {
+            LabelElement::Text(t) => t.reverse_print.value = value,
+            LabelElement::GraphicBox(g) => g.reverse_print.value = value,
+            LabelElement::GraphicCircle(g) => g.reverse_print.value = value,
+            LabelElement::GraphicEllipse(g) => g.reverse_print.value = value,
+            LabelElement::DiagonalLine(g) => g.reverse_print.value = value,
+            LabelElement::InvertRegion(_) => {}
+            LabelElement::GraphicField(g) => g.reverse_print.value = value,
+            LabelElement::RasterLabel(g) => g.reverse_print.value = value,
+            LabelElement::Barcode128(b) => b.reverse_print.value = value,
+            LabelElement::BarcodeEan13(b) => b.reverse_print.value = value,
+            LabelElement::BarcodeEan8(b) => b.reverse_print.value = value,
+            LabelElement::BarcodeUca(b) => b.reverse_print.value = value,
+            LabelElement::Barcode2of5(b) => b.reverse_print.value = value,
+            LabelElement::Barcode39(b) => b.reverse_print.value = value,
+            LabelElement::BarcodeSymbol(b) => b.reverse_print.value = value,
+            LabelElement::BarcodePdf417(b) => b.reverse_print.value = value,
+            LabelElement::BarcodeAztec(b) => b.reverse_print.value = value,
+            LabelElement::BarcodeDatamatrix(b) => b.reverse_print.value = value,
+            LabelElement::BarcodeQr(b) => b.reverse_print.value = value,
+            LabelElement::Maxicode(m) => m.reverse_print.value = value,
+            LabelElement::BarcodeUcpe(b) => b.reverse_print.value = value,
+            _ => {}
+        }
+    }
+
     pub fn is_reverse_print(&self) -> bool {
         match self {
             LabelElement::Text(t) => t.reverse_print.value,

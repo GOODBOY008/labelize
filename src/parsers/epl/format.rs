@@ -21,14 +21,32 @@ pub fn format_epl(data: &[u8]) -> Vec<u8> {
             .position(|&b| b == b'\n')
             .map_or(data.len(), |p| cursor + p);
 
+        let line = data[cursor..line_end].trim_ascii_start();
+        if line.starts_with(b"GM") {
+            let Ok(file) = super::download::layout(data, line_end - line.len()) else {
+                out.extend_from_slice(&data[cursor..]);
+                break;
+            };
+            out.extend_from_slice(&data[cursor..file.payload.end]);
+            out.push(b'\n');
+            cursor = file.payload.end;
+            continue;
+        }
         // A complete GW block is emitted verbatim (header + binary payload)
         // and the cursor jumps past it, mirroring the parser's byte walk.
-        // Malformed GW lines fall through to text normalization.
-        if let Ok(Some(span)) = gw_span(data, cursor, line_end) {
-            out.extend_from_slice(&data[cursor..span.data_end]);
-            out.push(b'\n');
-            cursor = span.data_end;
-            continue;
+        match gw_span(data, cursor, line_end) {
+            Ok(Some(span)) => {
+                out.extend_from_slice(&data[cursor..span.data_end]);
+                out.push(b'\n');
+                cursor = span.data_end;
+                continue;
+            }
+            Ok(None) => {}
+            Err(_) => {
+                // There is no reliable next text command in a truncated file.
+                out.extend_from_slice(&data[cursor..]);
+                break;
+            }
         }
 
         let raw = &data[cursor..line_end];

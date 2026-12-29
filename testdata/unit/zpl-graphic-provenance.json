@@ -1,0 +1,53 @@
+{
+  "source": "Labelary public API",
+  "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+  "capture_date": "2026-12-29",
+  "timezone": "UTC",
+  "dpmm": 8,
+  "canvas_px": [
+    813,
+    1626
+  ],
+  "fixtures": [
+    {
+      "fixture": "graphic_anchors.zpl",
+      "source_sha256": "7e08e31566245ea11cc2e6d18fa700f86eafba286819ba69880f53861380b823",
+      "reference_sha256": "cfc6d271f37f7adf9f70eada3646963cae1935a348bd93493f0fc4cc3c790eb5"
+    },
+    {
+      "fixture": "graphic_base64.zpl",
+      "source_sha256": "486c5ad5efe71c02fe0aef6015a21f30130c34196fb5fed98388f3ff3d6e01c5",
+      "reference_sha256": "294b366fea7ba480e8b29bf75dcbbc7cf4c88eea3aa6ec321eb0064709231e4f"
+    },
+    {
+      "fixture": "graphic_curves.zpl",
+      "source_sha256": "3f371cba35d06ba04bf1753082177cc7d306f8aeb3e6de04b56113ae298c98c2",
+      "reference_sha256": "b35d712f2030d628b76082ea71f32522b050f05354be4ae92c8d3ab4d89a1a58"
+    },
+    {
+      "fixture": "graphic_flags.zpl",
+      "source_sha256": "84c3d673e94dfe508d7b257eeafa38bfcf8b08662a740129e9fb551ec1f78b7b",
+      "reference_sha256": "b0ccf594acd2fdcb5b7d54b9a03c9155a187c65a0c094b72852fc008d6277205"
+    },
+    {
+      "fixture": "graphic_recall_reverse.zpl",
+      "source_sha256": "5a2fc13749027343453229614bfe7c912903d2c461ffa623dc269bda82e6c323",
+      "reference_sha256": "8eb317bd889fd30db558f430fc84345c18433e1b676dd68e53f0d0dd6719a41c"
+    },
+    {
+      "fixture": "graphic_reverse.zpl",
+      "source_sha256": "1fffb4d6f14ce71b9846a6f970c814674ccf9ced3c341eb5b6ba806826238ae5",
+      "reference_sha256": "f450b84aa42774146d9a30ebf9c6445ade242898f73d590901a5ebb6c33196c0"
+    },
+    {
+      "fixture": "graphic_rounding.zpl",
+      "source_sha256": "c0355d3cf3c35e3f2fb8163a0bf4cfb8418b8bf2d1adb70fc3473bcb43ba19fe",
+      "reference_sha256": "9b49a78297f35e4e3bfc4483c1ccb78bcef9d2758aca7105d2a1773010787370"
+    },
+    {
+      "fixture": "graphic_white_mask.zpl",
+      "source_sha256": "a7d5bffcf94c135905814c9d484562993874d8dbbc6a3c202e9022c638c62287",
+      "reference_sha256": "e855b1d73bb31b77ebc4825fb7df2e7c24a7b67669a6ebd48dbe17850ec181cb"
+    }
+  ]
+}

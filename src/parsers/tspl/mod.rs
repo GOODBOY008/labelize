@@ -3,6 +3,7 @@
 
 mod aztec;
 mod barcode;
+mod download;
 pub mod fonts;
 pub mod format;
 pub mod parser;
@@ -29,9 +30,15 @@ pub(crate) const DETECTION_WORDS: &[&str] = &[
     "BAR",
     "CIRCLE",
     "ELLIPSE",
+    "DIAGONAL",
     "ERASE",
     "REVERSE",
     "BITMAP",
+    "DOWNLOAD",
+    "PUTBMP",
+    "PUTPCX",
+    "PUTPNG",
+    "KILL",
     "GAP",
     "DENSITY",
     "SPEED",
@@ -53,12 +60,17 @@ fn parses_arguments(word: &[u8]) -> bool {
         "BOX",
         "CIRCLE",
         "ELLIPSE",
+        "DIAGONAL",
         "ERASE",
         "REVERSE",
         "BARCODE",
         "QRCODE",
         "PDF417",
         "DMATRIX",
+        "PUTBMP",
+        "PUTPCX",
+        "PUTPNG",
+        "KILL",
     ]
     .iter()
     .any(|name| word.eq_ignore_ascii_case(name.as_bytes()))

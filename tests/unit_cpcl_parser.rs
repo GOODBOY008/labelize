@@ -357,8 +357,10 @@ fn graphics_map_box_line_and_inverse() {
     match &label.elements[0] {
         LabelElement::GraphicBox(b) => {
             assert_eq!((b.position.x, b.position.y), (10, 10));
-            assert_eq!((b.width, b.height), (190, 90));
-            assert_eq!(b.border_thickness, 3);
+            // CPCL guide pp. 89–90. X includes both endpoints, Y excludes
+            // the last one, and the stroke includes its starting dot.
+            assert_eq!((b.width, b.height), (191, 90));
+            assert_eq!(b.border_thickness, 4);
         }
         other => panic!("expected GraphicBox, got {other:?}"),
     }
@@ -487,7 +489,6 @@ fn unsupported_constructs_error_explicitly() {
         "TEXT FG 3 10 10 undefined",
         "PCX 0 30",
         "SCALE-TO-FIT PLL_LAT.CSF 40 invalid 0 10 SALE",
-        "PATTERN 103",
         "VEG 2 16 90 45",
         "DEFINE-FORMAT SHELF.FMT",
     ] {

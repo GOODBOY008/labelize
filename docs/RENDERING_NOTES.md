@@ -7,6 +7,8 @@ Focused semantics and reference measurements that complement the
 [diff thresholds](DIFF_THRESHOLDS.md). Dated measurements describe the named
 renderer or device; they are not universal printer conformance claims.
 
+- [Graphics and image composition](#graphics-and-image-composition) covers
+  shape bounds, inversion and repeated artwork.
 - [Print mirror](#print-mirror): persistent state, transforms and geometry.
 - [Field anchors](#field-anchors) explains right justification, rotation,
   inverted blocks and graphic symbol cells.
@@ -225,6 +227,47 @@ Sources: [Zebra Programming Guide](https://cpws.zebra.com/cpws/docs/zpl/zpl-zbi2
 captured independent images. Unicode combining sequences and complex field
 interactions must not be inferred to match physical printer firmware from
 these synthetic measurements.
+
+## Graphics and image composition
+
+A box, circle or ellipse fills a path bounded by the field edges. The stroke
+extends inward. For `^GB` the corner diameter is the shorter side multiplied
+by the rounding level and divided by eight, rounded down. Apply that rule
+to the outer and inner paths separately. A zero-size inner path gives a
+solid shape. TSPL `BOX` uses a dot radius and reduces it by the stroke width
+on the inner path. These paths are shared by PNG and vector output.
+
+The [eight ZPL captures](../testdata/unit/zpl-graphic-provenance.json)
+exercise `^FO`, `^FT`, right justification, both diagonal slopes, stroke
+colors and inversion. `^FR` toggles ink in a black shape. It leaves the
+interior of a hollow box and the area of a white stroke alone. A white
+shape without inversion erases ink. Inline `^GF` uses the active state
+at the data command. A recalled graphic or shape still responds to a
+following inversion command in the same field. The comparison uses
+[Labelary](https://labelary.com/service.html) at 8 dpmm. Thin curves
+can differ by a few gray levels and reversed curves can choose different
+edge dots in binary masks.
+
+Use `L` or `R` for the `^GD` direction when comparing printers and
+previews. The [Zebra command reference](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-gd.html)
+also accepts a backslash for `L`. In two extra probes, Labelary rendered
+that character like `R`. Labelize follows the documented direction.
+
+Graphic fields use set bits for ink in ZPL and CPCL. Raw EPL `GW` and
+TSPL `BITMAP` use the opposite polarity. Paper dots are transparent
+except in overwrite mode. TSPL `REVERSE` is processed after the other
+fields. A background-dependent operation in a vector PDF captures the
+affected region at print resolution. A small inward bias on solid PDF
+rectangles and opaque image backgrounds keeps a rounded PDF transform
+from adding a hairline outside a cleared border.
+
+An image name denotes an in-memory object. The parsers never open a
+filename from printer data on the host. Counted data can contain NUL,
+commands and line endings. PCX has per-plane padding and starts with
+the byte `0A`. The decoder honors a supplied palette and treats a
+one-plane monochrome file without a palette as black at index 0.
+Rotation precedes repacking to avoid rotating padding into visible ink.
+See the [dot masks and sources](TEST_CORPUS.md#graphics-and-image-fixtures).
 
 ## Print mirror
 

@@ -2,9 +2,9 @@
 
 [All reports](../README.md) · [Comparison rules](../../../docs/DIFF_THRESHOLDS.md)
 
-**181 fixtures · 177 passed · 0 failed · 4 report only**
+**203 fixtures · 199 passed · 0 failed · 4 report only**
 
-[ZPL (138)](#zpl) · [EPL (5)](#epl) · [TSPL (16)](#tspl) · [CPCL (14)](#cpcl) · [DPL (8)](#dpl)
+[ZPL (146)](#zpl) · [EPL (7)](#epl) · [TSPL (19)](#tspl) · [CPCL (19)](#cpcl) · [DPL (12)](#dpl)
 
 Select a fixture for its source or a reference size for the expected PNG. **Pair** shows the reference on the left and Labelize on the right. **Mask** marks differences in red.
 
@@ -64,12 +64,20 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [gb_0_height.zpl](../../unit/gb_0_height.zpl) | PASS | 0.000000% | 1.00% | 813x1626 | [813x1626](../../unit/gb_0_height.png) | [Pair](zpl/gb_0_height.png) · [Mask](zpl/gb_0_height_diff.png) |
 | [gb_0_width.zpl](../../unit/gb_0_width.zpl) | PASS | 0.000000% | 1.00% | 813x1626 | [813x1626](../../unit/gb_0_width.png) | [Pair](zpl/gb_0_width.png) · [Mask](zpl/gb_0_width_diff.png) |
 | [gb_normal.zpl](../../unit/gb_normal.zpl) | PASS | 0.000000% | 1.00% | 813x1626 | [813x1626](../../unit/gb_normal.png) | [Pair](zpl/gb_normal.png) · [Mask](zpl/gb_normal_diff.png) |
-| [gb_rounded.zpl](../../unit/gb_rounded.zpl) | PASS | 0.041152% | 1.00% | 813x1626 | [813x1626](../../unit/gb_rounded.png) | [Pair](zpl/gb_rounded.png) · [Mask](zpl/gb_rounded_diff.png) |
+| [gb_rounded.zpl](../../unit/gb_rounded.zpl) | PASS | 0.000000% | 1.00% | 813x1626 | [813x1626](../../unit/gb_rounded.png) | [Pair](zpl/gb_rounded.png) · [Mask](zpl/gb_rounded_diff.png) |
 | [gd_default_params.zpl](../../unit/gd_default_params.zpl) | PASS | 0.000000% | 1.00% | 813x1626 | [813x1626](../../unit/gd_default_params.png) | [Pair](zpl/gd_default_params.png) · [Mask](zpl/gd_default_params_diff.png) |
 | [gd_thick.zpl](../../unit/gd_thick.zpl) | PASS | 0.000000% | 1.00% | 813x1626 | [813x1626](../../unit/gd_thick.png) | [Pair](zpl/gd_thick.png) · [Mask](zpl/gd_thick_diff.png) |
 | [gd_thin_l.zpl](../../unit/gd_thin_l.zpl) | PASS | 0.000000% | 1.00% | 813x1626 | [813x1626](../../unit/gd_thin_l.png) | [Pair](zpl/gd_thin_l.png) · [Mask](zpl/gd_thin_l_diff.png) |
 | [gd_thin_r.zpl](../../unit/gd_thin_r.zpl) | PASS | 0.015129% | 1.00% | 813x1626 | [813x1626](../../unit/gd_thin_r.png) | [Pair](zpl/gd_thin_r.png) · [Mask](zpl/gd_thin_r_diff.png) |
-| [ge_ellipse.zpl](../../unit/ge_ellipse.zpl) | PASS | 0.005522% | 2.00% | 813x1626 | [813x1626](../../unit/ge_ellipse.png) | [Pair](zpl/ge_ellipse.png) · [Mask](zpl/ge_ellipse_diff.png) |
+| [ge_ellipse.zpl](../../unit/ge_ellipse.zpl) | PASS | 0.000832% | 2.00% | 813x1626 | [813x1626](../../unit/ge_ellipse.png) | [Pair](zpl/ge_ellipse.png) · [Mask](zpl/ge_ellipse_diff.png) |
+| [graphic_anchors.zpl](../../unit/graphic_anchors.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/graphic_anchors.png) | [Pair](zpl/graphic_anchors.png) · [Mask](zpl/graphic_anchors_diff.png) |
+| [graphic_base64.zpl](../../unit/graphic_base64.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/graphic_base64.png) | [Pair](zpl/graphic_base64.png) · [Mask](zpl/graphic_base64_diff.png) |
+| [graphic_curves.zpl](../../unit/graphic_curves.zpl) | PASS | 0.003934% | 0.01% | 813x1626 | [813x1626](../../unit/graphic_curves.png) | [Pair](zpl/graphic_curves.png) · [Mask](zpl/graphic_curves_diff.png) |
+| [graphic_flags.zpl](../../unit/graphic_flags.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/graphic_flags.png) | [Pair](zpl/graphic_flags.png) · [Mask](zpl/graphic_flags_diff.png) |
+| [graphic_recall_reverse.zpl](../../unit/graphic_recall_reverse.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/graphic_recall_reverse.png) | [Pair](zpl/graphic_recall_reverse.png) · [Mask](zpl/graphic_recall_reverse_diff.png) |
+| [graphic_reverse.zpl](../../unit/graphic_reverse.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/graphic_reverse.png) | [Pair](zpl/graphic_reverse.png) · [Mask](zpl/graphic_reverse_diff.png) |
+| [graphic_rounding.zpl](../../unit/graphic_rounding.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/graphic_rounding.png) | [Pair](zpl/graphic_rounding.png) · [Mask](zpl/graphic_rounding_diff.png) |
+| [graphic_white_mask.zpl](../../unit/graphic_white_mask.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/graphic_white_mask.png) | [Pair](zpl/graphic_white_mask.png) · [Mask](zpl/graphic_white_mask_diff.png) |
 | [gs.zpl](../../unit/gs.zpl) | PASS | 0.443591% | 2.00% | 813x1626 | [813x1626](../../unit/gs.png) | [Pair](zpl/gs.png) · [Mask](zpl/gs_diff.png) |
 | [gs1_modes.zpl](../../unit/gs1_modes.zpl) | PASS | 0.881811% | 1.00% | 813x1626 | [813x1626](../../unit/gs1_modes.png) | [Pair](zpl/gs1_modes.png) · [Mask](zpl/gs1_modes_diff.png) |
 | [implicit_field_end.zpl](../../unit/implicit_field_end.zpl) | PASS | 0.101669% | 0.12% | 813x1626 | [813x1626](../../unit/implicit_field_end.png) | [Pair](zpl/implicit_field_end.png) · [Mask](zpl/implicit_field_end_diff.png) |
@@ -79,7 +87,7 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | [linear_checks.zpl](../../unit/linear_checks.zpl) | PASS | 0.291088% | 0.36% | 813x1626 | [813x1626](../../unit/linear_checks.png) | [Pair](zpl/linear_checks.png) · [Mask](zpl/linear_checks_diff.png) |
 | [linear_field_data.zpl](../../unit/linear_field_data.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/linear_field_data.png) | [Pair](zpl/linear_field_data.png) · [Mask](zpl/linear_field_data_diff.png) |
 | [lowercase_orientation.zpl](../../unit/lowercase_orientation.zpl) | PASS | 0.181779% | 8.00% | 813x1626 | [813x1626](../../unit/lowercase_orientation.png) | [Pair](zpl/lowercase_orientation.png) · [Mask](zpl/lowercase_orientation_diff.png) |
-| [lt_ls.zpl](../../unit/lt_ls.zpl) | PASS | 0.108175% | 0.15% | 813x1626 | [813x1626](../../unit/lt_ls.png) | [Pair](zpl/lt_ls.png) · [Mask](zpl/lt_ls_diff.png) |
+| [lt_ls.zpl](../../unit/lt_ls.zpl) | PASS | 0.099097% | 0.15% | 813x1626 | [813x1626](../../unit/lt_ls.png) | [Pair](zpl/lt_ls.png) · [Mask](zpl/lt_ls_diff.png) |
 | [matrix_modes.zpl](../../unit/matrix_modes.zpl) | PASS | 0.000000% | 0.00% | 813x1626 | [813x1626](../../unit/matrix_modes.png) | [Pair](zpl/matrix_modes.png) · [Mask](zpl/matrix_modes_diff.png) |
 | [maxicode_default_mode2.zpl](../../unit/maxicode_default_mode2.zpl) | PASS | 0.282388% | 0.35% | 813x1626 | [813x1626](../../unit/maxicode_default_mode2.png) | [Pair](zpl/maxicode_default_mode2.png) · [Mask](zpl/maxicode_default_mode2_diff.png) |
 | [maxicode_mode3_bytes.zpl](../../unit/maxicode_mode3_bytes.zpl) | PASS | 0.313479% | 0.40% | 813x1626 | [813x1626](../../unit/maxicode_mode3_bytes.png) | [Pair](zpl/maxicode_mode3_bytes.png) · [Mask](zpl/maxicode_mode3_bytes_diff.png) |
@@ -155,6 +163,8 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 
 | Fixture | Result | Diff | Limit | Rendered | Reference | Images |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
+| [epl_graphic_axes.epl](../../unit/epl_graphic_axes.epl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/epl_graphic_axes.png) | [Pair](epl/epl_graphic_axes.png) · [Mask](epl/epl_graphic_axes_diff.png) |
+| [epl_graphic_files.epl](../../unit/epl_graphic_files.epl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/epl_graphic_files.png) | [Pair](epl/epl_graphic_files.png) · [Mask](epl/epl_graphic_files_diff.png) |
 | [epl_spec_gw.epl](../../unit/epl_spec_gw.epl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/epl_spec_gw.png) | [Pair](epl/epl_spec_gw.png) · [Mask](epl/epl_spec_gw_diff.png) |
 | [epl_spec_line_order.epl](../../unit/epl_spec_line_order.epl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/epl_spec_line_order.png) | [Pair](epl/epl_spec_line_order.png) · [Mask](epl/epl_spec_line_order_diff.png) |
 | [epl_text_cells.epl](../../unit/epl_text_cells.epl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/epl_text_cells.png) | [Pair](epl/epl_text_cells.png) · [Mask](epl/epl_text_cells_diff.png) |
@@ -167,6 +177,9 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | --- | --- | ---: | ---: | ---: | ---: | --- |
 | [tspl_bitmap_hex.tspl](../../unit/tspl_bitmap_hex.tspl) | PASS | 0.000000% | 0.00% | 32x8 | [32x8](../../unit/tspl_bitmap_hex.png) | [Pair](tspl/tspl_bitmap_hex.png) · [Mask](tspl/tspl_bitmap_hex_diff.png) |
 | [tspl_bitmap_manual.tspl](../../unit/tspl_bitmap_manual.tspl) | PASS | 0.000000% | 0.00% | 16x16 | [16x16](../../unit/tspl_bitmap_manual.png) | [Pair](tspl/tspl_bitmap_manual.png) · [Mask](tspl/tspl_bitmap_manual_diff.png) |
+| [tspl_graphic_files.tspl](../../unit/tspl_graphic_files.tspl) | PASS | 0.000000% | 0.00% | 194x76 | [194x76](../../unit/tspl_graphic_files.png) | [Pair](tspl/tspl_graphic_files.png) · [Mask](tspl/tspl_graphic_files_diff.png) |
+| [tspl_graphic_mirror.tspl](../../unit/tspl_graphic_mirror.tspl) | PASS | 0.000000% | 0.00% | 160x96 | [160x96](../../unit/tspl_graphic_mirror.png) | [Pair](tspl/tspl_graphic_mirror.png) · [Mask](tspl/tspl_graphic_mirror_diff.png) |
+| [tspl_graphic_modes.tspl](../../unit/tspl_graphic_modes.tspl) | PASS | 0.000000% | 0.00% | 152x64 | [152x64](../../unit/tspl_graphic_modes.png) | [Pair](tspl/tspl_graphic_modes.png) · [Mask](tspl/tspl_graphic_modes_diff.png) |
 | [tspl_graphics.tspl](../../unit/tspl_graphics.tspl) | PASS | 0.000000% | 0.01% | 608x400 | [608x400](../../unit/tspl_graphics.png) | [Pair](tspl/tspl_graphics.png) · [Mask](tspl/tspl_graphics_diff.png) |
 | [tspl_graphics_doc_style.tspl](../../unit/tspl_graphics_doc_style.tspl) | PASS | 0.000000% | 0.01% | 608x400 | [608x400](../../unit/tspl_graphics_doc_style.png) | [Pair](tspl/tspl_graphics_doc_style.png) · [Mask](tspl/tspl_graphics_doc_style_diff.png) |
 | [tspl_real_drybox.tspl](../../unit/tspl_real_drybox.tspl) | PASS | 6.755000% | 8.50% | 800x1200 | [800x1200](../../unit/tspl_real_drybox.png) | [Pair](tspl/tspl_real_drybox.png) · [Mask](tspl/tspl_real_drybox_diff.png) |
@@ -187,11 +200,16 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | Fixture | Result | Diff | Limit | Rendered | Reference | Images |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
 | [cpcl_2d_graphics.cpcl](../../unit/cpcl_2d_graphics.cpcl) | PASS | 0.000000% | 0.01% | 576x480 | [576x480](../../unit/cpcl_2d_graphics.png) | [Pair](cpcl/cpcl_2d_graphics.png) · [Mask](cpcl/cpcl_2d_graphics_diff.png) |
+| [cpcl_graphic_axes.cpcl](../../unit/cpcl_graphic_axes.cpcl) | PASS | 0.000000% | 0.00% | 240x128 | [240x128](../../unit/cpcl_graphic_axes.png) | [Pair](cpcl/cpcl_graphic_axes.png) · [Mask](cpcl/cpcl_graphic_axes_diff.png) |
+| [cpcl_graphic_layout.cpcl](../../unit/cpcl_graphic_layout.cpcl) | PASS | 0.000000% | 0.00% | 240x128 | [240x128](../../unit/cpcl_graphic_layout.png) | [Pair](cpcl/cpcl_graphic_layout.png) · [Mask](cpcl/cpcl_graphic_layout_diff.png) |
+| [cpcl_graphic_patterns.cpcl](../../unit/cpcl_graphic_patterns.cpcl) | PASS | 0.000000% | 0.00% | 240x128 | [240x128](../../unit/cpcl_graphic_patterns.png) | [Pair](cpcl/cpcl_graphic_patterns.png) · [Mask](cpcl/cpcl_graphic_patterns_diff.png) |
+| [cpcl_graphic_pcx.cpcl](../../unit/cpcl_graphic_pcx.cpcl) | PASS | 0.000000% | 0.00% | 240x128 | [240x128](../../unit/cpcl_graphic_pcx.png) | [Pair](cpcl/cpcl_graphic_pcx.png) · [Mask](cpcl/cpcl_graphic_pcx_diff.png) |
+| [cpcl_graphic_vertical.cpcl](../../unit/cpcl_graphic_vertical.cpcl) | PASS | 0.000000% | 0.00% | 240x128 | [240x128](../../unit/cpcl_graphic_vertical.png) | [Pair](cpcl/cpcl_graphic_vertical.png) · [Mask](cpcl/cpcl_graphic_vertical_diff.png) |
 | [cpcl_manual_examples.cpcl](../../unit/cpcl_manual_examples.cpcl) | PASS | 13.535880% | 15.00% | 576x240 | [576x240](../../unit/cpcl_manual_examples.png) | [Pair](cpcl/cpcl_manual_examples.png) · [Mask](cpcl/cpcl_manual_examples_diff.png) |
 | [cpcl_real_asset_tag.cpcl](../../unit/cpcl_real_asset_tag.cpcl) | PASS | 18.278750% | 18.50% | 400x200 | [400x200](../../unit/cpcl_real_asset_tag.png) | [Pair](cpcl/cpcl_real_asset_tag.png) · [Mask](cpcl/cpcl_real_asset_tag_diff.png) |
 | [cpcl_real_receipt.cpcl](../../unit/cpcl_real_receipt.cpcl) | PASS | 6.292917% | 10.50% | 400x600 | [400x600](../../unit/cpcl_real_receipt.png) | [Pair](cpcl/cpcl_real_receipt.png) · [Mask](cpcl/cpcl_real_receipt_diff.png) |
-| [cpcl_real_route_label.cpcl](../../unit/cpcl_real_route_label.cpcl) | PASS | 5.321875% | 13.00% | 400x400 | [400x400](../../unit/cpcl_real_route_label.png) | [Pair](cpcl/cpcl_real_route_label.png) · [Mask](cpcl/cpcl_real_route_label_diff.png) |
-| [cpcl_shipping.cpcl](../../unit/cpcl_shipping.cpcl) | PASS | 13.262959% | 17.50% | 576x560 | [576x560](../../unit/cpcl_shipping.png) | [Pair](cpcl/cpcl_shipping.png) · [Mask](cpcl/cpcl_shipping_diff.png) |
+| [cpcl_real_route_label.cpcl](../../unit/cpcl_real_route_label.cpcl) | PASS | 5.788125% | 13.00% | 400x400 | [400x400](../../unit/cpcl_real_route_label.png) | [Pair](cpcl/cpcl_real_route_label.png) · [Mask](cpcl/cpcl_real_route_label_diff.png) |
+| [cpcl_shipping.cpcl](../../unit/cpcl_shipping.cpcl) | PASS | 13.441530% | 17.50% | 576x560 | [576x560](../../unit/cpcl_shipping.png) | [Pair](cpcl/cpcl_shipping.png) · [Mask](cpcl/cpcl_shipping_diff.png) |
 | [cpcl_spec_cg.cpcl](../../unit/cpcl_spec_cg.cpcl) | PASS | 0.000000% | 0.00% | 56x32 | [56x32](../../unit/cpcl_spec_cg.png) | [Pair](cpcl/cpcl_spec_cg.png) · [Mask](cpcl/cpcl_spec_cg_diff.png) |
 | [cpcl_spec_diagonals.cpcl](../../unit/cpcl_spec_diagonals.cpcl) | PASS | 0.000000% | 0.00% | 35x29 | [35x29](../../unit/cpcl_spec_diagonals.png) | [Pair](cpcl/cpcl_spec_diagonals.png) · [Mask](cpcl/cpcl_spec_diagonals_diff.png) |
 | [cpcl_spec_eg.cpcl](../../unit/cpcl_spec_eg.cpcl) | PASS | 0.000000% | 0.00% | 56x32 | [56x32](../../unit/cpcl_spec_eg.png) | [Pair](cpcl/cpcl_spec_eg.png) · [Mask](cpcl/cpcl_spec_eg_diff.png) |
@@ -206,6 +224,10 @@ Select a fixture for its source or a reference size for the expected PNG. **Pair
 | Fixture | Result | Diff | Limit | Rendered | Reference | Images |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
 | [dpl_2d_graphics.dpl](../../unit/dpl_2d_graphics.dpl) | PASS | 0.000000% | 0.01% | 812x1624 | [812x1624](../../unit/dpl_2d_graphics.png) | [Pair](dpl/dpl_2d_graphics.png) · [Mask](dpl/dpl_2d_graphics_diff.png) |
+| [dpl_graphic_circles.dpl](../../unit/dpl_graphic_circles.dpl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/dpl_graphic_circles.png) | [Pair](dpl/dpl_graphic_circles.png) · [Mask](dpl/dpl_graphic_circles_diff.png) |
+| [dpl_graphic_files.dpl](../../unit/dpl_graphic_files.dpl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/dpl_graphic_files.png) | [Pair](dpl/dpl_graphic_files.png) · [Mask](dpl/dpl_graphic_files_diff.png) |
+| [dpl_graphic_paths.dpl](../../unit/dpl_graphic_paths.dpl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/dpl_graphic_paths.png) | [Pair](dpl/dpl_graphic_paths.png) · [Mask](dpl/dpl_graphic_paths_diff.png) |
+| [dpl_graphic_xor.dpl](../../unit/dpl_graphic_xor.dpl) | PASS | 0.000000% | 0.00% | 812x1624 | [812x1624](../../unit/dpl_graphic_xor.png) | [Pair](dpl/dpl_graphic_xor.png) · [Mask](dpl/dpl_graphic_xor_diff.png) |
 | [dpl_real_manual_component.dpl](../../unit/dpl_real_manual_component.dpl) | PASS | 12.662208% | 13.00% | 1181x590 | [1181x590](../../unit/dpl_real_manual_component.png) | [Pair](dpl/dpl_real_manual_component.png) · [Mask](dpl/dpl_real_manual_component_diff.png) |
 | [dpl_real_manual_order.dpl](../../unit/dpl_real_manual_order.dpl) | PASS | 6.679501% | 7.00% | 944x1358 | [944x1358](../../unit/dpl_real_manual_order.png) | [Pair](dpl/dpl_real_manual_order.png) · [Mask](dpl/dpl_real_manual_order_diff.png) |
 | [dpl_shipping.dpl](../../unit/dpl_shipping.dpl) | PASS | 0.000000% | 0.01% | 812x1624 | [812x1624](../../unit/dpl_shipping.png) | [Pair](dpl/dpl_shipping.png) · [Mask](dpl/dpl_shipping_diff.png) |

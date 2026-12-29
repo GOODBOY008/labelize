@@ -135,6 +135,17 @@ Inside quoted text (`A`) and barcode data (`B` or `b`), use `\"` for a
 literal double quote and `\\` for a literal backslash. For example,
 `"A\"B\\C"` prints `A"B\C`. Upload binary `GW` graphics as bytes.
 
+`LO`, `LW` and `LE` paint black, erase and toggle in command order.
+`LS` accepts either endpoint first. Horizontal and vertical strokes
+include both endpoints. `X` normalizes the two corners of a box.
+
+For repeated art, send `GM"TAG"134`, a line ending and exactly 134 PCX
+bytes. Use the real byte count of your file. `GG20,30,"TAG"` draws the
+image relative to `R`. The name is case-sensitive and stays available
+across `N` and `P` in the same job. Repeat `GK"TAG"` to delete a named
+file or send `GK"*"` to clear the graphics. No host files are opened.
+[Zebra EPL guide, pp. 105–109](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/epl2-pm-en.pdf#page=105)
+
 For EPL2 `B`, type `1` chooses Code 128 subsets automatically. `1A`, `1B` and
 `1C` select the starting subset. Write `FCN1` through `FCN4` between quoted
 strings. Inside quotes those letters are ordinary data. For example,
@@ -227,7 +238,7 @@ encodes `A` and one backslash. Labelize also accepts the older `\"`
 quote escape within data. At a physical line ending, `\"` can also mean
 a data quote followed by a newline. Labelize keeps the multiline value
 when its next unescaped quote closes the final field. Lookahead stops
-before a `REM` comment or a `BITMAP`, `AZTEC`, `PDF417` or `MPDF417`
+before a `REM` comment or a `BITMAP`, `DOWNLOAD`, `AZTEC`, `PDF417` or `MPDF417`
 command header. Use `\["]` for a data quote in multiline text. To mark
 a trailing backslash explicitly before ambiguous input, put `REM` on a
 line of its own after the field. [TSC Programming Manual](https://fs.tscprinters.com/system/files/31-0000001-00_tspl_tspl2_programming_3_0.pdf)
@@ -240,10 +251,24 @@ compaction, including non-UTF-8 payloads. The rotation parameter of
 use `!` between segments. In `B0005A!N,B!N0123` the first five bytes
 are `A!N,B`, followed by four digits. `S0` through `S7` select a mask.
 
-Text, boxes, lines and raw `BITMAP` graphics are also supported. Send binary
-payloads as bytes. `MPDF417`, `PUTPCX` and `PUTBMP` return unsupported-command
-errors. See [TSPL baselines](TSPL_BASELINES.md) for calibration and
-reference coverage.
+`BAR`, `BOX`, `CIRCLE`, `ELLIPSE` and `DIAGONAL` use dots. The optional
+sixth `BOX` argument is the corner radius. `ERASE` clears earlier ink.
+`REVERSE` inverts the region at print time. `DIRECTION 1,1` mirrors
+the completed page horizontally. Omitting the mirror argument resets it.
+
+Send `BITMAP x,y,width_bytes,height,mode,` immediately followed by
+`width_bytes × height` bytes. Zero bits are ink. Mode 0 replaces both
+ink and paper, mode 1 adds ink, and mode 2 toggles ink. If existing
+artwork relies on transparent paper, use mode 1.
+
+`DOWNLOAD F,"mark.png",123,` takes exactly 123 bytes after the comma.
+Substitute the actual file size. Draw the stored image with
+`PUTPNG 24,16,"mark.png"` or use `PUTPCX` for PCX and `PUTBMP` for BMP.
+The preview is monochrome. Grayscale `PUTBMP` mode 8 and `MPDF417`
+return errors. A case-sensitive lookup searches job-local D, F and E
+in that order. `KILL F,"*.png"` clears matching files. No downloads
+survive a separate render request. [TSC manual](https://fs.tscprinters.com/system/files/31-0000001-00_tspl_tspl2_programming_3_0.pdf#page=67)
+and [TSPL baselines](TSPL_BASELINES.md) cover the reference cases.
 
 ## CPCL
 
@@ -370,9 +395,25 @@ module is six printer dots. `C` or `R` can select a fixed square size.
 Use `G` to change the escape byte (default `_`). Supported escapes encode
 literal bytes and ASCII controls. Legacy ECC, FNC1, structured append and
 other function escapes return an error.
-Stored formats, PCX, font groups
-and some barcode types are unsupported. Reference coverage is described in
-[the test corpus](TEST_CORPUS.md#cpcl-and-dpl).
+
+For `BOX` the last X dot is included and the last Y dot is excluded.
+For `LINE` (`L`) both endpoints are included. In dot units thickness 0
+prints one dot, 1 prints two and so on. `CENTER` and `RIGHT` apply to
+the axis of a straight line. `INVERSE-LINE`, `IL`, `REVERSE-LINE` and
+`RL` invert earlier ink. `IMAGE XOR` affects lines and prescaled text
+until `IMAGE OR`, including across label sessions. `PATTERN` resets
+to 100 per label. Values 0–106 affect boxes and ordinary axis-aligned
+lines. Values other than 100 raise the pattern by one device dot.
+CSF text hatching and printer-specific spill between patterns are not simulated.
+
+`EG` and `CG` accept a width in bytes and a height in rows. Use hex
+for `EG` and raw bytes for `CG`. `VEG` and `VCG` draw upwards from
+the lower left. The long command names work too. `PCX`, `PCX90`,
+`PCX180`, `PCX270` and `PCXMAG` accept inline one-plane, one-bit RLE
+files. Rotation uses the top-left of the rotated image in the preview.
+Stored format execution and printer-resident PCX files remain unsupported.
+[Zebra CPCL guide](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/cpcl-link-os-pg-en.pdf#page=89)
+and [test corpus](TEST_CORPUS.md#cpcl-and-dpl).
 
 ## DPL
 
@@ -428,14 +469,21 @@ offsets on records that previously compensated for clipped bars at 90°
 or 270°. A complete eight-digit UPC-E in a `c` record must have a valid
 number system and check, as in EPL `UE0` and TSPL `UPCE`.
 
-Bitmap/smooth fonts, common linear barcodes, QR, DataMatrix, PDF417, Aztec,
-MaxiCode and line/box records are supported. To print in-job artwork, download
-it to RAM with `<STX>IDFname` (native hexadecimal rows, also `IDAF`) or
-`<STX>IDbname` (binary BMP). End the header with CR, supply the image data,
-then recall its case-sensitive name in a rotation-1 `Y` record. The image
-remains available across label formats within that job. Other image encodings,
-polygons, circles and several legacy barcodes are unsupported. External DPL comparisons use a
-layout preview, not a printer-grade renderer; see [corpus provenance](TEST_CORPUS.md#cpcl-and-dpl).
+Use `X` for lines, boxes, closed polygons (`P0010001` followed by
+row/column pairs) and circles (`C0010001` followed by a four-digit
+radius). The starting point of a circle is its center. Use rotation and
+multipliers of 1 for polygons and circles. The fill field selects an
+outline (000), solid ink (001) or a pattern (002–011). The preview
+approximates the dot phase of each hatch.
+
+To reuse artwork in RAM, send `<STX>IDFname` (native hexadecimal rows,
+also `IDAF`), `<STX>IDbname` (BMP) or `<STX>IDpname` (PCX). Terminate
+the header with CR and supply the file bytes. Recall its case-sensitive
+name with a rotation-1 `Y` record, including across formats in that job.
+The preview interprets uppercase `B` and `P` as 180° turns. `A1` toggles
+overlapping ink. `A2` restores transparent drawing, the default on a
+new label. Special opaque and inverse character modes are outside
+this graphics preview. See [corpus provenance](TEST_CORPUS.md#cpcl-and-dpl).
 
 ## Unicode text
 

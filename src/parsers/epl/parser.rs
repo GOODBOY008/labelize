@@ -15,7 +15,6 @@ use crate::elements::field_orientation::FieldOrientation;
 use crate::elements::font::FontInfo;
 use crate::elements::font_face::FontFace;
 use crate::elements::graphic_box::GraphicBox;
-use crate::elements::graphic_diagonal_line::GraphicDiagonalLine;
 use crate::elements::graphic_field::{GraphicField, GraphicFieldFormat, GraphicFieldMode};
 use crate::elements::label_element::LabelElement;
 use crate::elements::label_info::LabelInfo;
@@ -215,6 +214,7 @@ impl EplParser {
         let mut ref_x = 0i32;
         let mut ref_y = 0i32;
         let mut settings = TextSettings::default();
+        let mut files = super::download::Files::default();
 
         // The input is walked with a byte cursor instead of pre-splitting into
         // lines: `GW` embeds raw binary data that may contain newline bytes,
@@ -240,6 +240,17 @@ impl EplParser {
             } else {
                 epl_data.len()
             };
+
+            if raw_line.trim_ascii_start().starts_with(b"GM") {
+                let file = super::download::layout(epl_data, start)
+                    .map_err(|e| trace.cursor.scan_error(e, epl_data, start))?;
+                cursor = file.payload.end;
+                trace.cursor.at(Some(results.len() + 1), start..cursor);
+                files
+                    .download(epl_data, file)
+                    .map_err(|e| trace.cursor.command_error(e))?;
+                continue;
+            }
 
             // GW carries raw binary graphic data that may extend past this
             // line's newline; on success the cursor jumps past the data block.
@@ -377,6 +388,22 @@ impl EplParser {
                 continue;
             }
 
+            if let Some(args) = line.strip_prefix("GG") {
+                current_elements.push(
+                    files
+                        .recall(args, ref_x, ref_y)
+                        .map_err(|e| trace.cursor.command_error(e))?,
+                );
+                cursor = next_cursor;
+                continue;
+            }
+            if let Some(args) = line.strip_prefix("GK") {
+                files
+                    .erase(args)
+                    .map_err(|e| trace.cursor.command_error(e))?;
+                cursor = next_cursor;
+                continue;
+            }
             if line.starts_with("LO") || line.starts_with("LW") || line.starts_with("LE") {
                 current_elements.push(parse_epl_line(line, ref_x, ref_y)?);
                 cursor = next_cursor;
@@ -664,8 +691,8 @@ fn parse_epl_barcode(
             let human_readable = parts[7].trim();
 
             let pos = LabelPosition {
-                x: x + ref_x,
-                y: y + ref_y,
+                x: x.saturating_add(ref_x),
+                y: y.saturating_add(ref_y),
                 ..Default::default()
             };
             let orient = epl_rotation(rotation);
@@ -827,8 +854,8 @@ fn parse_epl_line(line: &str, ref_x: i32, ref_y: i32) -> Result<LabelElement, St
 
     Ok(LabelElement::GraphicBox(GraphicBox {
         position: LabelPosition {
-            x: x + ref_x,
-            y: y + ref_y,
+            x: x.saturating_add(ref_x),
+            y: y.saturating_add(ref_y),
             ..Default::default()
         },
         width,
@@ -862,25 +889,17 @@ fn parse_epl_diagonal(line: &str, ref_x: i32, ref_y: i32) -> Result<Option<Label
     let x2: i32 = parts[3].trim().parse().unwrap_or(0);
     let y2: i32 = parts[4].trim().parse().unwrap_or(0);
 
-    let left = x1.min(x2);
-    let top = y1.min(y2);
-    // dx and dy with the same sign draw a "\" (top-left to bottom-right);
-    // opposite signs draw a "/".
-    let top_to_bottom = (x2 - x1).signum() == (y2 - y1).signum();
-
-    Ok(Some(LabelElement::DiagonalLine(GraphicDiagonalLine {
-        reverse_print: ReversePrint::default(),
-        position: LabelPosition {
-            x: left + ref_x,
-            y: top + ref_y,
-            ..Default::default()
-        },
-        width: (x2 - x1).abs(),
-        height: (y2 - y1).abs(),
-        border_thickness: thickness,
-        line_color: LineColor::Black,
-        top_to_bottom,
-    })))
+    let position = LabelPosition {
+        x: x1.min(x2).saturating_add(ref_x),
+        y: y1.min(y2).saturating_add(ref_y),
+        ..Default::default()
+    };
+    Ok(Some(super::super::graphics::segment(
+        position,
+        (x1, y1),
+        (x2, y2),
+        thickness,
+    )))
 }
 
 /// `X,x1,y1,thickness,x2,y2` -- Box Draw defined by its two corners and the
@@ -902,12 +921,12 @@ fn parse_epl_box(line: &str, ref_x: i32, ref_y: i32) -> Result<Option<LabelEleme
 
     Ok(Some(LabelElement::GraphicBox(GraphicBox {
         position: LabelPosition {
-            x: x1.min(x2) + ref_x,
-            y: y1.min(y2) + ref_y,
+            x: x1.min(x2).saturating_add(ref_x),
+            y: y1.min(y2).saturating_add(ref_y),
             ..Default::default()
         },
-        width: (x2 - x1).abs(),
-        height: (y2 - y1).abs(),
+        width: x2.max(x1).saturating_sub(x2.min(x1)),
+        height: y2.max(y1).saturating_sub(y2.min(y1)),
         border_thickness: thickness,
         corner_rounding: 0,
         line_color: LineColor::Black,
@@ -1031,8 +1050,8 @@ fn parse_epl_graphic_write(
     let element = LabelElement::GraphicField(GraphicField {
         reverse_print: ReversePrint::default(),
         position: LabelPosition {
-            x: span.x + ref_x,
-            y: span.y + ref_y,
+            x: span.x.saturating_add(ref_x),
+            y: span.y.saturating_add(ref_y),
             ..Default::default()
         },
         format: GraphicFieldFormat::Raw,
@@ -1042,7 +1061,7 @@ fn parse_epl_graphic_write(
         data: epl_data[span.data_start..span.data_end].to_vec(),
         magnification_x: 1,
         magnification_y: 1,
-        mode: GraphicFieldMode::default(),
+        mode: GraphicFieldMode::Or,
         zero_bits_black: true,
     });
 
@@ -1079,8 +1098,8 @@ fn parse_epl_2d_barcode(
             let bc_type = parts[2].trim();
             let params = parse_epl_2d_params(&parts[3..]);
             let pos = LabelPosition {
-                x: x + ref_x,
-                y: y + ref_y,
+                x: x.saturating_add(ref_x),
+                y: y.saturating_add(ref_y),
                 ..Default::default()
             };
 

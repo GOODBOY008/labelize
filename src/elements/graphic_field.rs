@@ -9,8 +9,8 @@ pub enum GraphicFieldFormat {
 }
 
 /// How a graphic field combines with what is already on the canvas.
-/// On a 1-bit canvas `Or` is indistinguishable from `Overwrite` (black is
-/// absorbing); `Xor` inverts overlapped ink.
+/// `Overwrite` paints both paper and ink. `Or` adds ink without clearing
+/// existing content, and `Xor` toggles only the ink pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum GraphicFieldMode {
     #[default]

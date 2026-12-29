@@ -6,7 +6,7 @@
 //! boundaries the parser does so the two can never disagree about where
 //! raw data ends. Comments (`;` lines) are preserved verbatim.
 
-use super::parser::{CpclCommand, CpclLines};
+use super::parser::{CpclCommand, CpclLines, Placement};
 
 /// Format CPCL source as raw bytes (EG/CG payloads are not UTF-8). Never
 /// fails — malformed lines are passed through unchanged rather than
@@ -23,17 +23,22 @@ pub fn format_cpcl(data: &[u8]) -> Vec<u8> {
         };
         match command {
             CpclCommand::Graphic {
-                header, data, hex, ..
+                header,
+                image,
+                placement,
+                ..
             } => {
                 out.extend_from_slice(header.trim_ascii_start());
-                if hex {
+                if let Placement::Pcx { raw, .. } = placement {
+                    out.extend_from_slice(raw);
+                } else if matches!(placement, Placement::Packed { hex: true, .. }) {
                     const DIGITS: &[u8] = b"0123456789ABCDEF";
-                    for byte in data {
+                    for byte in image.bits {
                         out.push(DIGITS[(byte >> 4) as usize]);
                         out.push(DIGITS[(byte & 15) as usize]);
                     }
                 } else {
-                    out.extend_from_slice(&data);
+                    out.extend_from_slice(&image.bits);
                 }
                 out.push(b'\n');
             }

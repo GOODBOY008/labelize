@@ -277,6 +277,19 @@ pub(crate) fn inspect(
         let adjusted = resolve_fixed_origin(raw, height);
         let item = adjusted.as_ref().unwrap_or(raw);
         let mut ink = Ink::new(page);
+        if item.is_reverse_print() {
+            let color = match item {
+                LabelElement::GraphicBox(g) => g.line_color,
+                LabelElement::GraphicCircle(g) => g.line_color,
+                LabelElement::GraphicEllipse(g) => g.line_color,
+                LabelElement::DiagonalLine(g) => g.line_color,
+                _ => LineColor::Black,
+            };
+            if color == LineColor::White {
+                // A white shape contributes nothing to an inversion mask.
+                continue;
+            }
+        }
         let kind = match item {
             LabelElement::Text(t) => {
                 for run in text_layout::layouts(t, &mut state, text)?.runs {
@@ -290,7 +303,7 @@ pub(crate) fn inspect(
                 let w = i64::from(g.width.max(g.border_thickness));
                 let h = i64::from(g.height.max(g.border_thickness));
                 let stroke = i64::from(g.border_thickness);
-                if g.corner_rounding > 0 {
+                if g.corner_rounding != 0 {
                     ink.rect(x, y, w, h);
                     ink.uncertain = true;
                 } else if stroke >= w || stroke >= h {
@@ -305,28 +318,18 @@ pub(crate) fn inspect(
                 ElementKind::Graphic
             }
             LabelElement::GraphicCircle(g) => {
-                ink.shape(
-                    &g.position,
-                    g.circle_diameter,
-                    g.circle_diameter,
-                    i64::from(vector || !options.antialias),
-                );
+                ink.shape(&g.position, g.circle_diameter, g.circle_diameter, 0);
                 ElementKind::Graphic
             }
             LabelElement::GraphicEllipse(g) => {
-                ink.shape(
-                    &g.position,
-                    g.width.max(1),
-                    g.height.max(1),
-                    i64::from(vector || !options.antialias),
-                );
+                ink.shape(&g.position, g.width.max(1), g.height.max(1), 0);
                 ElementKind::Graphic
             }
             LabelElement::DiagonalLine(g) => {
                 // A thick band extends horizontally, never by its thickness
                 // below the endpoint. A single stroked line has square caps.
                 if (vector || options.antialias) && g.border_thickness <= 1 {
-                    if let Some(path) = shapes::diagonal(g, g.height.max(1) as f32).finish() {
+                    if let Some(path) = shapes::diagonal(g, options.antialias).finish() {
                         let b = path.bounds();
                         let (x, y) = (b.left().floor() as i64, b.top().floor() as i64);
                         ink.rect(
@@ -341,7 +344,7 @@ pub(crate) fn inspect(
                         i64::from(g.position.x),
                         i64::from(g.position.y),
                         i64::from(g.width) + i64::from(g.border_thickness.max(1)),
-                        i64::from(g.height) + i64::from(vector || !options.antialias),
+                        shapes::band_height(g, options.antialias),
                     );
                 }
                 ink.uncertain = true;
@@ -360,17 +363,21 @@ pub(crate) fn inspect(
                 } else {
                     g.data.len()
                 };
-                ink.bitmap(
-                    BitmapRows {
-                        data: &g.data[..n],
-                        row_bytes: g.row_bytes as usize,
-                        zero_bits_black: g.zero_bits_black,
-                    },
-                    &g.position,
-                    (g.magnification_x, g.magnification_y),
-                    0,
-                );
-                ink.uncertain = g.mode == GraphicFieldMode::Xor;
+                let rows = BitmapRows {
+                    data: &g.data[..n],
+                    row_bytes: g.row_bytes as usize,
+                    zero_bits_black: g.zero_bits_black,
+                };
+                let mag = (g.magnification_x, g.magnification_y);
+                ink.bitmap(rows, &g.position, mag, 0);
+                if g.mode == GraphicFieldMode::Overwrite && !ink.outside {
+                    // White bits also paint. If only paper would be clipped,
+                    // keep the same conservative evidence as a white box.
+                    let (x, y, w, h, mx, my) = rows.placement(&g.position, mag, 0, height);
+                    ink.rect(x, y, w * mx, h * my);
+                    ink.uncertain = true;
+                }
+                ink.uncertain |= g.mode == GraphicFieldMode::Xor;
                 ElementKind::Bitmap
             }
             LabelElement::RasterLabel(g) => {
