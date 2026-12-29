@@ -557,6 +557,52 @@ struct CounterField<'a> {
     field: FieldContext,
 }
 
+// Count the heap storage that LabelInfo::clone duplicates in addition to the
+// element array. Font resources are Arc-backed. Refuse a new element kind
+// until its ownership has been accounted for here.
+fn counter_set_cost(label: &LabelInfo) -> usize {
+    use LabelElement::*;
+    let mut cost = std::mem::size_of_val(label.elements.as_slice());
+    for element in &label.elements {
+        let bytes = match element {
+            GraphicBox(_) | DiagonalLine(_) => 0,
+            GraphicField(g) => g.data.len(),
+            Text(t) => t.text.len().saturating_add(t.font.name.len()),
+            Barcode128(b) => b
+                .data
+                .len()
+                .saturating_add(b.codewords.as_ref().map_or(0, Vec::len)),
+            Barcode39(b) => b.data.len(),
+            Barcode2of5(b) => b.data.len(),
+            BarcodeUca(b) => b.data.len(),
+            BarcodeUcpe(b) => b.data.len(),
+            BarcodeEan13(b) => b.data.len(),
+            BarcodeEan8(b) => b.data.len(),
+            BarcodeSymbol(b) => b.data.len(),
+            BarcodeAztec(b) => b.data.len(),
+            Maxicode(b) => b.data.len(),
+            BarcodeDatamatrix(b) => b
+                .data
+                .len()
+                .saturating_add(b.data_bytes.as_ref().map_or(0, Vec::len)),
+            BarcodePdf417(b) => b
+                .data
+                .len()
+                .saturating_add(b.data_bytes.as_ref().map_or(0, Vec::len)),
+            BarcodeQr(b) => {
+                let segments = b.barcode.encoding.segments.as_slice();
+                let size = b.data.len().saturating_add(std::mem::size_of_val(segments));
+                segments
+                    .iter()
+                    .fold(size, |n, seg| n.saturating_add(seg.bytes.len()))
+            }
+            _ => return usize::MAX,
+        };
+        cost = cost.saturating_add(bytes);
+    }
+    cost
+}
+
 fn expand_sets<'a>(
     label: &LabelInfo,
     counters: &[CounterField<'a>],
@@ -568,23 +614,21 @@ fn expand_sets<'a>(
     let Some(batch) = trace.page(index).batch else {
         return Ok(());
     };
-    let mut cost = std::mem::size_of_val(label.elements.as_slice());
-    for el in &label.elements {
-        let n = match el {
-            LabelElement::GraphicField(g) => g.data.len(),
-            LabelElement::Text(t) => t.text.len(),
-            _ => 0,
-        };
-        cost = cost.saturating_add(n);
+    // Reserve all deep copies before constructing the first additional set.
+    // Expanding the counter-dependent fields also debits this same budget.
+    let cost = counter_set_cost(label);
+    let total = cost.saturating_mul(batch.sets.saturating_sub(1));
+    if total > *remaining {
+        let set = *remaining / cost + 1;
+        trace.cursor.page = Some(index + 1 + set * batch.copies_per_set);
+        return Err(trace.cursor.command_error(crate::job::ScanError::Limit(
+            "EPL counter batch exceeds expansion limit",
+        )));
     }
+    *remaining -= total;
     for set in 1..batch.sets {
         let page = index + 1 + set * batch.copies_per_set;
         trace.cursor.page = Some(page);
-        *remaining = remaining.checked_sub(cost).ok_or_else(|| {
-            trace.cursor.command_error(crate::job::ScanError::Limit(
-                "EPL counter batch exceeds expansion limit",
-            ))
-        })?;
         let mut next = label.clone();
         for entry in counters.iter().rev() {
             trace.cursor.at(Some(page), entry.source.clone());
@@ -1148,9 +1192,13 @@ pub(super) fn gw_span(
         .ok_or(GwError::Invalid("EPL GW command requires a width in bytes"))?;
     let (height_end, data_start) = match comma_positions.next() {
         Some(c4) => (c4, line_start + first + 2 + c4 + 1),
-        // Some hosts translate an existing CRLF into CR CR LF.
-        // Only consume the extra CR before a line-delimited payload.
-        None if epl_data[line_end..].starts_with(b"\r\r\n") => (header.len(), line_end + 3),
+        // Recognize a legacy translated terminator only when established by
+        // the preceding record. CR LF can be the first two bitmap bytes.
+        None if epl_data[..line_start].ends_with(b"\r\r\n")
+            && epl_data[line_end..].starts_with(b"\r\r\n") =>
+        {
+            (header.len(), line_end + 3)
+        }
         None if line_end < epl_data.len() => (header.len(), line_end + 1),
         None => {
             return Err(GwError::Invalid(

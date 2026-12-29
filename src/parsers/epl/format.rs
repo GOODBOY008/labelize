@@ -3,8 +3,8 @@
 //!
 //! EPL is line-oriented, so formatting is normalization: trim whitespace
 //! around text commands, drop blank lines, LF line endings, one trailing
-//! newline. `GW` blocks carry raw binary (which may itself contain newlines
-//! and whitespace bytes) and are copied through byte-for-byte. The formatter
+//! newline. `GW` payloads carry raw binary (including newlines and
+//! whitespace bytes) and are copied through byte-for-byte. The formatter
 //! and parser use the same byte count to find the end of a graphic.
 
 use super::parser::gw_span;
@@ -30,11 +30,18 @@ pub fn format_epl(data: &[u8]) -> Vec<u8> {
             cursor = file.payload.end;
             continue;
         }
-        // A complete GW block is emitted verbatim (header + binary payload)
-        // and the cursor jumps past it, mirroring the parser's byte walk.
+        // Jump past the complete GW payload using the parser's byte count.
         match gw_span(data, cursor, line_end) {
             Ok(Some(span)) => {
-                out.extend_from_slice(&data[cursor..span.data_end]);
+                if span.data_start == line_end + 3 {
+                    // The preceding text record was normalized to LF. Keep
+                    // the same framing for a legacy CR CR LF header.
+                    out.extend_from_slice(&data[cursor..line_end]);
+                    out.push(b'\n');
+                    out.extend_from_slice(&data[span.data_start..span.data_end]);
+                } else {
+                    out.extend_from_slice(&data[cursor..span.data_end]);
+                }
                 out.push(b'\n');
                 cursor = span.data_end;
                 continue;

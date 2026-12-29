@@ -675,8 +675,14 @@ fn gw_framings_preserve_raw_rows_and_the_next_command() {
     // Two rows of three bytes. The first and last bytes could be mistaken
     // for delimiters, and the middle contains a complete P command.
     let data = [b',', 0xff, b'P', b'1', b'\n', b'\r'];
-    for terminator in [b",".as_slice(), b"\n", b"\r\n", b"\r\r\n"] {
-        let mut source = b"N\nR5,3\nGW4,6,3,2".to_vec();
+    for terminator in [b",".as_slice(), b"\n", b"\r", b"\r\n", b"\r\r\n"] {
+        // A translated stream declares its framing before the binary record.
+        let prefix = if terminator == b"\r\r\n" {
+            b"N\r\r\nR5,3\r\r\n".as_slice()
+        } else {
+            b"N\nR5,3\n"
+        };
+        let mut source = [prefix, b"GW4,6,3,2"].concat();
         source.extend_from_slice(terminator);
         source.extend_from_slice(&data);
         source.extend_from_slice(b"LO7,2,1,1\nP1\n");
@@ -696,7 +702,7 @@ fn gw_framings_preserve_raw_rows_and_the_next_command() {
             assert_eq!((mark.position.x, mark.position.y), (12, 5));
         }
 
-        let mut short = b"GW4,6,3,2".to_vec();
+        let mut short = [prefix, b"GW4,6,3,2"].concat();
         short.extend_from_slice(terminator);
         short.extend_from_slice(&data[..5]);
         assert!(EplParser::new()

@@ -450,6 +450,58 @@ fn counter_overflow_identifies_the_first_bad_copy_in_the_failing_set() {
 }
 
 #[test]
+fn counter_batch_rejects_static_barcode_copies_before_validation() {
+    let input = format!(
+        "FS\"Batch\"\nC0,4,N,+1,\"Count\"\nB1,1,0,0,2,2,40,N,\"{}\"\n\
+         A12,60,0,3,1,1,N,C0\nPA130\nFE\nFR\"Batch\"\n?\n0001\n",
+        "A".repeat(1024 * 1024)
+    );
+    let error = prepare_with_integrity_and_copies(
+        input.as_bytes(),
+        &JobOptions::default(),
+        &AnalysisTarget::default(),
+        CopyPolicy::Declared,
+    )
+    .err()
+    .expect("counter copies must be bounded");
+    assert!(
+        error
+            .error
+            .source
+            .to_string()
+            .contains("EPL counter batch exceeds expansion limit"),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn cr_delimited_gw_preserves_leading_crlf_and_following_print() {
+    for prefix in [b"".as_slice(), b"N\r", b"N\n", b"N\r\n"] {
+        let input = [prefix, b"GW0,0,1,2\r\r\n\nP1\n"].concat();
+        let (_, formatted) = format_source(&input, Some(Language::Epl));
+        for bytes in [&input, &formatted] {
+            let job = prepare_with_integrity_and_copies(
+                bytes,
+                &JobOptions {
+                    language: Some(Language::Epl),
+                    ..Default::default()
+                },
+                &AnalysisTarget::default(),
+                CopyPolicy::Declared,
+            )
+            .unwrap();
+            assert_eq!(job.prepared().pages().len(), 1);
+            let [LabelElement::GraphicField(g)] =
+                job.prepared().pages()[0].label().elements.as_slice()
+            else {
+                panic!("missing GW graphic")
+            };
+            assert_eq!(g.data, [13, 10]);
+        }
+    }
+}
+
+#[test]
 fn empty_command_lines_before_question_mark_are_not_answers() {
     let input =
         b"FS\"T\"\nV00,5,N,\"Title\"\nA1,2,0,3,1,1,N,\"[\"V00\"]\"\nFE\nFR\"T\"\n \n\n?\n\nP1";

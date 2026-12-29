@@ -3,6 +3,7 @@
 use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime};
 use std::borrow::Cow;
 
+#[derive(Clone)]
 pub(super) struct Clock(pub NaiveDateTime);
 
 impl Clock {

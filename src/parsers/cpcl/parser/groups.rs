@@ -306,7 +306,7 @@ pub(super) fn concat(
         count += 1;
         if count <= 40
             && left != 0
-            && let Some(part) = Part::parse(s, raw, &mut left)?
+            && let Some(part) = Part::parse(s, &s.settings.clock.expand(raw), &mut left)?
         {
             parts.push(part);
         }

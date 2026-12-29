@@ -23,6 +23,9 @@ fn values(lang: Language, data: &[u8]) -> Vec<String> {
                     LabelElement::Barcode128(b) => Some(b.data.clone()),
                     LabelElement::BarcodeQr(b) => Some(b.data.clone()),
                     LabelElement::BarcodeDatamatrix(b) => Some(b.data.clone()),
+                    LabelElement::BarcodePdf417(b) => Some(b.data.clone()),
+                    LabelElement::BarcodeAztec(b) => Some(b.data.clone()),
+                    LabelElement::Maxicode(b) => Some(b.data.clone()),
                     _ => None,
                 })
             })
@@ -93,6 +96,33 @@ fn cpcl_utility_clock_changes_apply_only_to_substitution_tokens() {
     assert_eq!(
         values(Cpcl, data),
         ["Best by 02-29-2024", "16:30:05", "!<DATEBOOK", "02-29-2024"]
+    );
+}
+
+#[test]
+fn cpcl_block_rows_use_the_same_utility_clock_as_inline_fields() {
+    let data = b"! U1 SET-DATE 02-29-2024\r\n! U1 SET-TIME 16:30:05\r\n\
+                 ! 0 200 200 800 1\r\nML 20 TEXT 7 0 10 10\r\n\
+                 Use by !<DATE\r\n!<time\r\n!<DATEBOOK\r\nENDML\r\n\
+                 CONCAT 10 90\r\n7 0 0 !<TIME\r\nENDCONCAT\r\n\
+                 B QR 10 140 M 2 U 4\r\nMA,!<TIME\r\nENDQR\r\n\
+                 B PDF-417 10 280\r\nWhen\r\n!<DATE\r\nENDPDF\r\n\
+                 B AZTEC 10 420\r\n!<DATE\r\nENDAZTEC\r\n\
+                 B DATAMATRIX 10 540 S 200\r\nAt \r\n!<TIME\r\nENDDATAMATRIX\r\n\
+                 B MAXICODE 10 670\r\nPOST 02886\r\nMSG !<DATE\r\nENDMAXICODE\r\nPRINT\r\n";
+    assert_eq!(
+        values(Cpcl, data),
+        [
+            "Use by 02-29-2024",
+            "16:30:05",
+            "!<DATEBOOK",
+            "16:30:05",
+            "16:30:05",
+            "When\n02-29-2024",
+            "02-29-2024",
+            "At 16:30:05",
+            "001840028860000[)>\x1e\x1d02-29-2024"
+        ]
     );
 }
 
