@@ -57,9 +57,26 @@ pub struct BoundField {
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[non_exhaustive]
 pub struct FieldProblem {
+    pub reason: FieldProblemReason,
     pub source: FieldSource,
     pub fields: Vec<String>,
     pub message: String,
+}
+
+/// Stable categories for a record error. Use the message as a fallback
+/// when the target-specific value restriction is more precise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize),
+    serde(rename_all = "snake_case")
+)]
+#[non_exhaustive]
+pub enum FieldProblemReason {
+    MissingValue,
+    EmptyBarcode,
+    ExpansionLimit,
+    InvalidValue,
 }
 
 /// No program is returned for a record with one or more invalid fields.
@@ -114,11 +131,11 @@ impl PrintTemplate {
         let mut fields = Vec::new();
         let mut invalid = Vec::new();
         let outcome = self.encode_job(values, max_bytes, false, |i, output| match output {
-            Some(bytes) => fields.push(BoundField {
+            Ok(bytes) => fields.push(BoundField {
                 source: self.source(i),
                 bytes,
             }),
-            None => invalid.push(i),
+            Err(reason) => invalid.push((i, reason)),
         });
         match outcome {
             Ok(bytes) => Ok(Binding::Bound { bytes, fields }),
@@ -126,7 +143,8 @@ impl PrintTemplate {
                 problems: invalid
                     .into_iter()
                     .zip(errors)
-                    .map(|(i, p)| FieldProblem {
+                    .map(|((i, reason), p)| FieldProblem {
+                        reason,
                         source: self.source(i),
                         fields: p.fields,
                         message: p.message,

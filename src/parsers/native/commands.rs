@@ -20,7 +20,7 @@ impl Symbol {
     /// Keep automatic columns when the device can resolve them during
     /// binding. Other languages need the encoder's explicit column count.
     pub fn for_target(&self, target: Target) -> Barcode {
-        if target.language == Language::Zpl {
+        if target.pdf417_options().automatic_at_bind {
             self.original
         } else {
             self.resolved
@@ -136,17 +136,37 @@ impl Target {
         module: u32,
         reverse: bool,
     ) -> Result<Command> {
-        if reverse && self.language != Language::Zpl {
+        if reverse && !self.supports_reverse() {
             return Err(error(
                 "Reverse-color fields are unavailable for this target",
             ));
         }
-        if let Pdf417 { columns, security } = kind
-            && (columns > 30 || security > 8 || (columns == 0 && self.language != Language::Zpl))
-        {
-            return Err(error(
-                "Resolve the PDF417 columns and correction level before field generation",
-            ));
+        if let Pdf417 { columns, security } = kind {
+            let rules = self.pdf417_options();
+            if columns > rules.max_columns
+                || security > rules.max_security
+                || (columns == 0 && !rules.automatic_at_bind)
+            {
+                return Err(error(
+                    "Resolve the PDF417 columns and correction level before field generation",
+                ));
+            }
+            if security < rules.min_security {
+                return Err(error(format!(
+                    "EPL2 PDF417 requires security level {}–{}",
+                    rules.min_security, rules.max_security
+                )));
+            }
+        }
+        if matches!(kind, DataMatrix { rectangular: true }) && !self.supports_rectangle() {
+            let name = match self.language {
+                Language::Epl => "EPL2",
+                Language::Cpcl => "CPCL",
+                _ => "DPL",
+            };
+            return Err(error(format!(
+                "{name} Data Matrix requires a square symbol"
+            )));
         }
         let p = self.place(kind, ink, module)?;
         let (head, codec, tail) = match self.language {
@@ -280,12 +300,8 @@ fn epl(kind: Barcode, p: Placement) -> Result<Parts> {
     let r = angle / 90;
     let cmd = match kind {
         Qr(level) => format!("b{x},{y},Q,m2,s{m},e{level:?},iA,\""),
-        DataMatrix { rectangular: true } => {
-            return Err(error("EPL2 Data Matrix requires a square symbol"))
-        }
         DataMatrix { .. } => format!("b{x},{y},D,h{m},\""),
         Aztec => format!("b{x},{y},A,d{m},\""),
-        Pdf417 { security: 0, .. } => return Err(error("EPL2 PDF417 requires security level 1–8")),
         Pdf417 { columns, security } => {
             format!("b{x},{y},P,x{m},y{},s{security},l{columns},o{r},\"", 3 * m)
         }
@@ -321,9 +337,6 @@ fn cpcl(kind: Barcode, p: Placement) -> Result<Parts> {
             "line",
             "\r\nENDQR\r\n",
         ),
-        DataMatrix { rectangular: true } => {
-            return Err(error("CPCL Data Matrix requires a square symbol"))
-        }
         DataMatrix { .. } => (
             format!("{op} DATAMATRIX {x} {y} H {m} S 200\r\n"),
             "dm-line",
@@ -370,9 +383,6 @@ fn dpl(kind: Barcode, p: Placement, target: Target) -> Result<Parts> {
     let (typ, c, d, bar_h, options, codec) = match kind {
         Qr(level) => ("W1D", m, m, 0, format!("{level:?}A,"), "line".to_owned()),
         Aztec => ("W1f", m, m, 0, String::new(), "dpl-aztec".into()),
-        DataMatrix { rectangular: true } => {
-            return Err(error("DPL Data Matrix requires a square symbol"))
-        }
         DataMatrix { .. } => ("W1C", m, m, 0, String::new(), "count4:2006000000".into()),
         Pdf417 { columns, security } => {
             let dots = (m * target.dpmm + 4) / 8;

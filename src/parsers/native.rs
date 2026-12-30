@@ -2,6 +2,10 @@
 //! target and positions the ink. Language rules translate it to a device
 //! anchor, dot pitch and bar height. Input printer programs are never edited.
 mod bounds;
+mod capabilities;
+pub use capabilities::{
+    Capabilities, DeviceFont, DotRange, FontPath, Pdf417Options, SymbolCapabilities,
+};
 mod commands;
 mod fonts;
 mod media;
@@ -164,10 +168,34 @@ impl Target {
     pub fn module(self, kind: Barcode, requested: u32, automatic: bool) -> Result<u32> {
         let max = requested.min(self.max_module(kind));
         let min = if automatic { 1 } else { requested.max(1) };
-        (min..=max).rev().find(|&m|{
-            (self.language!=Language::Dpl || self.dpl_pitch(kind,m).is_some())
-                && !(self.language==Language::Epl && matches!(kind,Pdf417{..}) && m<2)
-        }).ok_or_else(||error(format!("This printer cannot represent a {requested}-dot module at {} dots/mm. Use automatic sizing or change the module width.",self.dpmm)))
+        (min..=max).rev().find(|&m|self.pitch_allowed(kind,m)).ok_or_else(||error(format!(
+            "This printer cannot represent a {requested}-dot module at {} dots/mm. Use automatic sizing or change the module width.",self.dpmm)))
+    }
+
+    fn pitch_allowed(self, kind: Barcode, m: u32) -> bool {
+        (self.language != Language::Dpl || self.dpl_pitch(kind, m).is_some())
+            && !(self.language == Language::Epl && matches!(kind, Pdf417 { .. }) && m < 2)
+    }
+
+    fn orientation_error(
+        self,
+        kind: Barcode,
+        orientation: FieldOrientation,
+    ) -> Option<&'static str> {
+        match self.language {
+            Language::Cpcl if !matches!(orientation, Normal | Rotated270) => {
+                Some("CPCL barcodes support 0° or 270° rotation")
+            }
+            Language::Zpl if matches!(kind, Qr(_)) && orientation != Normal => {
+                Some("Native ZPL QR requires 0° rotation")
+            }
+            Language::Epl
+                if orientation != Normal && kind.matrix() && !matches!(kind, Pdf417 { .. }) =>
+            {
+                Some("This EPL2 matrix field requires 0° rotation")
+            }
+            _ => None,
+        }
     }
 
     /// Convert ink placement to the coordinate system used by a native
@@ -183,6 +211,9 @@ impl Target {
         } = ink;
         if width == 0 || height == 0 || width > 32000 || height > 32000 || x > 32000 || y > 32000 {
             return Err(error("Invalid barcode extent"));
+        }
+        if let Some(reason) = self.orientation_error(kind, orientation) {
+            return Err(error(reason));
         }
         let mut angle = (orientation as u16) * 90;
         let guard = kind.retail().map_or(0, |retail| {
@@ -226,9 +257,6 @@ impl Target {
             }
             match self.language {
                 Language::Cpcl => {
-                    if !matches!(orientation, Normal | Rotated270) {
-                        return Err(error("CPCL barcodes support 0° or 270° rotation"));
-                    }
                     if !kind.matrix() {
                         // CPCL for Link-OS p.41 counts the final device dot.
                         pitch -= 1;
@@ -245,16 +273,10 @@ impl Target {
                 }
                 Language::Tspl if matches!(kind, Pdf417 { .. }) => angle = (360 - angle) % 360,
                 Language::Zpl if matches!(kind, Qr(_)) => {
-                    if angle != 0 {
-                        return Err(error("Native ZPL QR requires 0° rotation"));
-                    }
                     // The generated ^BY uses a one-dot height at an ^FO anchor.
                     y = y
                         .checked_sub(1)
                         .ok_or_else(|| error("ZPL QR requires a top margin"))?;
-                }
-                Language::Epl if angle != 0 && kind.matrix() && !matches!(kind, Pdf417 { .. }) => {
-                    return Err(error("This EPL2 matrix field requires 0° rotation"))
                 }
                 _ => {}
             }

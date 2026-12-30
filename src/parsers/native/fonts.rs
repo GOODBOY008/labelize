@@ -23,31 +23,61 @@ pub struct TextExtent {
 }
 
 impl Target {
+    /// The first entry is the default. A path-based font is not a
+    /// resident identifier and must be checked separately.
+    pub(super) fn resident_ids(self) -> &'static [&'static str] {
+        match self.language {
+            Language::Epl => &["1", "2", "3", "4", "5"],
+            Language::Dpl => &["2", "0", "1"],
+            Language::Cpcl => &["0", "7", "GBUNSG16.CPF", "GBUNSG24.CPF"],
+            Language::Tspl => &[
+                "1",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6",
+                "7",
+                "8",
+                "TSS16.BF2",
+                "TST16.BF2",
+                "TTT16.BF2",
+                "TSS24.BF2",
+                "TST24.BF2",
+                "TTT24.BF2",
+            ],
+            Language::Zpl => &[],
+        }
+    }
+
     /// Select a device-backed font with the same metrics used by the parser.
     /// A blank identifier selects the target's usual template font.
     pub fn font(self, id: &str, utf8: bool) -> Result<ResidentFont> {
         use Language::*;
+        let ids = self.resident_ids();
         let id = if id.is_empty() {
-            match self.language {
-                Cpcl => "0",
-                Dpl => "2",
-                _ => "1",
-            }
+            ids.first().copied().unwrap_or("")
         } else {
             id
         };
-        let (advance, height, maximum, wide) = match (self.language, id) {
-            (Epl, "1" | "2" | "3" | "4" | "5") => {
+        if !ids.contains(&id) {
+            return Err(error(format!(
+                "Unverified {:?} device font '{id}'",
+                self.language
+            )));
+        }
+        let (advance, height, maximum, wide) = match self.language {
+            Epl => {
                 let (_, h, advance) =
                     epl::fonts::text_cell(i32::from(id.as_bytes()[0] - b'0'), self.dpmm as i32);
                 (f64::from(advance), f64::from(h), 8, false)
             }
-            (Dpl, "0" | "1" | "2") => {
+            Dpl => {
                 let (font, ratio) =
                     dpl::fonts::bitmap_metrics(id.as_bytes()[0], f64::from(self.dpmm));
                 (font.width * ratio, font.height, 24, false)
             }
-            (Cpcl, "0" | "7" | "GBUNSG16.CPF" | "GBUNSG24.CPF") => {
+            Cpcl => {
                 let font = cpcl::fonts::resident_font(id, 0);
                 (
                     font.width,
@@ -56,11 +86,7 @@ impl Target {
                     font.face == FontFace::BitmapSquare,
                 )
             }
-            (
-                Tspl,
-                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "TSS16.BF2" | "TST16.BF2"
-                | "TTT16.BF2" | "TSS24.BF2" | "TST24.BF2" | "TTT24.BF2",
-            ) => {
+            Tspl => {
                 let font = tspl::fonts::resident_font(id);
                 (
                     font.base_width,
@@ -69,12 +95,7 @@ impl Target {
                     font.face == FontFace::BitmapSquare,
                 )
             }
-            _ => {
-                return Err(error(format!(
-                    "Unverified {:?} device font '{id}'",
-                    self.language
-                )))
-            }
+            Zpl => unreachable!("ZPL fonts use device paths"),
         };
         if utf8 && !wide {
             return Err(error("Select a verified printer CJK font for UTF-8 text"));
@@ -91,6 +112,11 @@ impl Target {
 }
 
 impl ResidentFont {
+    /// Largest whole-number magnification accepted by this device font.
+    pub fn max_magnification(&self) -> u32 {
+        self.maximum
+    }
+
     pub fn id(&self) -> &str {
         &self.id
     }
