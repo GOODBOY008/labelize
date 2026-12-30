@@ -185,11 +185,31 @@ jobs differ from their literal controls, covering all 140 `pre` and 140
 font cells preserve each orientation. EPL `2C` and `2D` both request a
 check digit. The interpretation line can differ.
 
-The [barcode scans](labelary/matrix-scans.csv) record the symbology
-and payload in hex. ZXing-C++ read matching bytes on both sides in 204
-of 306 variants. In 30 it read only Labelize, and in 72 neither side.
-For the `^BB` and `^BT` examples, removing the barcode command left
-Labelary's pixels unchanged. A failed scan does not establish a payload.
+The [barcode scans](labelary/matrix-scans.csv) record each symbology
+and payload in hex. ZXing-C++ scans the entire grayscale page first,
+then retries at 2× nearest-neighbor size if it finds no symbols. Each
+comparison below uses the same full-page Labelary image for that row.
+
+| Full-page comparison | Same bytes and format | Only Labelize decoded | Neither decoded |
+| --- | ---: | ---: | ---: |
+| ZPL printer, 174 direct | 84 | 30 | 60 |
+| ZPL preview, same 174 | 84 | 10 | 80 |
+| EPL, 132 indirect | 120 | 0 | 12 |
+
+Printer mode matches 204 of 306 scans. No pair of successful scans
+disagrees. A failed scan alone cannot tell whether a symbol is missing.
+For example, in `013-reference` the small field at the origin interferes
+with full-page MaxiCode detection. All three images decode as `TEST 123`
+when scanning below that field.
+
+The `Region` columns make this check reproducible for all 174 ZPL rows.
+The symbols start at y = 38. Only this diagnostic excludes rows 0–17.
+The ink counts measure non-white pixels. All 29 `pre` cases have blank
+barcode regions in Labelary and the preview. Printer mode keeps ink in
+all 29 regions and 19 decode. In the other 145 cases the two local
+regions match pixel for pixel. All pixel metrics in [the main table](labelary/matrix.csv)
+still cover the full canvas. For the `^BB` and `^BT` examples, removing
+the barcode command left Labelary's pixels unchanged.
 
 The first PDF417 probe used `c2` outside the [EPL parameter range](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/epl2-pm-en.pdf#page=78).
 It differed by 44,352 pixels from automatic ZPL sizing, although both
@@ -206,6 +226,9 @@ response or mismatched dimensions. Use the CLI from `fb692a2` as
 cargo build --release --locked --features cli
 python3 testdata/syntax-display/check_labelary.py --fetch --before-cli output/before-labelize
 ```
+
+To reproduce the optional barcode table, install `zxing-cpp==2.3.0` and
+add `--scans output/matrix-scans.csv`. The pixel checks only require Pillow.
 
 ### Native controls
 
