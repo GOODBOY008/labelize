@@ -1,6 +1,53 @@
 use super::TemplateValues;
 use std::collections::BTreeMap;
 
+/// Tokens for a variable field. Literal strings are always encoded as data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExpressionPart<'a> {
+    Literal(&'a str),
+    Variable(&'a str),
+}
+
+fn identifier(name: &[u8]) -> bool {
+    matches!(name.first(), Some(b'A'..=b'Z' | b'a'..=b'z' | b'_'))
+        && name.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
+}
+
+/// Encode a mixed field using the grammar understood by both kinds of
+/// template. Literal braces, command prefixes and binary separators remain
+/// literal when a record is substituted.
+pub fn encode_expression<'a>(
+    parts: impl IntoIterator<Item = ExpressionPart<'a>>,
+) -> Result<String, crate::LabelizeError> {
+    use std::fmt::Write;
+    let mut out = String::new();
+    let mut variable = false;
+    for part in parts {
+        match part {
+            ExpressionPart::Literal(value) => {
+                for b in value.bytes() {
+                    write!(out, "_{b:02X}").unwrap();
+                }
+            }
+            ExpressionPart::Variable(name) => {
+                if !identifier(name.as_bytes()) {
+                    return Err(crate::LabelizeError::Encode(
+                        "Invalid template variable name".into(),
+                    ));
+                }
+                variable = true;
+                write!(out, "{{{{{name}}}}}").unwrap();
+            }
+        }
+    }
+    if !variable {
+        return Err(crate::LabelizeError::Encode(
+            "Field expression must contain a variable".into(),
+        ));
+    }
+    Ok(out)
+}
+
 #[derive(Debug)]
 enum Part {
     Literal(String),
@@ -40,9 +87,7 @@ impl Expression {
                     .position(|p| p == b"}}")
                     .ok_or("Unclosed variable")?;
                 let name = &rest[..end];
-                if !matches!(name.first(), Some(b'A'..=b'Z' | b'a'..=b'z' | b'_'))
-                    || !name.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
-                {
+                if !identifier(name) {
                     return Err("Invalid template variable name".into());
                 }
                 let name = std::str::from_utf8(name).expect("ASCII variable name");

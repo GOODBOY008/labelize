@@ -157,21 +157,22 @@ pub fn encode_image_bytes(
 /// ```
 pub fn image_to_zpl(image: &RgbaImage, options: &ReverseOptions) -> Result<String, LabelizeError> {
     let bitmap = ink_bitmap(image, options)?;
-    let rows_per_field = MAX_GRAPHIC_BYTES / bitmap.row_bytes;
     let mut out = String::with_capacity(bitmap.bits.len() * 2 + bitmap.height as usize + 128);
     out.push_str("^XA\n");
-    for (index, field) in bitmap
-        .bits
-        .chunks(rows_per_field * bitmap.row_bytes)
-        .enumerate()
-    {
+    zpl_fields(&mut out, &bitmap.bits, bitmap.row_bytes);
+    out.push_str("^XZ\n");
+    Ok(out)
+}
+
+/// Unframed fields, shared by image conversion and native template backgrounds.
+/// The input has already been bounded and packed in whole rows.
+pub(crate) fn zpl_fields(out: &mut String, bits: &[u8], row_bytes: usize) {
+    let rows_per_field = MAX_GRAPHIC_BYTES / row_bytes;
+    for (index, field) in bits.chunks(rows_per_field * row_bytes).enumerate() {
         let total = field.len();
         let y = index * rows_per_field;
-        out.push_str(&format!(
-            "^FO0,{y}^GFA,{total},{total},{},\n",
-            bitmap.row_bytes
-        ));
-        for row in field.chunks(bitmap.row_bytes) {
+        out.push_str(&format!("^FO0,{y}^GFA,{total},{total},{},\n", row_bytes));
+        for row in field.chunks(row_bytes) {
             for &byte in row {
                 out.push(HEX_DIGITS[(byte >> 4) as usize] as char);
                 out.push(HEX_DIGITS[(byte & 0x0F) as usize] as char);
@@ -180,8 +181,6 @@ pub fn image_to_zpl(image: &RgbaImage, options: &ReverseOptions) -> Result<Strin
         }
         out.push_str("^FS\n");
     }
-    out.push_str("^XZ\n");
-    Ok(out)
 }
 
 /// Encode a raster image as TSPL/TSC `SIZE` + `BITMAP` commands.

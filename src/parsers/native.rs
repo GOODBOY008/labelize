@@ -11,11 +11,11 @@ use crate::drawers::renderer::field_anchor;
 use crate::elements::{barcode_qr::QrErrorCorrectionLevel, field_orientation::FieldOrientation};
 use crate::error::Result;
 use crate::{LabelizeError, Language};
-pub use bounds::Bounds;
+pub use bounds::{Align, Bounds};
 pub use commands::{Command, Symbol};
 pub use fonts::{ResidentFont, TextExtent};
 pub use media::{Media, PageCommands};
-pub use writer::TemplateWriter;
+pub use writer::{TemplateWriter, ZplText};
 use Barcode::*;
 use FieldOrientation::*;
 

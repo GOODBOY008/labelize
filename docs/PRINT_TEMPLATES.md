@@ -204,6 +204,40 @@ correction. Two strings of the same length can use different numbers of
 codewords. A capacity error identifies the affected field before a job is
 written. Validate each record even when the design sample fits.
 
+## Keep field origins when exporting a design
+
+For ZPL, start with `Target::zpl_template()`. Use `InkBox::locate` for a
+local position, `Target::zpl_text` for an aligned line or block and
+`Target::zpl_caption` for a separate readable line. Pass literal and
+variable tokens to `template::encode_expression`. The writer checks the
+sample and emits the expression. It writes the page setup, fixed bitmap,
+character set, markers and terminator in printer order.
+
+For any of the five languages, `TemplateWriter::push_field` accepts a
+`FieldOrigin` with an object number and an expected rectangle. Call
+`finish_with_origins` to keep both in memory. Send or save the bytes from
+`as_bytes()`. A barcode and its caption can both belong to object 2 while
+having separate field numbers 1 and 2. Reopening the ZPL file recovers the
+field numbers only. A byte directory retains its object numbers. Neither
+format persists the optional expected rectangle.
+
+`PrintTemplate::bind` returns either the complete printer job and its
+fields or located record problems. Each field has two half-open byte
+ranges. `source.template_bytes` indexes the exact template file and
+`bytes` indexes the filled job after escaping. A directory entry selects
+the data alone. A ZPL entry spans the marker and command in the template,
+and the replacement command in the job. Existing `validate` and `fill`
+calls keep their original behavior.
+
+To compare the actual ink with the design, convert the ordered bound fields
+with `FieldConstraint::from` and pass them to
+`job::prepare_with_field_layout` alongside the same bytes and output options.
+Keep that map with the exact template, record, resolution and job. The
+engine associates fields using parser command spans. An empty field or
+ambiguous command can have no measured placement. A symbol outside its
+design rectangle can still print intact. Check the returned job's layout
+and quality evidence for clipping, quiet zones and damaged symbols.
+
 ## ZPL field markers
 
 A Studio ZPL export places a marker on its own line, immediately before a

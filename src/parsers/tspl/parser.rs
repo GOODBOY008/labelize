@@ -210,7 +210,14 @@ impl TsplParser {
                 trace.finish(first..labels.len(), end);
                 Ok(())
             }
-            "TEXT" | "BLOCK" => parse_text(line, &name, state, self.dpmm),
+            "TEXT" | "BLOCK" => {
+                let start = state.elements.len();
+                parse_text(line, &name, state, self.dpmm)?;
+                if trace.track_fields {
+                    trace.remember(labels.len(), start..state.elements.len());
+                }
+                Ok(())
+            }
             "BAR" => parse_bar(line, state),
             "BOX" => parse_box(line, state),
             "DIAGONAL" => parse_diagonal(line, state),

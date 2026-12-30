@@ -529,14 +529,20 @@ impl FieldContext {
             settings,
             dpmm,
         } = *self;
+        let before = output.len();
         if raw.starts_with(b"A") {
             let line = settings
                 .encoding
                 .decode(raw)
                 .map_err(|e| format!("EPL A: {e}"))?;
-            return parse_epl_text(&line, ref_x, ref_y, dpmm, &settings, output);
+            parse_epl_text(&line, ref_x, ref_y, dpmm, &settings, output)?;
+            if trace.track_fields
+                && let Some(index) = format
+            {
+                trace.remember(index, before..output.len());
+            }
+            return Ok(());
         }
-        let before = output.len();
         if raw.starts_with(b"B") {
             output.extend(parse_epl_barcode(
                 &String::from_utf8_lossy(raw),

@@ -455,6 +455,9 @@ pub(crate) fn inspect(
             _ => continue,
         };
         if let Some(ref mut check) = review {
+            if kind == ElementKind::Text {
+                check.text(element, &ink)?;
+            }
             check.extent(
                 element,
                 &ink,

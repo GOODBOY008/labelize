@@ -1,19 +1,22 @@
 //! Write the byte directory and printer stream as one unit. The same
 //! field encoder validates samples, literal fields and bound variables.
 use super::*;
-use crate::template::{native_encoding, native_sample};
+use crate::template::{marker, native_encoding, native_sample, FieldOrigin, PrintTemplate};
 use image::GrayImage;
 use std::io::Write;
 
 mod dpl;
+mod zpl;
+pub use zpl::ZplText;
 
-/// Native directory templates for EPL, TSPL, CPCL and DPL. ZPL uses
-/// inline field markers and does not have a byte directory.
+/// A single-page template using inline markers for ZPL or a byte directory
+/// for EPL, TSPL, CPCL and DPL.
 pub struct TemplateWriter {
     target: Target,
     charset: &'static str,
     body: Vec<u8>,
     slots: Vec<Slot>,
+    origins: Vec<FieldOrigin>,
 }
 
 struct Slot {
@@ -30,16 +33,21 @@ impl Target {
     pub fn template(self, utf8: bool) -> Result<TemplateWriter> {
         let charset = if utf8 { "UTF-8" } else { "US-ASCII" };
         native_encoding(self.language, charset).map_err(error)?;
-        Ok(TemplateWriter {
-            target: self,
-            charset,
-            body: Vec::new(),
-            slots: Vec::new(),
-        })
+        Ok(TemplateWriter::new(self, charset))
     }
 }
 
 impl TemplateWriter {
+    fn new(target: Target, charset: &'static str) -> Self {
+        Self {
+            target,
+            charset,
+            body: Vec::new(),
+            slots: Vec::new(),
+            origins: Vec::new(),
+        }
+    }
+
     /// Append an object after checking its sample. A variable expression
     /// contains {{name}} and _HH-encoded literal bytes. With no expression,
     /// the encoded sample is a fixed field outside the directory.
@@ -51,13 +59,59 @@ impl TemplateWriter {
         expression: Option<&str>,
         sample: &str,
     ) -> Result<()> {
-        if command.target != self.target || object == 0 || object > i32::MAX as usize {
+        self.push_field(
+            FieldOrigin {
+                object: Some(object),
+                expected: None,
+            },
+            kind,
+            command,
+            expression,
+            sample,
+        )
+    }
+
+    /// Add a native field and retain optional provenance in memory. Object
+    /// numbers in a directory are required by its existing wire format.
+    pub fn push_field(
+        &mut self,
+        origin: FieldOrigin,
+        kind: &str,
+        command: Command,
+        expression: Option<&str>,
+        sample: &str,
+    ) -> Result<()> {
+        if let Some(b) = origin.expected
+            && (b.right <= b.left || b.bottom <= b.top)
+        {
+            return Err(error("Empty template field region"));
+        }
+        if command.target != self.target
+            || origin
+                .object
+                .is_some_and(|n| n == 0 || n > i32::MAX as usize)
+        {
             return Err(error("Invalid native field target or object number"));
         }
-        if kind != command.base_kind && !(command.base_kind == "text" && kind.ends_with("-caption"))
+        if kind != command.base_kind
+            && !(matches!(command.base_kind, "text" | "block") && kind.ends_with("-caption"))
         {
             return Err(error("The field kind does not match the printer command"));
         }
+        if self.target.language == Language::Zpl {
+            let expression =
+                expression.ok_or_else(|| error("ZPL markers require a variable expression"))?;
+            let field = marker(kind, &command, expression, sample).map_err(error)?;
+            if self.body.len().saturating_add(field.len()) > i32::MAX as usize {
+                return Err(error("Template exceeds the field range"));
+            }
+            self.body.extend_from_slice(&field);
+            self.origins.push(origin);
+            return Ok(());
+        }
+        let object = origin
+            .object
+            .ok_or_else(|| error("A directory field requires an object number"))?;
         let encoded = native_sample(
             self.target.language,
             self.charset,
@@ -78,6 +132,7 @@ impl TemplateWriter {
         }
         self.body.extend_from_slice(command.head.as_bytes());
         if expression.is_some() {
+            self.origins.push(origin);
             self.slots.push(Slot {
                 offset: self.body.len(),
                 length: value.len(),
@@ -96,7 +151,20 @@ impl TemplateWriter {
     /// supplies the page width. Pixels below 128 are ink. A blank canvas
     /// produces no image command. All offsets count bytes after the directory.
     pub fn finish(self, media: Media, canvas: &GrayImage) -> Result<Vec<u8>> {
-        if self.slots.is_empty() {
+        self.write_page(media, canvas).map(|(bytes, _)| bytes)
+    }
+
+    /// Compile the same bytes as [Self::finish] and keep the source table
+    /// attached. A new instance loaded only from the file cannot recover
+    /// design-only origins.
+    pub fn finish_with_origins(self, media: Media, canvas: &GrayImage) -> Result<PrintTemplate> {
+        let language = self.target.language;
+        let (bytes, origins) = self.write_page(media, canvas)?;
+        PrintTemplate::load(language, &bytes)?.with_origins(origins.into_iter())
+    }
+
+    fn write_page(self, media: Media, canvas: &GrayImage) -> Result<(Vec<u8>, Vec<FieldOrigin>)> {
+        if self.origins.is_empty() {
             return Err(error("No variable fields in this template"));
         }
         let target = self.target;
@@ -104,6 +172,17 @@ impl TemplateWriter {
         let frame = target.page(width, media)?;
         if height != target.page_height || width * height > 16 * 1024 * 1024 {
             return Err(error("Invalid native background dimensions"));
+        }
+        if target.language == Language::Zpl {
+            let mut bytes = if canvas.pixels().any(|p| p[0] < 128) {
+                target.zpl_background(canvas, &frame)?
+            } else {
+                frame.start.into_bytes()
+            };
+            bytes.extend_from_slice(b"^CI28\n");
+            bytes.extend(self.body);
+            bytes.extend_from_slice(frame.end.as_bytes());
+            return Ok((bytes, self.origins));
         }
         let mut prefix = frame.start.into_bytes();
         let mut suffix = frame.end.as_bytes().to_vec();
@@ -151,7 +230,7 @@ impl TemplateWriter {
         bytes.extend(prefix);
         bytes.extend(self.body);
         bytes.extend(suffix);
-        Ok(bytes)
+        Ok((bytes, self.origins))
     }
 }
 

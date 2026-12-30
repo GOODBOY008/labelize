@@ -24,8 +24,10 @@ pub use verification::{
     prepare_with_integrity, prepare_with_integrity_and_copies, BarcodeOmission, FailureContext,
     IntegrityError, IntegrityPage, IntegrityReport, VerifiedJob,
 };
+mod fields;
 mod integrity;
 mod quality;
+pub use fields::{prepare_with_field_layout, FieldConstraint, FieldPlacement};
 mod quantity;
 pub(crate) use integrity::PrintPlan;
 pub use quality::{
@@ -325,6 +327,7 @@ pub(crate) struct Trace {
     pub detailed_preview: bool,
     pub verify_integrity: bool,
     pub verify_quality: bool,
+    pub track_fields: bool,
     pub parsed_pages: Option<usize>,
     // A barcode command may be accepted but produce no element. Keep only
     // the first unresolved field in the current printer buffer.

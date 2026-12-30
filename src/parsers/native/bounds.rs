@@ -3,6 +3,7 @@
 use super::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Bounds {
     pub left: i32,
     pub top: i32,
@@ -87,5 +88,92 @@ impl Target {
             bottom: top + height,
         };
         (visible, visible.with_margins(kind, module, ink.orientation))
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Align {
+    #[default]
+    Start,
+    Center,
+    End,
+}
+
+impl Align {
+    pub fn offset(self, free: u32) -> u32 {
+        match self {
+            Self::Start => 0,
+            Self::Center => free / 2,
+            Self::End => free,
+        }
+    }
+}
+
+impl InkBox {
+    /// Bounds on the paper, with width and height exchanged at a quarter turn.
+    pub fn displayed(self) -> Result<Bounds> {
+        if self.width == 0
+            || self.height == 0
+            || [self.x, self.y, self.width, self.height]
+                .into_iter()
+                .any(|n| n > 32000)
+        {
+            return Err(error("Invalid native field bounds"));
+        }
+        let (w, h) = match self.orientation {
+            Rotated90 | Rotated270 => (self.height, self.width),
+            _ => (self.width, self.height),
+        };
+        Ok(Bounds {
+            left: self.x as i32,
+            top: self.y as i32,
+            right: (self.x + w) as i32,
+            bottom: (self.y + h) as i32,
+        })
+    }
+
+    /// Locate an unrotated subfield inside this object. Transform its
+    /// top left exactly once, before device-specific anchor conversion.
+    pub fn locate(self, left: u32, top: u32, width: u32, height: u32) -> Result<Self> {
+        if width == 0 || height == 0 {
+            return Err(error("Empty native field"));
+        }
+        self.locate_inner(left, top, width, height, 0)
+    }
+
+    pub(super) fn locate_inner(
+        self,
+        left: u32,
+        top: u32,
+        width: u32,
+        height: u32,
+        slack: u32,
+    ) -> Result<Self> {
+        self.displayed()?;
+        if u64::from(left) + u64::from(width) > u64::from(self.width)
+            || u64::from(top) + u64::from(height) > u64::from(self.height + slack)
+        {
+            return Err(error("Field exceeds its expected area"));
+        }
+        let right = self.width - left - width;
+        let bottom = self.height.saturating_sub(top + height);
+        let (dx, dy) = match self.orientation {
+            Normal => (left, top),
+            Rotated90 => (bottom, left),
+            Rotated180 => (right, bottom),
+            Rotated270 => (top, right),
+        };
+        let placed = Self {
+            x: self.x + dx,
+            y: self.y + dy,
+            width,
+            height,
+            ..self
+        };
+        // Empty sample text still has a valid alignment point.
+        if placed.x > 32000 || placed.y > 32000 {
+            return Err(error("Invalid native field position"));
+        }
+        Ok(placed)
     }
 }
