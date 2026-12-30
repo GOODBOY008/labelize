@@ -167,7 +167,7 @@ impl TemplateWriter {
     /// supplies the page width. Pixels below 128 are ink. A blank canvas
     /// produces no image command. All offsets count bytes after the directory.
     pub fn finish(self, media: Media, canvas: &GrayImage) -> Result<Vec<u8>> {
-        self.write_page(media, canvas).map(|page| page.bytes)
+        self.write_page(media, canvas, false).map(|page| page.bytes)
     }
 
     /// Compile the same bytes as [Self::finish] and keep the source table
@@ -175,13 +175,29 @@ impl TemplateWriter {
     /// design-only origins.
     pub fn finish_with_origins(self, media: Media, canvas: &GrayImage) -> Result<PrintTemplate> {
         let language = self.target.language;
-        let page = self.write_page(media, canvas)?;
+        let page = self.write_page(media, canvas, false)?;
         PrintTemplate::load(language, &page.bytes)?
             .with_origins(page.origins.into_iter(), page.fixed)
     }
 
-    fn write_page(self, media: Media, canvas: &GrayImage) -> Result<WrittenPage> {
-        if self.origins.is_empty() {
+    /// Finish a proof of only the fixed layer before any variable fields
+    /// are added. This is an ordinary printer program without a template
+    /// directory. The returned barcode offsets address that exact program.
+    /// Check each real record independently after binding the complete template.
+    pub fn finish_fixed(
+        self,
+        media: Media,
+        canvas: &GrayImage,
+    ) -> Result<(Vec<u8>, Vec<NativeBarcode>)> {
+        if !self.origins.is_empty() || !self.slots.is_empty() {
+            return Err(error("Cannot include variables in a fixed layer"));
+        }
+        let page = self.write_page(media, canvas, true)?;
+        Ok((page.bytes, page.fixed))
+    }
+
+    fn write_page(self, media: Media, canvas: &GrayImage, fixed_only: bool) -> Result<WrittenPage> {
+        if !fixed_only && self.origins.is_empty() {
             return Err(error("No variable fields in this template"));
         }
         let target = self.target;
@@ -228,26 +244,31 @@ impl TemplateWriter {
         if prefix.len().saturating_add(self.body.len()) > i32::MAX as usize {
             return Err(error("Template exceeds the field directory range"));
         }
-        let mut bytes = format!(
-            "LABELIZE-TPL/1 {} {}\n",
-            target.language.name(),
-            self.charset
-        )
-        .into_bytes();
-        for slot in self.slots {
-            writeln!(
-                bytes,
-                "{} {} {} {} {} {}",
-                prefix.len() + slot.offset,
-                slot.length,
-                slot.object,
-                slot.kind,
-                slot.codec,
-                slot.parameters
+        let mut bytes = if fixed_only {
+            Vec::new()
+        } else {
+            let mut bytes = format!(
+                "LABELIZE-TPL/1 {} {}\n",
+                target.language.name(),
+                self.charset
             )
-            .expect("writing to memory");
-        }
-        bytes.push(b'\n');
+            .into_bytes();
+            for slot in self.slots {
+                writeln!(
+                    bytes,
+                    "{} {} {} {} {} {}",
+                    prefix.len() + slot.offset,
+                    slot.length,
+                    slot.object,
+                    slot.kind,
+                    slot.codec,
+                    slot.parameters
+                )
+                .expect("writing to memory");
+            }
+            bytes.push(b'\n');
+            bytes
+        };
         // Ranges are relative to the printer program, excluding the directory.
         let mut fixed = self.fixed_barcodes;
         for symbol in &mut fixed {
