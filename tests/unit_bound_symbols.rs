@@ -233,3 +233,45 @@ fn independent_fixed_proofs_are_printer_programs_and_reject_variables() {
         assert!(job.coverage.symbols.iter().all(|s| s.body == Body::Intact));
     }
 }
+
+#[test]
+fn clipped_and_intruded_margins_each_consume_the_detail_budget() {
+    let mut bg = GrayImage::from_pixel(800, 320, Luma([255]));
+    bg.put_pixel(1, 2, Luma([0]));
+    bg.put_pixel(3, 2, Luma([0]));
+    let (bytes, native) = Target::new(Zpl, 8, 320)
+        .unwrap()
+        .zpl_template()
+        .unwrap()
+        .finish_fixed(Media::Printer, &bg)
+        .unwrap();
+    let id = SymbolId::single(1);
+    let mut mask = SymbolIntent::new(id, SymbolMask::from_bits([1, 2, 3, 3], vec![0x80]).unwrap());
+    mask.quiet = Some([-2, 2, 5, 3]);
+    let run = |max_details, detail_bytes| {
+        let target = AnalysisTarget {
+            max_details,
+            detail_bytes,
+            ..Default::default()
+        };
+        prepare_with_intents(
+            &bytes,
+            &settings(Zpl),
+            &target,
+            CopyPolicy::Compatible,
+            &[],
+            IntentMap {
+                inventory: &[id],
+                native: &native,
+                artwork: std::slice::from_ref(&mask),
+            },
+        )
+    };
+    let job = run(2, 1024).unwrap();
+    assert_eq!(job.artwork[0].check.body, Body::Intact);
+    assert_eq!(job.artwork[0].quiet_clipping.unwrap().changed_dots, 2);
+    assert_eq!(job.artwork[0].quiet_change.unwrap().changed_dots, 1);
+    assert!(run(1, 1024).is_err());
+    assert!(run(2, 1023).is_err());
+    assert!(run(2, 1024).is_ok());
+}

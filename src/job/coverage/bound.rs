@@ -240,8 +240,13 @@ pub fn prepare_with_intents(
             let measurements = surface::inspect_with_budget(&frame, scale as u32, here, &mut work)
                 .map_err(|_| if work.exhausted { limit() } else { invalid() })?;
             for s in measurements {
-                details += usize::from(s.check.body != Body::Intact)
+                // Layout loss and overwritten modules can coexist, as can
+                // paper-edge margin loss and foreground inside that margin.
+                details += usize::from(s.clipped)
+                    + usize::from(s.body_change.is_some())
+                    + usize::from(s.check.body == Body::Uncertain)
                     + usize::from(s.quiet_change.is_some())
+                    + usize::from(s.quiet_clipping.is_some())
                     + usize::from(s.caption_change.is_some());
                 checks.push(s.check.clone());
                 artwork.push(s);
