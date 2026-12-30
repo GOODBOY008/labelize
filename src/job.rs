@@ -16,6 +16,7 @@ use crate::parsers::ParsePolicy;
 use crate::{DrawerOptions, LabelInfo, LabelizeError, Language, TextOptions};
 use std::ops::Range;
 
+pub mod coverage;
 mod reasons;
 mod source;
 pub use reasons::MediaReason;
