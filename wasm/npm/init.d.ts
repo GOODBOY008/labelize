@@ -70,6 +70,8 @@ export class FontRegistry {
 export interface TextOptions {
   textMode?: "printer" | "unicode";
   eplOrigin?: "legacy" | "centered";
+  /** Local preview only. Command order can change barcode content. */
+  zplFields?: "printer" | "labelary";
   locale?: string;
   strictGlyphs?: boolean;
   /** Printer mode only uses untagged defaults for explicitly requested families. */

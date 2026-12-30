@@ -44,6 +44,38 @@ dot mask, use `labelize convert label.zpl --no-antialias`. The same flags
 work with `template render`. The PNG remains an 8-bit grayscale file with
 only 0 and 255 as sample values in monochrome mode.
 
+### Compare numbered fields with Labelary
+
+```sh
+labelize convert job.zpl -o printer.png
+labelize convert job.zpl --zpl-fields labelary -o preview.png
+```
+
+The default `printer` mode uses the last supplied value throughout the
+format. Dates and serials in `^FE` references follow each copy. The optional
+`labelary` mode binds fields in command order for local comparison. Both
+modes run offline. The option only affects ZPL conversions.
+
+**Check the barcode data before printing.** If `^FN` supplies data before
+`^XF` recalls a barcode, the preview can show the data at the origin and
+leave the barcode empty. Place the assignment after all intended recalls
+to print it in both modes. A clock value referenced by `^FE` may contain
+literal date markers. The [comparison report](../testdata/syntax-display/fields/)
+includes the original jobs and portable examples.
+
+| Interface | Select the local preview |
+| --- | --- |
+| CLI | `labelize convert job.zpl --zpl-fields labelary -o preview.png` |
+| Playground | Under **ZPL numbered fields**, select **Labelary preview** |
+| HTTP and Worker | `POST /convert?zpl_fields=labelary` |
+| Rust | `InputOptions::new(EplOrigin::Legacy, ZplFieldMode::Labelary)` with `parse_labels`, `render_png` or `render_pdf` |
+| Rust ZPL parser | `ZplParser::new().with_field_mode(ZplFieldMode::Labelary)` |
+| WASM | Pass `{ zplFields: "labelary" }` to `lz_render_output_with_text_options` |
+| Android | Pass `zplFields = "labelary"` after `textOptions` to `renderOutputWithTextOptions` |
+
+The selection applies to one conversion, including all selected PDF pages.
+It does not change TCP capture or send the job to Labelary.
+
 ### Convert a TSPL file to PNG
 
 ```bash

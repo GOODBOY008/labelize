@@ -45,6 +45,12 @@ Its first ten arguments match `lz_render_output`. The last argument is a
 `TextOptions` object for this job. Existing calls retain printer mode.
 Pass `{ textMode: "unicode" }` to use the built-in fallback fonts.
 
+For a local preview of Labelary's numbered ZPL fields, pass
+`{ zplFields: "labelary" }` in the same options object. The default
+`"printer"` keeps the last supplied value across the format. In preview mode
+an assignment before a recall can leave the barcode empty. Check the data
+before printing. Neither mode sends the job to a remote service.
+
 ```js
 import { readFileSync } from "node:fs";
 import { FontRegistry, lz_render_output_with_text_options } from "@goodboy008/labelize-wasm/init";

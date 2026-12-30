@@ -72,6 +72,13 @@ The channel threshold is 32. Limits round up to five decimal places.
 On these canvases one additional changed pixel exceeds the limit.
 See the [measurements and interpretation notes](../testdata/syntax-display/README.md#labelary-comparison).
 
+The [optional ZPL preview](../testdata/syntax-display/fields/) has separate
+pixel limits against the same original Labelary PNGs. The four limits are
+1,302, 2,667, 2,063 and 3,853 pixels for jobs 02 through 05. Each preview
+must match an explicit layout exactly. Both modes must preserve the default
+printer output on the four portable rewrites. These checks leave the
+printer-mode limits unchanged.
+
 Each page must also match a [native literal control](../testdata/syntax-display/local/)
 from the previous build exactly, including antialiasing and dimensions.
 The native check isolates variable substitution, print boundaries and

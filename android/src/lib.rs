@@ -372,8 +372,56 @@ pub extern "system" fn Java_com_goodboy008_labelize_Labelize_validateFontsNative
     }
 }
 
+// Keep the JNI signature used by existing Kotlin clients. The preview
+// option is carried by a distinct native method so the old ABI stays valid.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_goodboy008_labelize_Labelize_renderTextNative<'local>(
+    env: JNIEnv<'local>,
+    this: JClass<'local>,
+    src: JByteArray<'local>,
+    width_mm: jdouble,
+    height_mm: jdouble,
+    dpmm: jint,
+    antialias: jboolean,
+    pdf: jboolean,
+    lang: JString<'local>,
+    mode: JString<'local>,
+    scale: jdouble,
+    all_pages: jboolean,
+    text_mode: JString<'local>,
+    locale: JString<'local>,
+    strict_glyphs: jboolean,
+    font_ids: JObjectArray<'local>,
+    font_data: JObjectArray<'local>,
+    font_locales: JObjectArray<'local>,
+    font_families: JObjectArray<'local>,
+) -> jbyteArray {
+    Java_com_goodboy008_labelize_Labelize_renderFieldsNative(
+        env,
+        this,
+        src,
+        width_mm,
+        height_mm,
+        dpmm,
+        antialias,
+        pdf,
+        lang,
+        mode,
+        scale,
+        all_pages,
+        text_mode,
+        locale,
+        strict_glyphs,
+        font_ids,
+        font_data,
+        font_locales,
+        font_families,
+        JString::default(),
+    )
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_goodboy008_labelize_Labelize_renderFieldsNative<'local>(
     mut env: JNIEnv<'local>,
     _this: JClass<'local>,
     src: JByteArray<'local>,
@@ -393,6 +441,7 @@ pub extern "system" fn Java_com_goodboy008_labelize_Labelize_renderTextNative<'l
     font_data: JObjectArray<'local>,
     font_locales: JObjectArray<'local>,
     font_families: JObjectArray<'local>,
+    zpl_fields: JString<'local>,
 ) -> jbyteArray {
     // A panic must never unwind across the JNI boundary; surface it as a
     // render-stage exception instead of aborting the app.
@@ -408,6 +457,13 @@ pub extern "system" fn Java_com_goodboy008_labelize_Labelize_renderTextNative<'l
         let bytes = match env.convert_byte_array(src) {
             Ok(b) => b,
             Err(e) => return Err((STAGE_RENDER, format!("jni: {e}"))),
+        };
+        let fields = if zpl_fields.is_null() {
+            labelize::ZplFieldMode::Printer
+        } else {
+            String::from(env.get_string(&zpl_fields).map_err(jni_error)?)
+                .parse()
+                .map_err(text_error)?
         };
         let text_mode = if text_mode.is_null() {
             "printer".to_owned()
@@ -447,6 +503,7 @@ pub extern "system" fn Java_com_goodboy008_labelize_Labelize_renderTextNative<'l
             scale,
             all_pages != 0,
             text,
+            fields,
         )
     }));
 
@@ -495,6 +552,7 @@ fn render_output_payload(
     scale: f64,
     all_pages: bool,
     text_options: labelize::TextOptions,
+    fields: labelize::ZplFieldMode,
 ) -> Result<Vec<u8>, (jint, String)> {
     let language = if lang.is_empty() {
         None
@@ -516,10 +574,11 @@ fn render_output_payload(
         scale,
         all_pages,
     };
+    let input = labelize::InputOptions::new(Default::default(), fields);
     let rendered = if pdf {
-        labelize::render_pdf_with_text_options(bytes, options, output, text_options)
+        input.render_pdf(bytes, options, output, text_options)
     } else {
-        labelize::render_png_with_text_options(bytes, options, output, text_options)
+        input.render_png(bytes, options, output, text_options)
     };
     rendered.map(|out| out.bytes).map_err(|e| match e {
         labelize::LabelizeError::Parse(msg) => (STAGE_PARSE, msg),
@@ -589,6 +648,7 @@ mod tests {
                 1.0,
                 false,
                 Default::default(),
+                Default::default(),
             ),
         ] {
             let image = image::load_from_memory(&png.unwrap()).unwrap().to_luma8();
@@ -634,6 +694,7 @@ mod tests {
                 1.0,
                 false,
                 labelize::TextOptions::from_params(mode, None, false).unwrap(),
+                Default::default(),
             )
             .unwrap();
             let image = image::load_from_memory(&png).unwrap().to_luma8();

@@ -204,6 +204,64 @@ fn clock_and_form_barcodes_scan_after_substitution() {
 }
 
 #[test]
+fn labelary_preview_matches_captured_bars_and_portable_jobs_preserve_payloads() {
+    use labelize::{InputOptions, OutputMode, OutputOptions, ZplFieldMode};
+    use std::path::Path;
+    let portable = Path::new("testdata/syntax-display/fields/portable");
+    let input = InputOptions::new(Default::default(), ZplFieldMode::Labelary);
+    for (job, expected, start) in [
+        ("recall", None, 175),
+        ("clock", Some("@Y@m@d-007"), 170),
+        ("recall", Some("SKU-5842"), 175),
+        ("clock", Some("20240229-007"), 170),
+    ] {
+        let source = if matches!(expected, Some("SKU-5842" | "20240229-007")) {
+            portable.join(format!("{job}.zpl"))
+        } else {
+            Path::new("testdata/unit").join(format!("zpl_syntax_{job}.zpl"))
+        };
+        let reference = std::fs::read(source.with_extension("png")).unwrap();
+        let bars = |bytes: &[u8]| {
+            let png = image::load_from_memory(bytes).unwrap().into_luma8();
+            image::imageops::crop_imm(&png, 0, start, 813, 100).to_image()
+        };
+        let region = bars(&reference);
+        if let Some(payload) = expected {
+            assert_eq!(scan(&reference, BarcodeFormat::CODE_128, None), payload);
+        } else {
+            assert!(region.as_raw().iter().all(|&v| v == 255));
+        }
+        for mode in [
+            OutputMode::Raster,
+            #[cfg(feature = "vector")]
+            OutputMode::Vector,
+        ] {
+            let output = input
+                .render_png(
+                    &std::fs::read(&source).unwrap(),
+                    RenderOptions {
+                        width_mm: Some(101.625),
+                        height_mm: Some(203.25),
+                        dpmm: 8,
+                        antialias: true,
+                        language: Some(Language::Zpl),
+                    },
+                    OutputOptions {
+                        mode,
+                        ..Default::default()
+                    },
+                    Default::default(),
+                )
+                .unwrap();
+            assert!(bars(&output.bytes) == region, "{source:?} {mode:?}");
+            if let Some(payload) = expected {
+                assert_eq!(scan(&output.bytes, BarcodeFormat::CODE_128, None), payload);
+            }
+        }
+    }
+}
+
+#[test]
 fn repeated_labels_encode_one_serial_per_set() {
     let epl = br#"FS"Lot"
 C0,4,N,+1,"Lot"

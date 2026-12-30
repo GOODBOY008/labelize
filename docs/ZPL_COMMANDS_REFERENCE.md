@@ -339,7 +339,7 @@ The following commands are currently implemented in this project:
   See [block layout and controls](RENDERING_NOTES.md#text-blocks-and-font-selection).
 - [`^FE`](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-fe.html)
   expands numbered field references and forward or backward substrings.
-  Labelize resolves the date and serial value for the current copy before
+  By default, Labelize resolves the date and serial value for the current copy before
   concatenation.
 - `^FC` expands printer-clock indicators. The virtual clock uses UTC until `^ST` sets its date and time. `^SO` offsets the second and third clocks, and `^SL` selects the clock mode and language.
 - `^FV` - Field variable
@@ -351,9 +351,19 @@ The following commands are currently implemented in this project:
   inside stored formats as defaults. An explicit caller value overrides
   them. The last explicit assignment wins. Expanded assignments and
   concatenations are each limited to 128 MiB per label.
+- [Labelary preview](USAGE.md#compare-numbered-fields-with-labelary) is an
+  opt-in interpretation of these fields. A value fills the preceding open
+  slots of the same number. With no open slot, the field draws at its own
+  origin. Later recalls await another value. `^FE` sees the first preceding
+  value of a positive field number, before date expansion and at the initial
+  serial value. Only the receiving field's clock indicators expand it.
+  `#7,b,1,3#` returns `6` for `BAY-126` because this preview counts back to a
+  starting position and reads forward. The default returns `126`. Use
+  `#7,f,5,3#` for that value in both modes. These differences were measured
+  with [Labelary](https://labelary.com/reference.html) on synthetic jobs.
 - `^FR` - Field reverse print
 - `^FH` - Field hex indicator
-- `^CF` sets the default font, height and width. Font B has an 11 × 7 body and a nine-dot advance. C and D share regular outlines. Built-in bitmap fonts support up to 10× magnification per axis.
+- `^CF` sets the default font, height and width. Font A has a five-dot body and a six-dot advance. Font B has an 11 × 7 body and a nine-dot advance. C and D share regular outlines. Built-in bitmap fonts support up to 10× magnification per axis.
 - `^CI` selects the encoding and accepts character remapping pairs for character sets 0–13.
   They use CP850 with national substitutions. The preview also decodes
   Shift-JIS (15), UTF-16 BE (17 and 29), UTF-16 LE (30), UTF-8 (28)

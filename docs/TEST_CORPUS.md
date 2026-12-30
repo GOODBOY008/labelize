@@ -86,6 +86,16 @@ pins the original and expanded inputs and both sets of responses. All seven
 original jobs have visible differences. Four also differ from their own
 expanded versions in Labelary. See the [masks and interpretation notes](../testdata/syntax-display/README.md#labelary-comparison).
 
+The [numbered-field goldens](../tests/common/zpl_field_goldens.rs) check the
+optional Labelary preview against those **same four original PNGs**. Four
+explicit-field probes reproduce the captured pixels. Four portable rewrites
+have separate Labelary responses and must preserve the native print output
+in both modes. A reversed pair of `^FN2` assignments tests which value
+appears in the template and which one prints at the origin.
+Eight more captures test font A with `^FO` and `^FT` at nine
+magnifications and four orientations. The [field manifest](../testdata/syntax-display/fields/manifest.json)
+pins these inputs, responses and the JSON field traces.
+
 The 11 EPL, TSPL, CPCL and DPL jobs have [hand-written ZPL equivalents](../testdata/syntax-display/zpl-controls/).
 The [Labelary API](https://labelary.com/service.html) renders those ZPL jobs
 for **indirect** visual comparisons. Each preserves the field values,

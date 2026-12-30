@@ -147,6 +147,8 @@ pub(super) enum FieldSource {
     Positioned,
     InlineGraphic,
     ImageLoad,
+    // An ^FM exclusion still has a numbered slot in command-order mode.
+    Excluded,
 }
 
 impl FieldSource {
@@ -262,6 +264,7 @@ impl FormatLayout {
         parser: &mut ZplParser,
         format: &mut crate::elements::stored_format::RecalledFormat,
         implicit: &mut ImplicitFields,
+        excluded: &mut Vec<usize>,
         offset: usize,
     ) -> Result<(), String> {
         let elements = &mut format.elements;
@@ -297,6 +300,9 @@ impl FormatLayout {
                     }
                 }
                 Step::Field(source) => {
+                    if *source == FieldSource::Excluded {
+                        excluded.push(offset + slot);
+                    }
                     let el = elements
                         .get_mut(slot)
                         .ok_or("Stored format field is missing")?;

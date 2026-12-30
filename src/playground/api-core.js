@@ -11,6 +11,7 @@
   function apiPlaygroundParameters(params, language) {
     if (!params) return { language: language };
     return { width: params.w_mm, height: params.h_mm, dpmm: params.dpmm, mode: params.mode,
+      zpl_fields: params.zplFields || "printer",
       antialias: String(params.aa !== false), text_mode: params.textMode, locale: params.locale,
       strict_glyphs: String(!!params.strictGlyphs),
       scale: params.scale, pages: params.allPages ? "all" : "first", language: params.fmt };

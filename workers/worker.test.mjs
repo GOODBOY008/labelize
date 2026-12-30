@@ -187,6 +187,8 @@ test('browser WASM matches hosted PNG, validation and strict glyph diagnostics',
     scale: 1, textMode: 'unicode', locale: '', strictGlyphs: false };
   for (const [code, params, query, status] of [
     [chinese, raster, 'width=101.6&height=152.4&text_mode=unicode', 200],
+    ['^XA^FO15,19^FN7^FS^FN7^FDONE^FS^FN7^FDTWO^FS^XZ',
+      { ...raster, zplFields: 'labelary' }, 'width=101.6&height=152.4&text_mode=unicode&zpl_fields=labelary', 200],
     [chinese.replace('千', '𠀀'), { ...raster, strictGlyphs: true }, 'width=101.6&height=152.4&text_mode=unicode&strict_glyphs=true', 400],
     [tspl, { ...raster, fmt: 'tspl', textMode: 'printer', mode: 'vector', scale: 2, aa: false, w_mm: 40, h_mm: 30 },
       'width=40&height=30&mode=vector&scale=2&antialias=false', 200],
@@ -553,6 +555,29 @@ test('EPL origins preserve the three legacy jobs and make centering explicit', a
   }
   for (const query of ['epl_origin=', 'epl_origin=guess', 'epl_origin=legacy&epl_origin=centered']) {
     assert.equal((await request(matrix.jobs[0], query)).status, 400);
+  }
+});
+
+test('ZPL numbered fields use command order only on request', async () => {
+  const job = '^XA^FO15,19^A0N,32,26^FN7^FS^FN7^FDEAST^FS^FN7^FDWEST^FS^XZ';
+  const request = (body, query) => worker.fetch(new Request('https://example.com/convert?width=36&height=12&' + query, {
+    method: 'POST', headers: {'content-type': 'application/zpl'}, body,
+  }), {});
+  const render = async (body, query) => {
+    const response = await request(body, query);
+    assert.equal(response.status, 200, query);
+    return Buffer.from(await response.arrayBuffer());
+  };
+  for (const mode of ['mode=raster', 'mode=vector']) {
+    const native = await render('^XA^FO15,19^A0N,32,26^FDWEST^FS^XZ', mode);
+    const visible = await render('^XA^FO15,19^A0N,32,26^FDEAST^FS^FDWEST^FS^XZ', mode);
+    assert.ok(!native.equals(visible));
+    assert.ok(visible.equals(await render(job, mode + '&zpl_fields=labelary')));
+    assert.ok(native.equals(await render(job, mode)));
+    assert.ok(native.equals(await render(job, mode + '&zpl_fields=printer')));
+  }
+  for (const query of ['zpl_fields=', 'zpl_fields=guess', 'zpl_fields=printer&zpl_fields=labelary']) {
+    assert.equal((await request(job, query)).status, 400, query);
   }
 });
 

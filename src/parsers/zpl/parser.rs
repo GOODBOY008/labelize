@@ -39,6 +39,33 @@ use super::virtual_printer::{PdfOrigin, VirtualPrinter};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+/// How numbered fields are bound when a format is printed.
+/// This selection only affects parsing. Both modes render locally.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ZplFieldMode {
+    /// Share the final caller value across the label and expand dates and serials per copy.
+    #[default]
+    Printer,
+    /// Reproduce Labelary's command-order binding and field embedding for comparison.
+    /// A value before a recall can print at the origin and leave a later barcode empty.
+    Labelary,
+}
+
+impl std::str::FromStr for ZplFieldMode {
+    type Err = crate::LabelizeError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "printer" => Ok(Self::Printer),
+            "labelary" => Ok(Self::Labelary),
+            _ => Err(crate::LabelizeError::Parse(
+                "zpl_fields must be printer or labelary".into(),
+            )),
+        }
+    }
+}
+
 fn graphic_flag(parts: &[&str], index: usize) -> Option<u8> {
     parts
         .get(index)?
@@ -65,6 +92,7 @@ pub struct ZplParseOptions {
 
 pub struct ZplParser {
     pub(super) printer: VirtualPrinter,
+    field_mode: ZplFieldMode,
     syntax: super::stream::Syntax,
     pub(super) decoding: TextDecoding,
     formats: HashMap<String, Arc<FormatLayout>>,
@@ -74,6 +102,7 @@ impl Default for ZplParser {
     fn default() -> Self {
         ZplParser {
             printer: VirtualPrinter::new(),
+            field_mode: ZplFieldMode::default(),
             syntax: Default::default(),
             decoding: TextDecoding::Printer,
             formats: HashMap::new(),
@@ -92,6 +121,7 @@ impl ZplParser {
     pub fn with_dpmm(dpmm: i32) -> Self {
         ZplParser {
             printer: VirtualPrinter::with_dpmm(dpmm),
+            field_mode: ZplFieldMode::default(),
             syntax: Default::default(),
             decoding: TextDecoding::Printer,
             formats: HashMap::new(),
@@ -106,6 +136,12 @@ impl ZplParser {
             parser.decoding = TextDecoding::PreferUtf8;
         }
         parser
+    }
+
+    /// Select the numbered-field rules before downloading or recalling formats.
+    pub fn with_field_mode(mut self, mode: ZplFieldMode) -> Self {
+        self.field_mode = mode;
+        self
     }
 
     pub fn parse(&mut self, zpl_data: &[u8]) -> Result<Vec<LabelInfo>, String> {
@@ -161,6 +197,7 @@ impl ZplParser {
         let mut assignments = stored_formats::Assignments::default();
         let mut positioned = false;
         let mut implicit = ImplicitFields::default();
+        let mut excluded = Vec::new();
         let mut mirror_at_format_start = self.printer.label_mirrored;
 
         let mut commands = super::stream::Stream::new(zpl_data, self.syntax);
@@ -285,6 +322,7 @@ impl ZplParser {
                             self,
                             &mut rf,
                             &mut implicit,
+                            &mut excluded,
                             buffer.elements.len(),
                         )?;
                     }
@@ -339,6 +377,7 @@ impl ZplParser {
                 None
             };
             let mut pdf_source = None;
+            let mut source = FieldSource::from_command(upper.as_bytes());
             let parsed = if upper.starts_with("^GF") {
                 self.parse_graphic_field(&bytes)?
             } else if upper.starts_with("^ID") || upper.starts_with("~EG") {
@@ -356,15 +395,26 @@ impl ZplParser {
                 }
                 let number = self.printer.next_element_field_number;
                 if self.printer.active_pdf_origin() == Some(PdfOrigin::Excluded) {
-                    if downloading && self.printer.next_element_field_number >= 0 {
-                        layout.excluded(self.printer.next_element_field_number);
+                    if number >= 0 && self.field_mode == ZplFieldMode::Labelary {
+                        // This slot consumes a value in order and may supply
+                        // ^FE. Keep it until binding, then discard its ink.
+                        source = FieldSource::Excluded;
+                        excluded.push(buffer.elements.len());
+                        self.parse_field_separator(trace.enabled)?
+                    } else {
+                        if downloading && number >= 0 {
+                            layout.excluded(number);
+                        }
+                        self.printer.reset_field_state();
+                        None
                     }
-                    self.printer.reset_field_state();
-                    None
                 } else {
-                    // A bare ^FN...^FD supplies data, including when it precedes
-                    // the target. A positioned assignment also prints at its own origin.
-                    let supplied = number >= 0 && self.printer.next_element_field_bytes.is_some();
+                    // The printer mode records values for the entire format.
+                    // In command order, even an unpositioned assignment needs
+                    // its original slot, font and origin until after recall.
+                    let supplied = self.field_mode == ZplFieldMode::Printer
+                        && number >= 0
+                        && self.printer.next_element_field_bytes.is_some();
                     if supplied {
                         assignments.record(&self.printer, self.decoding);
                     }
@@ -438,7 +488,6 @@ impl ZplParser {
                 {
                     fields.current.symbols.push((slot, span));
                 }
-                let source = FieldSource::from_command(upper.as_bytes());
                 self.printer.last_inline = source == FieldSource::InlineGraphic;
                 if downloading {
                     layout.field(source);
@@ -461,11 +510,23 @@ impl ZplParser {
                 let first = results.len();
                 if downloading {
                     layout.defaults = std::mem::take(&mut assignments);
+                } else if self.field_mode == ZplFieldMode::Labelary {
+                    super::labelary_fields::bind(&mut buffer, &mut implicit)
+                        .map_err(|e| trace.cursor.command_error(e))?;
                 } else {
                     assignments
                         .apply(&mut buffer, &mut implicit)
                         .map_err(|e| trace.cursor.command_error(e))?;
                 }
+                if !downloading {
+                    for &slot in &excluded {
+                        if let LabelElement::RecalledField(field) = &mut buffer.elements[slot] {
+                            field.data.clear();
+                            field.data_bytes = None;
+                        }
+                    }
+                }
+                excluded.clear();
                 let result_elements = std::mem::take(&mut buffer.elements);
                 buffer.field_refs.clear();
 
@@ -514,6 +575,7 @@ impl ZplParser {
                         &self.printer.clock,
                         &implicit,
                         &fields.current.symbols,
+                        self.field_mode,
                     )?;
                     let mut symbols = resolved.symbols;
                     fields.current.load_image(&fields.retained);
@@ -578,6 +640,7 @@ impl ZplParser {
                                 &self.printer.clock,
                                 &implicit,
                                 &fields.current.symbols,
+                                self.field_mode,
                             )?;
                             symbols = resolved.symbols;
                             loss = fields
@@ -638,6 +701,7 @@ impl ZplParser {
                             &self.printer.clock,
                             &retained,
                             &[],
+                            self.field_mode,
                         )?;
                         fields.retained =
                             static_sources.loss(resolved.omitted_pdf417, trace.enabled)?;

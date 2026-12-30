@@ -70,6 +70,12 @@ parser using `Content-Type: application/zpl` (or `epl`, `tspl`, `cpcl`, `dpl`).
 `/validate` and `/format` use `?language=…` or detect the source, independently
 of Content-Type. `/encode?language=zpl|tspl` selects the output language.
 
+`POST /convert?zpl_fields=labelary` previews numbered ZPL fields in
+command order. The server renders locally. A value before `^XF` can leave
+the recalled barcode empty. Omit the option or use `zpl_fields=printer` for
+the default. [Compare both field modes](USAGE.md#compare-numbered-fields-with-labelary).
+Invalid or repeated values return HTTP 400.
+
 For [Unicode text](LANGUAGES.md#unicode-text), use
 `POST /convert?text_mode=unicode&locale=ja&strict_glyphs=true`. Omit `locale`
 for automatic selection. The defaults are `text_mode=printer` and

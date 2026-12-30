@@ -105,14 +105,15 @@ def jobs():
         }
 
 
-def render(binary, folder, lang, job, mode="L"):
+def render(binary, folder, lang, job, mode="L", zpl_fields=None):
     src = folder / f"source.{lang}"
     png = folder / "label.png"
     src.write_bytes(job.encode())
     png.unlink(missing_ok=True)
+    extra = ["--zpl-fields", zpl_fields] if lang == "zpl" and zpl_fields else []
     subprocess.run(
         [binary, "convert", src, "--width", "100", "--height", "55",
-         "--dpmm", "8", "--no-antialias", "-o", png],
+         "--dpmm", "8", "--no-antialias", *extra, "-o", png],
         check=True, stdout=subprocess.DEVNULL, timeout=30,
     )
     with Image.open(png) as image:

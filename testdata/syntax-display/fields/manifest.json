@@ -1,0 +1,220 @@
+{
+  "source": "Labelary public API",
+  "captures": [
+    {
+      "kind": "visible",
+      "request": "testdata/syntax-display/fields/visible/recall.zpl",
+      "response": "testdata/unit/zpl_syntax_recall.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "portable",
+      "request": "testdata/syntax-display/fields/portable/recall.zpl",
+      "response": "testdata/syntax-display/fields/portable/recall.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "visible",
+      "request": "testdata/syntax-display/fields/visible/replace.zpl",
+      "response": "testdata/unit/zpl_syntax_replace.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "portable",
+      "request": "testdata/syntax-display/fields/portable/replace.zpl",
+      "response": "testdata/syntax-display/fields/portable/replace.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "visible",
+      "request": "testdata/syntax-display/fields/visible/inline.zpl",
+      "response": "testdata/unit/zpl_syntax_inline.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "portable",
+      "request": "testdata/syntax-display/fields/portable/inline.zpl",
+      "response": "testdata/syntax-display/fields/portable/inline.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "visible",
+      "request": "testdata/syntax-display/fields/visible/clock.zpl",
+      "response": "testdata/unit/zpl_syntax_clock.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "portable",
+      "request": "testdata/syntax-display/fields/portable/clock.zpl",
+      "response": "testdata/syntax-display/fields/portable/clock.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "font",
+      "request": "testdata/syntax-display/fields/font-a/fo-n.zpl",
+      "response": "testdata/syntax-display/fields/font-a/fo-n.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "font",
+      "request": "testdata/syntax-display/fields/font-a/fo-r.zpl",
+      "response": "testdata/syntax-display/fields/font-a/fo-r.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "font",
+      "request": "testdata/syntax-display/fields/font-a/fo-i.zpl",
+      "response": "testdata/syntax-display/fields/font-a/fo-i.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "font",
+      "request": "testdata/syntax-display/fields/font-a/fo-b.zpl",
+      "response": "testdata/syntax-display/fields/font-a/fo-b.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "font",
+      "request": "testdata/syntax-display/fields/font-a/ft-n.zpl",
+      "response": "testdata/syntax-display/fields/font-a/ft-n.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "font",
+      "request": "testdata/syntax-display/fields/font-a/ft-r.zpl",
+      "response": "testdata/syntax-display/fields/font-a/ft-r.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "font",
+      "request": "testdata/syntax-display/fields/font-a/ft-i.zpl",
+      "response": "testdata/syntax-display/fields/font-a/ft-i.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "font",
+      "request": "testdata/syntax-display/fields/font-a/ft-b.zpl",
+      "response": "testdata/syntax-display/fields/font-a/ft-b.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    },
+    {
+      "kind": "order",
+      "request": "testdata/syntax-display/fields/order/replace_reversed.zpl",
+      "response": "testdata/syntax-display/fields/order/replace_reversed.png",
+      "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
+      "size_px": [
+        813,
+        1626
+      ]
+    }
+  ],
+  "sha256": {
+    "testdata/syntax-display/fields/font-a/fo-b.png": "521c74dea718cf1f01d37c6b4ee1663dc7d85b83ade0dd4f2a9e0853be62abe7",
+    "testdata/syntax-display/fields/font-a/fo-b.zpl": "d76853a191c76160c76eb2ea046dd4c370e71de564eb34d2a313e14df6432ab8",
+    "testdata/syntax-display/fields/font-a/fo-i.png": "2efaccd03851a7c7f45ae2b87a507f287cd592aa900683fb22ecdda329b4eae0",
+    "testdata/syntax-display/fields/font-a/fo-i.zpl": "6e0dae9f08618132f0c06c495c0c174d328c0fcee9c5341713faa0ee912a15fb",
+    "testdata/syntax-display/fields/font-a/fo-n.png": "050280e5e0551613120db91f266a7799978166766eab9f4c3fc2142a32cd2783",
+    "testdata/syntax-display/fields/font-a/fo-n.zpl": "4a7a2baf97547736e4f495744cb09f7c7929e0a6c66e9d742c1fec4081979ec5",
+    "testdata/syntax-display/fields/font-a/fo-r.png": "38e27f04d81b714d9af9deb2d01997d459db452140d370fe31c75c8b722b6aa8",
+    "testdata/syntax-display/fields/font-a/fo-r.zpl": "94d4e635489d6bd9c6bc2f7e52d445d14fc62b460c2b7bd7ae5c848a819389b0",
+    "testdata/syntax-display/fields/font-a/ft-b.png": "5923adcb4b9c52aa4add1fcb0db820f8b808f82c4201d1ff728e64d308e2220d",
+    "testdata/syntax-display/fields/font-a/ft-b.zpl": "d342ebba502f45fb63deac7808e2e6f911d444d88e1c96de9ccf04ae5a949d0f",
+    "testdata/syntax-display/fields/font-a/ft-i.png": "ec3c5467fbe67a26c5a81b894d9799d1418ea9eb9907f4c4e221d9804d719e3a",
+    "testdata/syntax-display/fields/font-a/ft-i.zpl": "e16ddc5f0aca2ef69ef04e1346c0043297abc7438c5d49a23bb5f42ca0b6993c",
+    "testdata/syntax-display/fields/font-a/ft-n.png": "c327c7ad9f2d516e0318e799b314db677026181d4e26bbdce4a5b17be6140722",
+    "testdata/syntax-display/fields/font-a/ft-n.zpl": "2c1595f04884752262645844e7c340120f91ac7dd1131d0b4c75c8ecfc7e3aba",
+    "testdata/syntax-display/fields/font-a/ft-r.png": "c31cec7f302fc2c07cfb7a1411909d309fcf009d6e7213a88027a5ef92d97315",
+    "testdata/syntax-display/fields/font-a/ft-r.zpl": "02a2b0921cd5e9b94f6579dad2c3417d3dcd37bededa53aa8120689b6c62b5d7",
+    "testdata/syntax-display/fields/json/clock.json": "0cae5f995c507b0891fb9f8ab0ebf2641c2bd0076778c8b66cae787e079fcd33",
+    "testdata/syntax-display/fields/json/clock_portable.json": "4afc783520ce053a05d4b2a40396bd9ae44dc99590a54535e85febf230389f69",
+    "testdata/syntax-display/fields/json/inline.json": "04864a4bf87ef50f2b3bb86a24eec50a2db549444b8074ef64ce0a6752a171d5",
+    "testdata/syntax-display/fields/json/inline_portable.json": "f95ab62a7d89c986f039f0cf08685cdeb2281becc244a7ef33b91b17f3387119",
+    "testdata/syntax-display/fields/json/recall.json": "23fde217159dea4530e244116e0c3e74cd0f238e8dd81e15d325a0fd4d310181",
+    "testdata/syntax-display/fields/json/recall_portable.json": "392290b36a351dcf699a6ed38c3a859673d48955e5acd92420cadb17d2bbf0c6",
+    "testdata/syntax-display/fields/json/replace.json": "bd2223f9f3e6e34037975b550ab3397ce7496ab3e076c009d38f5627943cdb23",
+    "testdata/syntax-display/fields/json/replace_portable.json": "b663a3b933a5368072d4cd094c5f4b581d433b9e52d8c0ef3129ec4a4119ea8a",
+    "testdata/syntax-display/fields/json/replace_reversed.json": "5c5e0e58d0e39562e6b8221739b5bcf6e358953daa7b9b9403c10aed48ee6c45",
+    "testdata/syntax-display/fields/order/replace_reversed.png": "af079b7f5c4f371da7969d54b4f5fc0f0f819f60d585c72140d95fef09cae6f3",
+    "testdata/syntax-display/fields/order/replace_reversed.zpl": "859e235b96128af2077d3a8acfcfe4646e90fed71b051718afcdee103818fcf5",
+    "testdata/syntax-display/fields/portable/clock.png": "74b9217505913be470631c5a34e9d4f59b12c64430440d4b83edbc11acc53191",
+    "testdata/syntax-display/fields/portable/clock.zpl": "b589d5129abb5559e3fd69be37ffffdae7fc095b5e6ec523061872398b18f17e",
+    "testdata/syntax-display/fields/portable/inline.png": "b7e1a83baab5f2eea025418cbf86307ee8cd5439381c811690a75a59d5b25bdf",
+    "testdata/syntax-display/fields/portable/inline.zpl": "269bd0c5962681d6a75dece88dc3088a7470c7e9ac300ea1807996a8db9f6ddd",
+    "testdata/syntax-display/fields/portable/recall.png": "0087e119c6b7b65f5f5c69a8541165d921e40618a623e0b2f699d4fdfb380da2",
+    "testdata/syntax-display/fields/portable/recall.zpl": "bcb8215a68781bfc2034b2af28dc7855d5a935a88b325e55989621b74b93ac1c",
+    "testdata/syntax-display/fields/portable/replace.png": "3521097276ba04977a6247e3af038c6ec08888f3d5fddc55d69cd98bb003d9ec",
+    "testdata/syntax-display/fields/portable/replace.zpl": "db5fe60514e5162043709c4374a2ee3781dd767964ac4ccd9a0229731ddcd8c0",
+    "testdata/syntax-display/fields/visible/clock.zpl": "f56e855751da2b010766103827ed9d8255b31c914774bd22e7877b06cbf2d495",
+    "testdata/syntax-display/fields/visible/inline.zpl": "f544b5b6175ac01d414e364c0801192dbbc9e6a7e4e9084e8cc4ccd9eaf19ac4",
+    "testdata/syntax-display/fields/visible/recall.zpl": "6b08517090d30a4448ede670aef99dfd377f962dc31ee8a52c44f30ddc829a81",
+    "testdata/syntax-display/fields/visible/replace.zpl": "b5c397aa2be95da3332d91bb40331a3362e473e6253b9ef74acb99ee99577e10",
+    "testdata/unit/zpl_syntax_clock.png": "cfedabe286f17e18876b3d42b3c21e1213745289af7c6c0b473a688605b5bf12",
+    "testdata/unit/zpl_syntax_inline.png": "712993ec901baa2b3c2792dec8843b5b98e6efd6446d4046adc274b07d3efccb",
+    "testdata/unit/zpl_syntax_recall.png": "87aa5362de03fc92297ebca1f0d86cb57a87c523dc5acfc272ef7c68497c8277",
+    "testdata/unit/zpl_syntax_replace.png": "01b413c660b2027e35a6564b2080f256d77f1968c44c664f16c8e09ba3a38939"
+  }
+}

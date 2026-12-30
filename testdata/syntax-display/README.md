@@ -1,5 +1,11 @@
 # Forms, counters and clock fields
 
+The [numbered-field report](fields/) compares the four increases with
+the same Labelary originals in both modes. It includes [the EAST/WEST
+order check](fields/#why-east-and-west-both-appear), barcode data and
+[portable inputs](fields/portable/) for both renderers. The original
+**After** column below remains the printer default.
+
 ## Labelary comparison
 
 Every **Before** and **After** count below compares a Labelize rendering
@@ -9,10 +15,10 @@ places Labelary on the left. **Mask** marks full-page pixels where any
 RGBA channel differs by more than 32. The four-column previews crop only
 common whitespace.
 
-| Source sent to Labelary | Jobs | Pages | Pages in both builds | Before, comparable | After, comparable | After, all pages |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Original ZPL | 7 | 7 | 6 | 27,977 | 67,764 | 70,962 |
-| Hand-written ZPL equivalents, indirect | 11 | 12 | 10 | 127,810 | 55,404 | 66,731 |
+| Source sent to Labelary | Jobs | Pages | Pages in both builds | Before, comparable | After, comparable | Printer, all pages | Labelary preview, all pages |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original ZPL | 7 | 7 | 6 | 27,977 | 67,764 | 70,962 | 19,485 |
+| Hand-written ZPL equivalents, indirect | 11 | 12 | 10 | 127,810 | 55,404 | 66,731 | N/A |
 
 Each of the 19 current pages differs from its Labelary capture. The
 [previous build](https://github.com/GOODBOY008/labelize/commit/35c0a481a58b92b59643492e79acfa6e0c9ca10f)
@@ -22,15 +28,15 @@ both comparable totals. See also the [full reference audit](../labelary/README.m
 
 ## ZPL submitted unchanged
 
-| Job | Before (px) | After (px) | After (%) | Labelary evidence |
-| --- | ---: | ---: | ---: | --- |
-| [01 Prompted and default field numbers](../unit/zpl_syntax_fields.zpl) | 7,732 | 3,758 | 0.284280% | [ZPL](../unit/zpl_syntax_fields.zpl) · [PNG](../unit/zpl_syntax_fields.png) · [Pair](../diffs/unit/zpl/zpl_syntax_fields.png) · [Mask](../diffs/unit/zpl/zpl_syntax_fields_diff.png) |
-| [02 One assignment before two recalls](../unit/zpl_syntax_recall.zpl) | 6,389 | 23,933 | 1.810448% | [ZPL](../unit/zpl_syntax_recall.zpl) · [PNG](../unit/zpl_syntax_recall.png) · [Pair](../diffs/unit/zpl/zpl_syntax_recall.png) · [Mask](../diffs/unit/zpl/zpl_syntax_recall_diff.png) |
-| [03 Replaced value without stray ink](../unit/zpl_syntax_replace.zpl) | 2,751 | 8,758 | 0.662512% | [ZPL](../unit/zpl_syntax_replace.zpl) · [PNG](../unit/zpl_syntax_replace.png) · [Pair](../diffs/unit/zpl/zpl_syntax_replace.png) · [Mask](../diffs/unit/zpl/zpl_syntax_replace_diff.png) |
-| [04 Inline placements and substring](../unit/zpl_syntax_inline.zpl) | 4,328 | 5,077 | 0.384057% | [ZPL](../unit/zpl_syntax_inline.zpl) · [PNG](../unit/zpl_syntax_inline.png) · [Pair](../diffs/unit/zpl/zpl_syntax_inline.png) · [Mask](../diffs/unit/zpl/zpl_syntax_inline_diff.png) |
-| [05 Clock and serial references](../unit/zpl_syntax_clock.zpl) | 4,037 | 23,594 | 1.784804% | [ZPL](../unit/zpl_syntax_clock.zpl) · [PNG](../unit/zpl_syntax_clock.png) · [Pair](../diffs/unit/zpl/zpl_syntax_clock.png) · [Mask](../diffs/unit/zpl/zpl_syntax_clock_diff.png) |
-| [06 Charset isolation and recall](../unit/zpl_syntax_charset.zpl) | 2,740 | 2,644 | 0.200009% | [ZPL](../unit/zpl_syntax_charset.zpl) · [PNG](../unit/zpl_syntax_charset.png) · [Pair](../diffs/unit/zpl/zpl_syntax_charset.png) · [Mask](../diffs/unit/zpl/zpl_syntax_charset_diff.png) |
-| [07 Default storage and lookup](../unit/zpl_syntax_lookup.zpl) | No page | 3,198 | 0.241918% | [ZPL](../unit/zpl_syntax_lookup.zpl) · [PNG](../unit/zpl_syntax_lookup.png) · [Pair](../diffs/unit/zpl/zpl_syntax_lookup.png) · [Mask](../diffs/unit/zpl/zpl_syntax_lookup_diff.png) |
+| Job | Before (px) | Printer (px) | Printer (%) | Labelary preview (px) | Labelary evidence |
+| --- | ---: | ---: | ---: | ---: | --- |
+| [01 Prompted and default field numbers](../unit/zpl_syntax_fields.zpl) | 7,732 | 3,758 | 0.284280% | 3,758 | [ZPL](../unit/zpl_syntax_fields.zpl) · [PNG](../unit/zpl_syntax_fields.png) · [Pair](../diffs/unit/zpl/zpl_syntax_fields.png) · [Mask](../diffs/unit/zpl/zpl_syntax_fields_diff.png) |
+| [02 One assignment before two recalls](../unit/zpl_syntax_recall.zpl) | 6,389 | 23,933 | 1.810448% | [1,302](fields/comparisons/recall.png) | [ZPL](../unit/zpl_syntax_recall.zpl) · [PNG](../unit/zpl_syntax_recall.png) · [Pair](../diffs/unit/zpl/zpl_syntax_recall.png) · [Mask](../diffs/unit/zpl/zpl_syntax_recall_diff.png) |
+| [03 Two values for the same field](../unit/zpl_syntax_replace.zpl) | 2,751 | 8,758 | 0.662512% | [2,667](fields/comparisons/replace.png) | [ZPL](../unit/zpl_syntax_replace.zpl) · [PNG](../unit/zpl_syntax_replace.png) · [Pair](../diffs/unit/zpl/zpl_syntax_replace.png) · [Mask](../diffs/unit/zpl/zpl_syntax_replace_diff.png) |
+| [04 Inline placements and substring](../unit/zpl_syntax_inline.zpl) | 4,328 | 5,077 | 0.384057% | [2,063](fields/comparisons/inline.png) | [ZPL](../unit/zpl_syntax_inline.zpl) · [PNG](../unit/zpl_syntax_inline.png) · [Pair](../diffs/unit/zpl/zpl_syntax_inline.png) · [Mask](../diffs/unit/zpl/zpl_syntax_inline_diff.png) |
+| [05 Clock and serial references](../unit/zpl_syntax_clock.zpl) | 4,037 | 23,594 | 1.784804% | [3,853](fields/comparisons/clock.png) | [ZPL](../unit/zpl_syntax_clock.zpl) · [PNG](../unit/zpl_syntax_clock.png) · [Pair](../diffs/unit/zpl/zpl_syntax_clock.png) · [Mask](../diffs/unit/zpl/zpl_syntax_clock_diff.png) |
+| [06 Charset isolation and recall](../unit/zpl_syntax_charset.zpl) | 2,740 | 2,644 | 0.200009% | 2,644 | [ZPL](../unit/zpl_syntax_charset.zpl) · [PNG](../unit/zpl_syntax_charset.png) · [Pair](../diffs/unit/zpl/zpl_syntax_charset.png) · [Mask](../diffs/unit/zpl/zpl_syntax_charset_diff.png) |
+| [07 Default storage and lookup](../unit/zpl_syntax_lookup.zpl) | No page | 3,198 | 0.241918% | 3,198 | [ZPL](../unit/zpl_syntax_lookup.zpl) · [PNG](../unit/zpl_syntax_lookup.png) · [Pair](../diffs/unit/zpl/zpl_syntax_lookup.png) · [Mask](../diffs/unit/zpl/zpl_syntax_lookup_diff.png) |
 
 ![Original ZPL, before and after with Labelary and the mask](zpl.png)
 
@@ -45,7 +51,7 @@ The remaining jobs show differences in how the renderers interpret data.
 | Job | Labelary result | Behavior tested here |
 | --- | --- | --- |
 | 02 | An assignment before retrieval appears at the origin. There is no readable barcode. | Both templates use the same `SKU-5842` value. |
-| 03 | The field keeps `EAST-21`. A second value appears separately. | The last explicit assignment replaces the first with `WEST-09`. |
+| 03 | The template takes `EAST-21`. [`WEST-09` appears at the origin](fields/#why-east-and-west-both-appear). | The last explicit assignment replaces the first with `WEST-09`. |
 | 04 | One position shows `BAY-126`. The substring gives `6`. | Both positions print. The backward substring returns `126` as in [Zebra’s third `^FE` example](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-fe.html). |
 | 05 | The barcode contains the date indicators as literal text, `@Y@m@d-007`. | The date and serial number resolve before concatenation. The barcode contains `20240229-007`. |
 
@@ -61,7 +67,7 @@ values and layout, including separate jobs for both logical pages in the
 same EPL batch request. These comparisons can reveal missing content and
 placement differences. They cannot establish how an EPL printer executes a form.
 
-| Job | Before (px) | After (px) | After (%) | Labelary evidence |
+| Job | Before (px) | Printer (px) | Printer (%) | Labelary preview (px) | Labelary evidence |
 | --- | ---: | ---: | ---: | --- |
 | [08 Shelf form and three prompts](../unit/epl_syntax_items.epl) | 6,758 | 6,857 | 0.519987% | [ZPL](zpl-controls/epl_syntax_items.zpl) · [PNG](../unit/epl_syntax_items.png) · [Pair](../diffs/unit/epl/epl_syntax_items.png) · [Mask](../diffs/unit/epl/epl_syntax_items_diff.png) |
 | [09 One SKU in Code 128 and QR](../unit/epl_syntax_codes.epl) | 21,940 | 4,468 | 0.338822% | [ZPL](zpl-controls/epl_syntax_codes.zpl) · [PNG](../unit/epl_syntax_codes.png) · [Pair](../diffs/unit/epl/epl_syntax_codes.png) · [Mask](../diffs/unit/epl/epl_syntax_codes_diff.png) |
@@ -83,7 +89,7 @@ physical copies when declared copies are enabled.
 
 ## TSPL, CPCL and DPL compared indirectly
 
-| Job | Before (px) | After (px) | After (%) | Labelary evidence |
+| Job | Before (px) | Printer (px) | Printer (%) | Labelary preview (px) | Labelary evidence |
 | --- | ---: | ---: | ---: | --- |
 | [16 RTC registers and literals](../unit/tspl_syntax_clock.tspl) | 26,058 | 3,649 | 1.719928% | [ZPL](zpl-controls/tspl_syntax_clock.zpl) · [PNG](../unit/tspl_syntax_clock.png) · [Pair](../diffs/unit/tspl/tspl_syntax_clock.png) · [Mask](../diffs/unit/tspl/tspl_syntax_clock_diff.png) |
 | [17 Utility clock and insert commands](../unit/cpcl_syntax_clock.cpcl) | 14,722 | 3,058 | 1.469627% | [ZPL](zpl-controls/cpcl_syntax_clock.zpl) · [PNG](../unit/cpcl_syntax_clock.png) · [Pair](../diffs/unit/cpcl/cpcl_syntax_clock.png) · [Mask](../diffs/unit/cpcl/cpcl_syntax_clock_diff.png) |
@@ -148,22 +154,31 @@ same black-and-white settings as the native matrix. The references retain
 Labelary's antialiasing. Percentages include the complete canvas.
 The [1,116 rows](labelary/matrix.csv) include a SHA-256 digest of
 the decoded RGBA bytes, the exact count and the count above the threshold.
+The table uses the printer default. The CSV also records the optional ZPL
+mode and the build before the mode was added (`fb692a2`).
 
 | Language | Variant | Cases | Any-channel exact | Zero above 32 | Median difference | Maximum difference |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| ZPL | `pre` | 140 | 0 | 0 | 0.245881% | 3.526989% |
-| ZPL | `post` | 140 | 16 | 16 | 0.154830% | 2.246591% |
-| ZPL | `inline` | 140 | 16 | 16 | 0.154830% | 2.246591% |
-| ZPL | `reference` | 140 | 0 | 0 | 0.190199% | 2.328125% |
-| ZPL | `nested` | 140 | 16 | 16 | 0.154830% | 2.246591% |
-| ZPL | `hex` | 140 | 16 | 16 | 0.154830% | 2.246591% |
+| ZPL | `pre` | 140 | 0 | 0 | 0.242756% | 3.526989% |
+| ZPL | `post` | 140 | 16 | 16 | 0.147301% | 2.246591% |
+| ZPL | `inline` | 140 | 16 | 16 | 0.147301% | 2.246591% |
+| ZPL | `reference` | 140 | 0 | 0 | 0.180966% | 2.328125% |
+| ZPL | `nested` | 140 | 16 | 16 | 0.147301% | 2.246591% |
+| ZPL | `hex` | 140 | 16 | 16 | 0.147301% | 2.246591% |
 | EPL | `print` | 69 | 4 | 4 | 0.132386% | 2.190057% |
 | EPL | `auto` | 69 | 4 | 4 | 0.132386% | 2.190057% |
 | EPL | `crlf` | 69 | 4 | 4 | 0.132386% | 2.190057% |
 | EPL | `cr` | 69 | 4 | 4 | 0.132386% | 2.190057% |
 
-Among the 815 ZPL variants rendered by both builds, the total difference
-above 32 fell from 1,027,688 to 722,343 pixels. The old CLI had no output
+Across **all 840** direct ZPL variants, the total above 32 drops from
+757,284 at `fb692a2` to 748,000 with the updated font A placement and
+510,972 in the optional preview. Compared with `fb692a2`, the preview
+improves 311 cases and ties 529. None gets worse. All 276 indirect EPL
+comparisons stay unchanged.
+
+Among the 815 ZPL variants rendered by both `35c0a48` and this PR, the total difference
+above 32 fell from 1,027,688 to 713,059 pixels in printer mode and
+501,012 in the Labelary preview. The old CLI had no output
 for the other 25 ZPL or the 276 EPL forms. In Labelary, 280 original ZPL
 jobs differ from their literal controls, covering all 140 `pre` and 140
 `reference` variants. For the EPL translations, approximate ZPL
@@ -184,11 +199,12 @@ columns and five rows on both sides. Its four variants match exactly.
 To reproduce, run the following once with `--fetch` to send the synthetic
 inputs to Labelary. Omit that flag to reuse the captures offline. The
 script checks the exact input next to each image. It fails on a missing
-response or mismatched dimensions.
+response or mismatched dimensions. Use the CLI from `fb692a2` as
+`output/before-labelize`, or omit `--before-cli` to leave the prior counts empty.
 
 ```sh
 cargo build --release --locked --features cli
-python3 testdata/syntax-display/check_labelary.py --fetch
+python3 testdata/syntax-display/check_labelary.py --fetch --before-cli output/before-labelize
 ```
 
 ### Native controls
@@ -203,13 +219,15 @@ offline. It takes a second CLI for independent control rendering.
 | ZPL | 25 font identifiers at four rotations, 29 barcode commands and 11 other fields | Assignment before and after recall, inline assignment, `^FE`, nested forms and `^FH` | 840 / 840 |
 | EPL | Nine font identifiers at four rotations and 33 barcode combinations | `P`, `PA` and the CRLF and CR line endings | 276 / 276 |
 
-With Python 3.11 and Pillow installed, use the CLI from `35c0a48` as
-`output/baseline` to reproduce the comparison. Omit `--control-cli` to
-run both inputs through the current CLI.
+Use Python 3.11 and Pillow. Run both inputs through the current CLI to
+isolate variable expansion. For a historical font comparison, pass
+`--control-cli output/baseline` with a CLI built from `35c0a48`. The 48
+variants using font A or the K fallback change in that check. Each moves
+closer to its independent Labelary response.
 
 ```sh
 cargo build --release --locked --features cli
-python3 testdata/syntax-display/check_matrix.py --control-cli output/baseline
+python3 testdata/syntax-display/check_matrix.py
 ```
 
 ## Reproduce
@@ -218,6 +236,7 @@ Run the focused tests from the repository root.
 
 ```sh
 cargo test --locked --test e2e_golden syntax_
+cargo test --locked --test e2e_golden zpl_field_goldens
 cargo test --locked --features vector --test e2e_syntax_display \
   --test unit_epl_forms --test unit_zpl_form_fields --test unit_printer_clocks
 ```

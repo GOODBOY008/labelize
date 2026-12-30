@@ -7,6 +7,8 @@ mod labelary_i18n;
 mod language_goldens;
 #[path = "common/reverse_golden.rs"]
 mod reverse_golden;
+#[path = "common/zpl_field_goldens.rs"]
+mod zpl_field_goldens;
 
 use golden::Limit::Fixed;
 

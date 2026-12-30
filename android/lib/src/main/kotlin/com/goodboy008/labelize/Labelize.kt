@@ -71,13 +71,25 @@ object Labelize {
         src: ByteArray, widthMm: Double, heightMm: Double, dpmm: Int,
         antialias: Boolean, pdf: Boolean, lang: String, mode: String,
         scale: Double, allPages: Boolean, textOptions: TextOptions,
+    ): ByteArray = renderOutputWithTextOptions(
+        src, widthMm, heightMm, dpmm, antialias, pdf, lang, mode, scale, allPages, textOptions, "printer",
+    )
+
+    /** Select "printer" or "labelary" for this conversion only.
+     * A command-order preview can omit a barcode supplied before recall. */
+    fun renderOutputWithTextOptions(
+        src: ByteArray, widthMm: Double, heightMm: Double, dpmm: Int,
+        antialias: Boolean, pdf: Boolean, lang: String, mode: String,
+        scale: Double, allPages: Boolean, textOptions: TextOptions,
+        zplFields: String,
     ): ByteArray {
         val fonts = textOptions.fonts?.snapshot()
-        return renderTextNative(
+        return renderFieldsNative(
             src, widthMm, heightMm, dpmm, antialias, pdf, lang, mode, scale, allPages,
             textOptions.textMode, textOptions.locale, textOptions.strictGlyphs,
             fonts?.map { it.id }?.toTypedArray(), fonts?.map { it.data }?.toTypedArray(),
             fonts?.map { it.locales }?.toTypedArray(), fonts?.map { it.family }?.toTypedArray(),
+            zplFields,
         )
     }
 
@@ -90,11 +102,12 @@ object Labelize {
         ids: Array<String>, data: Array<ByteArray>, locales: Array<Array<String>>, families: Array<String?>,
     )
 
-    private external fun renderTextNative(
+    private external fun renderFieldsNative(
         src: ByteArray, widthMm: Double, heightMm: Double, dpmm: Int,
         antialias: Boolean, pdf: Boolean, lang: String, mode: String,
         scale: Double, allPages: Boolean, textMode: String, locale: String?, strictGlyphs: Boolean,
         ids: Array<String>?, data: Array<ByteArray>?, locales: Array<Array<String>>?, families: Array<String?>?,
+        zplFields: String,
     ): ByteArray
 
     /** Searchable vector/hybrid PDF. Source bitmaps and local inversions remain images. */

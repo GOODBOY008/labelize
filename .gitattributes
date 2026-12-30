@@ -12,6 +12,9 @@
 /testdata/page-order/two_pages.zpl text eol=lf
 /testdata/unit/zpl_named_font.reference.txt text eol=lf
 /testdata/syntax-display/zpl-controls/*.zpl text eol=lf
+/testdata/syntax-display/fields/**/*.zpl -text
+/testdata/syntax-display/fields/json/*.json -text
+/testdata/syntax-display/fields/comparisons/*.csv text eol=lf
 /testdata/syntax-display/labelary/*.csv text eol=lf
 /testdata/syntax-display/labelary/*.tsv text eol=lf
 /testdata/labelary/forward.tsv text eol=lf

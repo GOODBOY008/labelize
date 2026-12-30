@@ -170,7 +170,7 @@ pub fn lz_render_output_with_text_options(
         scale,
         all_pages,
         text::options(options)?,
-        text::epl_origin(options)?,
+        text::input_options(options)?,
     )
 }
 
@@ -187,7 +187,7 @@ fn render_output(
     scale: f64,
     all_pages: bool,
     text_options: labelize::TextOptions,
-    origin: labelize::EplOrigin,
+    input: labelize::InputOptions,
 ) -> Result<Vec<u8>, String> {
     let language = if lang.is_empty() {
         None
@@ -207,9 +207,9 @@ fn render_output(
         all_pages,
     };
     let result = if want_pdf {
-        labelize::render_pdf_with_origin(src, options, output, text_options, origin)
+        input.render_pdf(src, options, output, text_options)
     } else {
-        labelize::render_png_with_origin(src, options, output, text_options, origin)
+        input.render_png(src, options, output, text_options)
     };
     result.map(|out| out.bytes).map_err(|e| match e {
         labelize::LabelizeError::Parse(msg) => format!("1:{msg}"),

@@ -31,7 +31,7 @@ use crate::elements::text_flow::{TextDirection, TextFlow};
 
 use super::charsets::TextDecoding;
 pub use super::qr_payload::parse_qr_fd_payload;
-use super::{charsets, variable_fields};
+use super::{charsets, variable_fields, ZplFieldMode};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -158,6 +158,7 @@ pub fn resolve_elements(rf: &RecalledFormat) -> Result<Vec<LabelElement>, String
         &Default::default(),
         &Default::default(),
         &[],
+        ZplFieldMode::Printer,
     )?
     .elements;
     super::parser::finalize_field_positions(&mut elements, 0);
@@ -178,6 +179,7 @@ pub(super) fn resolve_copy(
     clock: &super::field_clock::FieldClock,
     implicit: &ImplicitFields,
     sources: &[(usize, Range<usize>)],
+    mode: ZplFieldMode,
 ) -> Result<ResolvedCopy, String> {
     let mut omitted_pdf417 = Vec::new();
     let mut sources = sources.iter().peekable();
@@ -196,26 +198,11 @@ pub(super) fn resolve_copy(
             }
             let mut field = f.clone();
             if let Some(delimiter) = field.stored.field.reference_delimiter {
-                let (text_values, byte_values) = references.get_or_init(|| {
-                    (
-                        numbered_values(elements, index, clock, false),
-                        numbered_values(elements, index, clock, true),
-                    )
+                let values = references.get_or_init(|| variable_fields::References {
+                    text: numbered_values(elements, index, clock, false),
+                    bytes: numbered_values(elements, index, clock, true),
                 });
-                let source = f.data_bytes.as_deref().unwrap_or(f.data.as_bytes());
-                field.data_bytes = Some(variable_fields::interpolate(
-                    source,
-                    delimiter,
-                    byte_values,
-                    &mut remaining,
-                )?);
-                field.data = String::from_utf8(variable_fields::interpolate(
-                    f.data.as_bytes(),
-                    delimiter,
-                    text_values,
-                    &mut remaining,
-                )?)
-                .expect("text field references preserve UTF-8");
+                values.expand(&mut field, delimiter, &mut remaining, mode)?;
             }
             let markers = f.stored.field.clock_indicators;
             if markers[0].is_some() {
@@ -223,7 +210,7 @@ pub(super) fn resolve_copy(
             }
             if let Some(sequence) = &f.stored.field.sequence {
                 transform_payload(&mut field, |data| {
-                    variable_fields::serialize(data, sequence, index)
+                    variable_fields::serialize(data, sequence, index, mode)
                 });
             }
             let decoding = if implicit.contains(&slot) {
@@ -303,7 +290,7 @@ fn numbered_values(
         };
         let value = sequence.as_ref().map_or_else(
             || data.to_vec(),
-            |rule| variable_fields::serialize(data, rule, index),
+            |rule| variable_fields::serialize(data, rule, index, ZplFieldMode::Printer),
         );
         values.insert(number, value);
     }

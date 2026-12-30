@@ -18,6 +18,13 @@ hand or compensated for missing fields. The input bytes stay unchanged.
   settings such as `^CI` and `^PQ` apply on recall. A date and serial
   joined by `^FE` in the [sample](testdata/unit/zpl_syntax_clock.zpl)
   now scan as `20240229-007` instead of `@Y@m@d-007`.
+- For a local comparison with Labelary, use `convert --zpl-fields labelary`
+  or `POST /convert?zpl_fields=labelary`. The default stays `printer`.
+  In the [four examples](testdata/syntax-display/fields/), command order
+  can leave a barcode empty or put literal date markers in its data.
+  The examples also include ZPL that keeps the intended scans in both modes.
+- Font A places ink in the first five dots of the six-dot cell. The
+  correction follows the field rotation and keeps the same character pitch.
 - EPL `FS` stores a form, `FR` retrieves it and `?` supplies its variables
   and counters. In the [picking label](testdata/unit/epl_syntax_codes.epl)
   the QR code changes from `ID:` to `ID:A21584` and Code 128 reads `A21584`.

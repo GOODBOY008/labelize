@@ -155,6 +155,7 @@ async function convert(request, url) {
     antialias = flag("antialias", !wantPdf);
     textOptions = {
       eplOrigin: parameter("epl_origin", "legacy"),
+      zplFields: parameter("zpl_fields", "printer"),
       textMode: parameter("text_mode", "printer"),
       locale: parameter("locale", undefined),
       strictGlyphs: flag("strict_glyphs"),

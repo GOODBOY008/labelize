@@ -47,7 +47,7 @@ def pixels(reference, actual):
     return sum(hist[1:]), sum(hist[33:])
 
 
-def comparisons(cli, work, folder, fetch):
+def comparisons(cli, work, folder, fetch, before_cli=None):
     table = Path(__file__).with_name("labelary") / "epl-equivalents.tsv"
     with table.open(encoding="utf8") as file:
         epl = {r["EPL field"]: r for r in csv.DictReader(file, delimiter="\t")}
@@ -69,8 +69,16 @@ def comparisons(cli, work, folder, fetch):
                 literal_delta, _ = pixels(reference, control)
             actual = render(cli, work, lang, job, mode="RGBA")
             exact, changed = pixels(reference, actual)
+            preview = (None, None)
+            if lang == "zpl":
+                local = render(cli, work, lang, job, mode="RGBA", zpl_fields="labelary")
+                preview = pixels(reference, local)
+            prior = (None, None)
+            if before_cli:
+                prior = pixels(reference, render(before_cli, work, lang, job, mode="RGBA"))
             yield [name, lang, group, command, variant, "direct" if lang == "zpl" else "indirect",
-                   key, digest, exact, changed, f"{100 * changed / (800 * 440):.6f}", literal_delta]
+                   key, digest, exact, changed, f"{100 * changed / (800 * 440):.6f}", literal_delta,
+                   *preview, *prior]
     if epl:
         raise ValueError(f"Unused EPL controls: {list(epl)}")
 
@@ -78,6 +86,7 @@ def comparisons(cli, work, folder, fetch):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", default="target/release/labelize")
+    parser.add_argument("--before-cli", help="Also measure the previous build (fb692a2)")
     parser.add_argument("--captures", type=Path, default=Path("output/labelary-matrix"))
     parser.add_argument("--csv", type=Path, default=Path("output/syntax-labelary.csv"))
     parser.add_argument("--fetch", action="store_true", help="request missing synthetic ZPL captures")
@@ -89,8 +98,9 @@ def main():
         writer = csv.writer(file, lineterminator="\n")
         writer.writerow(["ID", "Language", "Group", "Command", "Variant", "Reference", "Capture",
                          "RGBA SHA256", "Any change", "Delta >32", "Percent >32",
-                         "Labelary original vs literal (any change)"])
-        for row in comparisons(args.cli, Path(tmp), args.captures, args.fetch):
+                         "Labelary original vs literal (any change)", "Labelary mode >0",
+                         "Labelary mode >32", "Before >0", "Before >32"])
+        for row in comparisons(args.cli, Path(tmp), args.captures, args.fetch, args.before_cli):
             writer.writerow(row)
             counts[row[5]] += 1
     for kind, total in counts.items():

@@ -316,6 +316,14 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
       </select>
     </div>
     <div class="setting">
+      <label for="zpl-fields" data-i18n="fields.mode" class="form-label">ZPL numbered fields</label>
+      <select id="zpl-fields" class="form-select form-select-sm" aria-describedby="zpl-fields-note">
+        <option value="printer" data-i18n="text.printer" selected>Printer</option>
+        <option value="labelary" data-i18n="fields.preview">Labelary preview</option>
+      </select>
+      <small id="zpl-fields-note" role="status" class="text-secondary" hidden data-i18n="fields.note">Check the barcode. This preview can omit it or change its data.</small>
+    </div>
+    <div class="setting">
       <label for="text-mode" data-i18n="text.mode" class="form-label">Text mode</label>
       <select id="text-mode" class="form-select form-select-sm">
         <option value="printer" data-i18n="text.printer" selected>Printer</option>
@@ -668,6 +676,9 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
       "btn.auto": "Live preview",
       "btn.aa": "Antialias",
       "text.mode": "Text mode",
+      "fields.mode": "ZPL numbered fields",
+      "fields.preview": "Labelary preview",
+      "fields.note": "Check the barcode. This preview can omit it or change its data.",
       "text.printer": "Printer",
       "text.locale": "Text locale",
       "text.auto": "Auto",
@@ -825,6 +836,9 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
       "btn.auto": "实时预览",
       "btn.aa": "抗锯齿",
       "text.mode": "文本模式",
+      "fields.mode": "ZPL 编号字段",
+      "fields.preview": "Labelary 兼容预览",
+      "fields.note": "请核对条码。兼容预览可能不显示条码或改变条码内容。",
       "text.printer": "打印机",
       "text.locale": "文本语言",
       "text.auto": "自动",
@@ -1105,6 +1119,8 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
   var autoChk      = document.getElementById("auto-render");
   var aaChk        = document.getElementById("antialias");
   var textMode     = document.getElementById("text-mode");
+  var zplFields    = document.getElementById("zpl-fields");
+  var zplFieldsNote = document.getElementById("zpl-fields-note");
   var textLocale   = document.getElementById("text-locale");
   var customLocale = document.getElementById("custom-locale");
   var localeError  = document.getElementById("locale-error");
@@ -1309,6 +1325,7 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
     var w_mm  = sizeMm.width;
     var h_mm  = sizeMm.height;
     return { fmt: fmtVal, dpmm: dpmm, w_mm: w_mm, h_mm: h_mm, aa: aaChk.checked,
+      zplFields: fmtVal === "zpl" ? zplFields.value : "printer",
       textMode: textMode.value, locale: textMode.value === "unicode" ? selectedLocale() : "",
       strictGlyphs: textMode.value === "unicode" && strictGlyphs.checked,
       mode: outputMode.value, scale: outputMode.value === "vector" ? Number(outputScale.value) : 1,
@@ -1316,8 +1333,9 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
   }
 
   function textQuery(p) {
-    if (p.textMode !== "unicode") return "";
-    return "&text_mode=unicode" + (p.locale ? "&locale=" + encodeURIComponent(p.locale) : "") +
+    var fields = p.fmt === "zpl" && p.zplFields === "labelary" ? "&zpl_fields=labelary" : "";
+    if (p.textMode !== "unicode") return fields;
+    return fields + "&text_mode=unicode" + (p.locale ? "&locale=" + encodeURIComponent(p.locale) : "") +
       (p.strictGlyphs ? "&strict_glyphs=true" : "");
   }
 
@@ -1543,6 +1561,12 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
     control.addEventListener("change", textSettingsChanged);
   });
   customLocale.addEventListener("input", updateTextControls);
+
+  // This can change a scan. Only explicit links carry the choice to a new session.
+  zplFields.addEventListener("change", function () {
+    updateCompareState();
+    if (input.value.trim()) render({ auto: true });
+  });
 
   outputMode.addEventListener("change", function () {
     outputScale.disabled = outputMode.value !== "vector";
@@ -1826,6 +1850,7 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
     // Keep the local PNG preference when a link has no quality setting.
     if (q.a === "0" || q.a === "1") aaChk.checked = q.a === "1";
     restoreTextSettings(q.text_mode, q.locale, q.strict_glyphs === "true");
+    zplFields.value = fmtSel.value === "zpl" && q.zpl_fields === "labelary" ? "labelary" : "printer";
     outputMode.value = vectorEnabled && q.m === "vector" ? "vector" : "raster";
     outputScale.value = ["1", "2", "3", "4"].indexOf(q.s) >= 0 ? q.s : "1";
     allPdfPages.checked = q.p === "all";
@@ -2114,6 +2139,9 @@ window.__LABELIZE_CONFIG__ = {/*__CONFIG__*/};
   // Labelary does not support EPL (404), so the compare tool is ZPL-only.
   function updateCompareState() {
     var noCompare = ["epl", "tspl", "cpcl", "dpl"].indexOf(fmtSel.value) >= 0;
+    if (noCompare) zplFields.value = "printer";
+    zplFields.parentElement.hidden = noCompare;
+    zplFieldsNote.hidden = zplFields.value !== "labelary";
     var scaled = outputMode.value === "vector" && outputScale.value !== "1";
     compareBtn.disabled = noCompare || scaled;
     compareNote.hidden = !noCompare;

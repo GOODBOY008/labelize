@@ -2,6 +2,12 @@
 
 [All raster pages](comparisons/README.md) · [Vector PNG and PDF](vector/) · [19 new pages before and after](../syntax-display/) · [Native regressions](../diffs/)
 
+The [numbered-field comparison](../syntax-display/fields/) reuses the four
+unchanged unit references. It shows the printer default and the optional
+Labelary preview separately. Its 17 additional checks cover four visible
+field probes, four portable rewrites, reversed assignments and eight font A layouts. They stay
+outside the main page count.
+
 ## What a zero means
 
 The main table includes the 341 cases in the four golden reports,
@@ -102,7 +108,8 @@ accounts for all 367 raster comparisons. We repeated all 355 requests on
 ## Reproduce
 
 Install Pillow and run `python3 testdata/labelary/audit.py` to read all
-360 captures offline and verify the forward, indirect and vector manifests.
+377 request and response pairs offline and verify the forward, indirect,
+vector and field manifests.
 Use `--live` for a new
 pixel comparison with the [public API](https://labelary.com/service.html).
 Paths are relative to `testdata/`. Without a path, the command sends the

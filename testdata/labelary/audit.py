@@ -73,6 +73,22 @@ def captures():
            BASE + "12dpmm/labels/2x2/0/", (24, 24, 324, 313))
 
 
+def field_probes():
+    """Additional requests for the two field modes and the six-dot font.
+
+    A visible-field probe deliberately expects the original unit PNG. Keep it
+    separate from captures() so it cannot replace the source in the gallery.
+    """
+    manifest = read("syntax-display/fields/manifest.json")
+    for path, expected in manifest["sha256"].items():
+        if sha((DATA.parent / path).read_bytes()) != expected:
+            raise ValueError(f"Field evidence changed: {path}")
+    for row in manifest["captures"]:
+        if row["endpoint"] != STANDARD:
+            raise ValueError(f"Unexpected field endpoint: {row['endpoint']}")
+        yield DATA.parent / row["request"], DATA.parent / row["response"], STANDARD, None
+
+
 def vector_extras():
     # Seven other vector jobs share the exact requests and responses above.
     for item in records("vector/extras.tsv"):
@@ -108,7 +124,7 @@ def main():
     selected = set(args.sources)
     seen = set()
     count = 0
-    for source, reference, endpoint, crop in itertools.chain(captures(), vector_extras()):
+    for source, reference, endpoint, crop in itertools.chain(captures(), vector_extras(), field_probes()):
         name = source.relative_to(DATA).as_posix()
         if selected and name not in selected:
             continue
