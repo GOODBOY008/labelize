@@ -7,11 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Stored forms, serial numbers and dates
+## [1.16.7] - 2026-12-31
 
-Keep the same CLI, HTTP, Rust, WASM and Android rendering calls. Check
-the printed values and page count if you previously expanded forms by
-hand or compensated for missing fields. The input bytes stay unchanged.
+**Existing rendering calls need no changes.** Keep the same Rust, CLI,
+`POST /convert`, Worker, WASM and Android calls. Check printed values
+and page counts if you previously expanded stored forms by hand or
+compensated for missing fields. Existing printer templates keep their
+file format.
+
+### Stored forms, serial numbers and dates
 
 - ZPL `^FN` assignments can precede `^XF` and populate multiple text or
   barcode positions. Updating a value removes the previous one. Stored
@@ -34,6 +38,29 @@ hand or compensated for missing fields. The input bytes stay unchanged.
 - Date and time fields work in EPL, TSPL, CPCL and DPL text and barcodes.
   The [before and after examples](testdata/syntax-display/README.md)
   include leap days, midnight, month-end adjustments and scan results.
+
+### Check barcodes in composed artwork with the Rust SDK
+
+- Supply the original barcode masks to [inspect the completed page](docs/PRINT_TEMPLATES.md#check-barcodes-after-composition).
+  The optional report separates changed bars or modules, missing symbols,
+  clipped margins and damage to readable captions. Two copies of the same
+  value can be checked independently.
+- Use `TemplateWriter::finish_fixed` to check a fixed layer before
+  binding. For each actual record, combine `PrintTemplate::bound_barcodes`
+  and `job::coverage::prepare_with_intents` to check native barcodes and
+  artwork together. The prepared job is available for rendering.
+- A standalone printer file can still be rendered directly. Checking a
+  barcode already flattened into an image requires its original mask.
+
+### Compatibility checks
+
+Across 48 CLI and HTTP cases outside the form and date corrections,
+v1.16.6 and v1.16.7 produced the same page sizes, pixels and scans.
+An unchanged Rust client rendered PNG and PDF with `A123` in both.
+Two sets of shipping templates produced the same 20 filled jobs and
+40 PNGs in WASM.
+
+[GitHub release](https://github.com/GOODBOY008/labelize/releases/tag/v1.16.7)
 
 ## [1.16.6] - 2026-12-30
 
