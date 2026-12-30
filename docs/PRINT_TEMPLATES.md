@@ -295,7 +295,10 @@ symbols alongside the exact template, settings and bound record.
    rejected here. Repeat the complete check for each order.
 
 `SymbolEvidence` reports changes to the body, caption and quiet zone
-separately. `quiet_clipping` counts margin dots outside the page, while
+separately. The caption check compares the glyphs and the spaces inside
+their ink bounds so that both erasure and solid overprinting are visible.
+Object padding does not count as caption text.
+`quiet_clipping` counts margin dots outside the page, while
 `quiet_change` describes ink inside the available margin. These checks
 compare specified dots and cannot certify a physical scan. With only a
 printer file, `prepare_with_quality` can inspect recognized native

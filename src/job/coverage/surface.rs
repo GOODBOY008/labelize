@@ -102,6 +102,8 @@ pub struct SymbolIntent {
     pub id: SymbolId,
     pub body: SymbolMask,
     pub quiet: Option<Rect>,
+    /// Check the glyphs and the spaces within their tight ink bounds.
+    /// Leave the padding and any guard bars to their separate checks.
     pub caption: Option<SymbolMask>,
     pub reversed: bool,
 }
@@ -271,7 +273,7 @@ impl SymbolIntent {
         }
         let caption_area = self.caption.as_ref().map_or(0, |c| area(c.bounds));
         work.charge(
-            (area(region) + caption_area) * u64::from(scale * scale),
+            (area(region) + caption_area) * u64::from(scale * scale) + caption_area,
             1,
             1,
         )?;
@@ -313,13 +315,30 @@ impl SymbolIntent {
         }
         if let Some(c) = &self.caption {
             let [l, t, r, b] = c.bounds;
+            // A solid overprint can obliterate the text without removing
+            // a single foreground dot. Compare background inside the ink
+            // bounds. Retail guard bars and their gaps are checked above.
+            let mut glyphs = Difference::default();
             for y in t..b {
                 for x in l..r {
-                    if c.ink(x, y)
-                        && (!contains(sheet, x, y)
-                            || ((sample(surface, scale, x, y) < 128) == self.reversed))
-                    {
-                        caption.add(x, y);
+                    if c.ink(x, y) {
+                        glyphs.add(x, y);
+                    }
+                }
+            }
+            if glyphs.count > 0 {
+                let [l, t, r, b] = glyphs.bounds;
+                for y in t..b {
+                    for x in l..r {
+                        let expected = c.ink(x, y);
+                        if !expected && contains(bounds, x, y) {
+                            continue;
+                        }
+                        let actual = contains(sheet, x, y)
+                            && ((sample(surface, scale, x, y) < 128) != self.reversed);
+                        if expected != actual {
+                            caption.add(x, y);
+                        }
                     }
                 }
             }
