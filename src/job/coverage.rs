@@ -5,6 +5,9 @@
 use crate::{error::Result, LabelizeError};
 use std::collections::BTreeSet;
 
+mod surface;
+pub use surface::{inspect_composition, DotChange, SymbolEvidence, SymbolIntent, SymbolMask};
+
 /// Where the inventory came from, independent of the outcome of any check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(

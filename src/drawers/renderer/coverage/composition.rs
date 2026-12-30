@@ -5,7 +5,7 @@ use crate::elements::barcode_symbol::BarcodeKind;
 
 type Rect = [i64; 4];
 
-fn intersect(a: Rect, b: Rect) -> Option<Rect> {
+pub(crate) fn intersect(a: Rect, b: Rect) -> Option<Rect> {
     let r = [
         a[0].max(b[0]),
         a[1].max(b[1]),
@@ -15,11 +15,11 @@ fn intersect(a: Rect, b: Rect) -> Option<Rect> {
     (r[0] < r[2] && r[1] < r[3]).then_some(r)
 }
 
-fn contains([l, t, r, b]: Rect, x: i64, y: i64) -> bool {
+pub(crate) fn contains([l, t, r, b]: Rect, x: i64, y: i64) -> bool {
     (l..r).contains(&x) && (t..b).contains(&y)
 }
 
-fn area([l, t, r, b]: Rect) -> u64 {
+pub(crate) fn area([l, t, r, b]: Rect) -> u64 {
     (r - l) as u64 * (b - t) as u64
 }
 
@@ -80,7 +80,7 @@ impl Default for Work {
 }
 
 impl Work {
-    fn charge(
+    pub(crate) fn charge(
         &mut self,
         dots: u64,
         comparisons: usize,
@@ -539,13 +539,13 @@ fn surface(
 }
 
 #[derive(Default)]
-struct Difference {
-    count: u64,
-    bounds: Rect,
+pub(crate) struct Difference {
+    pub(crate) count: u64,
+    pub(crate) bounds: Rect,
 }
 
 impl Difference {
-    fn add(&mut self, x: i64, y: i64) {
+    pub(crate) fn add(&mut self, x: i64, y: i64) {
         self.bounds = if self.count == 0 {
             [x, y, x + 1, y + 1]
         } else {
