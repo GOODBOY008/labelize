@@ -204,6 +204,36 @@ correction. Two strings of the same length can use different numbers of
 codewords. A capacity error identifies the affected field before a job is
 written. Validate each record even when the design sample fits.
 
+## Query the native writer
+
+Use `Target::capabilities()` to populate a design inspector for a specific
+language, resolution and page height. The result describes the installed
+SDK. It does not probe the physical printer. Requery after a change of
+engine or target. `Target::symbol_capabilities` returns the corresponding
+entry for a single barcode family.
+
+- Module widths are inclusive intervals in printer dots. Keep gaps between
+  intervals, especially for DPL at 12 dots/mm. Check a fixed pitch with
+  `Target::module`. An automatic pitch can round down.
+- Quiet margins are in modules, ordered left, top, right and bottom before
+  rotation. `Barcode::resolve_quiet(0)` selects the symmetric minimum.
+- Angles are clockwise degrees. A supported rotation can still move a
+  command origin or a required margin outside the available paper.
+- Directory encodings and resident font support are separate. A UTF-8
+  text field can require a specific device font. A valid ZPL font path
+  describes a resource that the printer must already have.
+- Page widths, continuous stock and measured gaps describe accepted
+  commands. They do not guarantee paper sensing, usable height or
+  successful layout. Keep the document editable when a target is unavailable.
+
+Always bind the actual record. The binding error category distinguishes
+missing data, empty barcode content, expansion limits and other rejected
+values. Size and capacity depend on the encoded data. To localize a
+`media.approximate` diagnostic, use `PreparedPage::media_reason` with the
+zero-based diagnostic index. It identifies continuous feed, black marks,
+signed offsets, automatic length extension or calibration. Keep the
+original severity and use the diagnostic message as a fallback.
+
 ## Keep field origins when exporting a design
 
 For ZPL, start with `Target::zpl_template()`. Use `InkBox::locate` for a

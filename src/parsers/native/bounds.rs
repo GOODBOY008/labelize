@@ -14,7 +14,7 @@ pub struct Bounds {
 impl Barcode {
     /// Leading, trailing and side margins in modules, before rotation.
     /// Non-retail margins follow the label designer's conservative defaults.
-    fn quiet(self) -> (i32, i32, i32) {
+    pub(super) fn quiet(self) -> (i32, i32, i32) {
         if let Some(retail) = self.retail() {
             let (left, right) = retail.quiet_zones();
             return (left, right, 0);

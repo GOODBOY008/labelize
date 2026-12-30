@@ -298,12 +298,19 @@ impl ZplParser {
                 // Media Tracking (^MN) persists across formats. Keep the selected
                 // canvas and disclose any sensor-dependent or variable length mode.
                 if upper.starts_with("^MN") {
-                    tracking_warning = match command_text(&upper, "^MN").trim().as_bytes().first() {
-                        Some(b'V') => Some("ZPL ^MNV automatic page extension is not simulated."),
-                        Some(b'M') => Some("ZPL ^MNM mark sensing and offset are not simulated."),
-                        Some(b'A') => {
-                            Some("ZPL ^MNA automatic media calibration is not simulated.")
-                        }
+                    use crate::job::MediaReason;
+                    let params = command_text(&upper, "^MN").trim();
+                    tracking_warning = match params.as_bytes().first() {
+                        Some(b'V') => Some(MediaReason::VariableLength),
+                        Some(b'M') => Some(MediaReason::BlackMark {
+                            mark_dots: None,
+                            offset_dots: params
+                                .as_bytes()
+                                .split(|b| *b == self.syntax.delimiter)
+                                .nth(1)
+                                .and_then(|v| std::str::from_utf8(v).ok()?.trim().parse().ok()),
+                        }),
+                        Some(b'A') => Some(MediaReason::Calibration),
                         Some(b'N' | b'Y' | b'W') => None,
                         _ => tracking_warning,
                     };
@@ -597,8 +604,8 @@ impl ZplParser {
                             meta.height_inherited = media.length.selected.is_none();
                             meta.copy = copy + 1;
                             meta.copies = quantity;
-                            if let Some(message) = tracking_warning {
-                                trace.warn(results.len(), "media.approximate", None, message);
+                            if let Some(reason) = tracking_warning {
+                                trace.approximate_media(results.len(), None, reason);
                             }
                         }
                         results.push(label.clone());
