@@ -173,3 +173,57 @@ fn masks_and_budgets_are_validated_before_comparison() {
         assert_eq!(inspect_composition(&page, 1, &many).is_ok(), n == 16);
     }
 }
+
+#[test]
+fn a_retail_caption_in_the_guard_band_preserves_module_checks() {
+    let mut bars = paper(8, 3);
+    for y in 0..3 {
+        for x in [0, 7] {
+            bars.put_pixel(x, y, Luma([0]));
+        }
+    }
+    let mut s = symbol(0, 0, &bars);
+    s.caption = Some(SymbolMask::from_bits([0, 2, 8, 3], vec![0b1010_1000]).unwrap());
+    let check = |frame: &GrayImage| {
+        inspect_composition(frame, 1, std::slice::from_ref(&s))
+            .unwrap()
+            .remove(0)
+    };
+    let mut frame = bars;
+    frame.put_pixel(2, 2, Luma([0]));
+    frame.put_pixel(4, 2, Luma([0]));
+    let intact = check(&frame);
+    assert_eq!(intact.check.body, Body::Intact);
+    assert!(intact.caption_change.is_none());
+    frame.put_pixel(4, 2, Luma([255]));
+    let digit = check(&frame);
+    assert_eq!(digit.check.body, Body::Intact);
+    assert_eq!(digit.caption_change.unwrap().changed_dots, 1);
+    frame.put_pixel(0, 2, Luma([255]));
+    let guard = check(&frame);
+    assert_eq!(guard.check.body, Body::Damaged);
+    assert_eq!(guard.body_change.unwrap().bounds_dots, [0, 2, 1, 3]);
+}
+
+#[test]
+fn required_margin_beyond_paper_is_separate_from_ink_and_body_loss() {
+    let mut frame = paper(30, 30);
+    let mut bars = paper(10, 10);
+    bars.put_pixel(0, 0, Luma([0]));
+    imageops::overlay(&mut frame, &bars, 10, 10);
+    let mut s = symbol(10, 10, &bars);
+    s.quiet = Some([-5, 10, 25, 20]);
+    frame.put_pixel(24, 12, Luma([0]));
+    let r = inspect_composition(&frame, 1, &[s]).unwrap().remove(0);
+    assert_eq!(r.check.body, Body::Intact);
+    assert!(!r.clipped);
+    let cut = r.quiet_clipping.unwrap();
+    assert_eq!(cut.bounds_dots, [-5, 10, 0, 20]);
+    assert_eq!(cut.changed_dots, 50);
+    assert_eq!(r.quiet_change.unwrap().changed_dots, 1);
+    let mut left = symbol(-5, 10, &bars);
+    left.quiet = Some([-8, 10, 8, 20]);
+    let r = inspect_composition(&frame, 1, &[left]).unwrap().remove(0);
+    assert!(r.clipped);
+    assert_eq!(r.quiet_clipping.unwrap().changed_dots, 30);
+}
