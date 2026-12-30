@@ -91,6 +91,19 @@ pub enum Binding {
     },
 }
 
+/// A native symbol with a known, one-based object id and the exact command
+/// or replacement interval in a *filled* job. Never inferred from ink bounds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
+pub struct NativeBarcode {
+    pub object: usize,
+    pub bytes: Range<usize>,
+}
+
 impl PrintTemplate {
     /// Exact input file. Reopening these bytes retains directory object IDs
     /// but drops design-only hints, including all ZPL object numbers.
@@ -155,9 +168,55 @@ impl PrintTemplate {
         }
     }
 
+    /// Resolve native fixed records and bound barcode fields in printer order.
+    /// Supply the map returned by [Self::bind] for this template. Captions are
+    /// separate text fields. Files opened without a design have no record of
+    /// the original fixed objects. Anonymous fields receive no invented ids.
+    pub fn bound_barcodes(
+        &self,
+        fields: &[BoundField],
+    ) -> Result<Vec<NativeBarcode>, LabelizeError> {
+        let invalid = || LabelizeError::Encode("Field map does not match this template".into());
+        if fields.len() != self.slots.len() {
+            return Err(invalid());
+        }
+        let mut out = Vec::new();
+        let mut fixed = self.fixed_barcodes.iter().peekable();
+        let (mut source, mut target) = (0usize, 0usize);
+        for (index, (slot, field)) in self.slots.iter().zip(fields).enumerate() {
+            if self.source(index) != field.source
+                || field.bytes.end < field.bytes.start
+                || target.checked_add(slot.range.start - source) != Some(field.bytes.start)
+            {
+                return Err(invalid());
+            }
+            while fixed
+                .peek()
+                .is_some_and(|f| f.bytes.end <= slot.range.start)
+            {
+                out.push(fixed.next().unwrap().shift(source, target)?);
+            }
+            if field.source.role == FieldRole::Barcode
+                && let Some(object) = field.source.object
+            {
+                out.push(NativeBarcode {
+                    object,
+                    bytes: field.bytes.clone(),
+                });
+            }
+            source = slot.range.end;
+            target = field.bytes.end;
+        }
+        for item in fixed {
+            out.push(item.shift(source, target)?);
+        }
+        Ok(out)
+    }
+
     pub(crate) fn with_origins(
         mut self,
         origins: impl ExactSizeIterator<Item = FieldOrigin>,
+        fixed: Vec<NativeBarcode>,
     ) -> Result<Self, LabelizeError> {
         if self.slots.len() != origins.len() {
             return Err(LabelizeError::Encode(
@@ -167,6 +226,22 @@ impl PrintTemplate {
         for (slot, origin) in self.slots.iter_mut().zip(origins) {
             slot.origin = origin;
         }
+        self.fixed_barcodes = fixed;
         Ok(self)
+    }
+}
+
+impl NativeBarcode {
+    fn shift(&self, source: usize, target: usize) -> Result<Self, LabelizeError> {
+        let translate = |offset: usize| {
+            offset
+                .checked_sub(source)
+                .and_then(|n| n.checked_add(target))
+                .ok_or_else(|| LabelizeError::Encode("Invalid fixed record offset".into()))
+        };
+        Ok(Self {
+            object: self.object,
+            bytes: translate(self.bytes.start)?..translate(self.bytes.end)?,
+        })
     }
 }

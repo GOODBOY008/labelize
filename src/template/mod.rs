@@ -16,6 +16,7 @@ use expression::Expression;
 pub use expression::{encode_expression, ExpressionPart};
 pub use origin::{
     Binding, BoundField, FieldOrigin, FieldProblem, FieldProblemReason, FieldRole, FieldSource,
+    NativeBarcode,
 };
 #[cfg(feature = "template-json")]
 pub use request::{
@@ -138,6 +139,7 @@ pub struct PrintTemplate {
     body: Vec<u8>,
     slots: Vec<Slot>,
     fields: Vec<TemplateField>,
+    fixed_barcodes: Vec<NativeBarcode>,
 }
 
 enum FillError {
@@ -202,6 +204,7 @@ impl PrintTemplate {
             body: bytes.to_vec(),
             slots,
             fields,
+            fixed_barcodes: Vec::new(),
         })
     }
 

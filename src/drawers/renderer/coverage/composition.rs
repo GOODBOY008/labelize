@@ -516,6 +516,21 @@ fn surface(
     text: &crate::TextOptions,
     vector: bool,
 ) -> Result<Vec<u8>, LabelizeError> {
+    surface_at_scale(label, options, text, vector, 1.)
+}
+
+pub(crate) fn surface_at_scale(
+    label: &LabelInfo,
+    options: &DrawerOptions,
+    text: &crate::TextOptions,
+    vector: bool,
+    scale: f64,
+) -> Result<Vec<u8>, LabelizeError> {
+    if !vector && scale != 1. {
+        return Err(LabelizeError::Render(
+            "Raster output requires unit scale".into(),
+        ));
+    }
     if vector {
         #[cfg(feature = "vector")]
         {
@@ -523,7 +538,7 @@ fn surface(
             return scene::samples(
                 &scene,
                 scene::ScenePngOptions {
-                    scale: 1.,
+                    scale,
                     antialias: options.antialias,
                 },
             );

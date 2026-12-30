@@ -5,7 +5,9 @@
 use crate::{error::Result, LabelizeError};
 use std::collections::BTreeSet;
 
+mod bound;
 mod surface;
+pub use bound::{prepare_with_intents, IntentJob, IntentMap, NativePlacement};
 pub use surface::{inspect_composition, DotChange, SymbolEvidence, SymbolIntent, SymbolMask};
 
 /// Where the inventory came from, independent of the outcome of any check.

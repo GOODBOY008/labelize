@@ -1,7 +1,9 @@
 //! Write the byte directory and printer stream as one unit. The same
 //! field encoder validates samples, literal fields and bound variables.
 use super::*;
-use crate::template::{marker, native_encoding, native_sample, FieldOrigin, PrintTemplate};
+use crate::template::{
+    marker, native_encoding, native_sample, FieldOrigin, NativeBarcode, PrintTemplate,
+};
 use image::GrayImage;
 use std::io::Write;
 
@@ -17,6 +19,13 @@ pub struct TemplateWriter {
     body: Vec<u8>,
     slots: Vec<Slot>,
     origins: Vec<FieldOrigin>,
+    fixed_barcodes: Vec<NativeBarcode>,
+}
+
+struct WrittenPage {
+    bytes: Vec<u8>,
+    origins: Vec<FieldOrigin>,
+    fixed: Vec<NativeBarcode>,
 }
 
 struct Slot {
@@ -45,6 +54,7 @@ impl TemplateWriter {
             body: Vec::new(),
             slots: Vec::new(),
             origins: Vec::new(),
+            fixed_barcodes: Vec::new(),
         }
     }
 
@@ -130,6 +140,12 @@ impl TemplateWriter {
         if self.body.len().saturating_add(size) > i32::MAX as usize {
             return Err(error("Template exceeds the field directory range"));
         }
+        if expression.is_none() && !matches!(command.base_kind, "text" | "block") {
+            self.fixed_barcodes.push(NativeBarcode {
+                object,
+                bytes: self.body.len()..self.body.len() + size,
+            });
+        }
         self.body.extend_from_slice(command.head.as_bytes());
         if expression.is_some() {
             self.origins.push(origin);
@@ -151,7 +167,7 @@ impl TemplateWriter {
     /// supplies the page width. Pixels below 128 are ink. A blank canvas
     /// produces no image command. All offsets count bytes after the directory.
     pub fn finish(self, media: Media, canvas: &GrayImage) -> Result<Vec<u8>> {
-        self.write_page(media, canvas).map(|(bytes, _)| bytes)
+        self.write_page(media, canvas).map(|page| page.bytes)
     }
 
     /// Compile the same bytes as [Self::finish] and keep the source table
@@ -159,11 +175,12 @@ impl TemplateWriter {
     /// design-only origins.
     pub fn finish_with_origins(self, media: Media, canvas: &GrayImage) -> Result<PrintTemplate> {
         let language = self.target.language;
-        let (bytes, origins) = self.write_page(media, canvas)?;
-        PrintTemplate::load(language, &bytes)?.with_origins(origins.into_iter())
+        let page = self.write_page(media, canvas)?;
+        PrintTemplate::load(language, &page.bytes)?
+            .with_origins(page.origins.into_iter(), page.fixed)
     }
 
-    fn write_page(self, media: Media, canvas: &GrayImage) -> Result<(Vec<u8>, Vec<FieldOrigin>)> {
+    fn write_page(self, media: Media, canvas: &GrayImage) -> Result<WrittenPage> {
         if self.origins.is_empty() {
             return Err(error("No variable fields in this template"));
         }
@@ -182,7 +199,11 @@ impl TemplateWriter {
             bytes.extend_from_slice(b"^CI28\n");
             bytes.extend(self.body);
             bytes.extend_from_slice(frame.end.as_bytes());
-            return Ok((bytes, self.origins));
+            return Ok(WrittenPage {
+                bytes,
+                origins: self.origins,
+                fixed: Vec::new(),
+            });
         }
         let mut prefix = frame.start.into_bytes();
         let mut suffix = frame.end.as_bytes().to_vec();
@@ -227,10 +248,20 @@ impl TemplateWriter {
             .expect("writing to memory");
         }
         bytes.push(b'\n');
+        // Ranges are relative to the printer program, excluding the directory.
+        let mut fixed = self.fixed_barcodes;
+        for symbol in &mut fixed {
+            symbol.bytes.start += prefix.len();
+            symbol.bytes.end += prefix.len();
+        }
         bytes.extend(prefix);
         bytes.extend(self.body);
         bytes.extend(suffix);
-        Ok((bytes, self.origins))
+        Ok(WrittenPage {
+            bytes,
+            origins: self.origins,
+            fixed,
+        })
     }
 }
 
