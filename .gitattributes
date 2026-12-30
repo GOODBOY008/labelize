@@ -89,6 +89,7 @@
 
 # Studio directories address bytes; Java's native jobs are compared byte-for-byte.
 /testdata/templates/printers/* -text whitespace=cr-at-eol
+/testdata/templates/history/*.tpl binary
 
 # Keep embedded and packaged font notices byte-identical on every platform.
 /licenses/Unifont-OFL.txt text eol=lf

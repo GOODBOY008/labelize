@@ -41,6 +41,20 @@ that the host still uses the separate engine. It exercises the CLI, real
 daemon, engine, native template offsets and scans, PNG and PDF delivery,
 declared copies, loopback capture and whole-job rejection. It never registers
 a system printer. Both repositories keep their own manifests and lockfiles.
+The adapter tests cover the native symbol positions at 8 and 12 dots/mm,
+field origins, missing inputs, cache invalidation and media reasons. The
+[archived job checks](../.github/scripts/studio_history.py) also compare two
+sets of shipping templates, verify the filled bytes and read each order
+number from both the Code 128 and the QR code. The risk cases bind longer
+records into the original template. Submit those same bytes to the daemon
+for raster and vector PNG and PDF. All 40 intact controls must save directly
+and scan correctly. The 20 damaged jobs must publish nothing until explicit
+confirmation, reject replay and deliver exactly once after approval.
+The same Linux job checks the candidate with the checksum-pinned Studio
+0.6.1 daemon. This older host cannot approve damaged barcodes. It must refuse
+those jobs, save the following intact labels and restore its bundled engine.
+The separate Studio release gate also checks the pinned v3 host.
+
 Update the workflow's immutable Studio revision when the adapter changes.
 Use a reviewed commit containing the matching adapter, including when
 testing a new SDK before its registry release.
