@@ -22,8 +22,23 @@ pub struct PageCommands {
 }
 
 impl Target {
+    pub(super) fn gap_range(self) -> Option<DotRange> {
+        (self.language == Language::Epl).then_some(DotRange {
+            min: if self.dpmm == 8 { 16 } else { 18 },
+            max: 240,
+        })
+    }
+
+    pub(super) fn width_range(self) -> DotRange {
+        DotRange {
+            min: if self.language == Language::Zpl { 2 } else { 1 },
+            max: 32000,
+        }
+    }
+
     pub fn page(self, width: u32, media: Media) -> Result<PageCommands> {
-        if !(1..=32000).contains(&width) {
+        let widths = self.width_range();
+        if width == 0 || width > widths.max {
             return Err(error("Invalid native page width"));
         }
         if self.language != Language::Epl && media != Media::Printer {
@@ -33,7 +48,7 @@ impl Target {
         let dpi = if self.dpmm == 8 { 200 } else { 300 };
         let (start, end) = match self.language {
             Language::Zpl => {
-                if width < 2 {
+                if width < widths.min {
                     return Err(error("ZPL print width must be at least two dots"));
                 }
                 (
@@ -49,10 +64,10 @@ impl Target {
                     Media::Printer => None,
                     Media::EplContinuous => Some(0),
                     Media::EplGap(dots) => {
-                        let min = if self.dpmm == 8 { 16 } else { 18 };
-                        if !(min..=240).contains(&dots) {
+                        let DotRange { min, max } = self.gap_range().unwrap();
+                        if !(min..=max).contains(&u32::from(dots)) {
                             return Err(error(format!(
-                                "EPL gap must be {min} to 240 dots at {} dots/mm",
+                                "EPL gap must be {min} to {max} dots at {} dots/mm",
                                 self.dpmm
                             )));
                         }

@@ -16,7 +16,9 @@ use crate::parsers::ParsePolicy;
 use crate::{DrawerOptions, LabelInfo, LabelizeError, Language, TextOptions};
 use std::ops::Range;
 
+mod reasons;
 mod source;
+pub use reasons::MediaReason;
 pub(crate) use source::ScanError;
 mod verification;
 pub(crate) use report::MAX_DETAILS;
@@ -229,6 +231,7 @@ pub struct PreparedPage {
     label: Arc<LabelInfo>,
     batch: Batch,
     diagnostics: Vec<Diagnostic>,
+    media_reason: Option<(usize, MediaReason)>,
     limits: JobLimits,
 }
 
@@ -316,6 +319,7 @@ pub(crate) struct PageTrace {
     pub copy: usize,
     pub copies: usize,
     pub diagnostics: Vec<Diagnostic>,
+    media_reason: Option<(usize, MediaReason)>,
 }
 
 #[derive(Default)]
@@ -591,6 +595,7 @@ fn prepare_traced(
             quality: meta.quality.into(),
             commands: meta.commands.into(),
             diagnostics: meta.diagnostics,
+            media_reason: meta.media_reason,
             geometry,
             label: Arc::new(label),
             limits: JobLimits {

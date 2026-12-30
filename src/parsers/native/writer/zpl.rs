@@ -29,17 +29,6 @@ impl Default for ZplText<'_> {
     }
 }
 
-pub(in crate::parsers::native) fn valid_font(font: &str) -> bool {
-    let b = font.as_bytes();
-    b.is_empty()
-        || ((3..=128).contains(&b.len())
-            && b"REBAZ".contains(&b[0])
-            && b[1] == b':'
-            && b[2..]
-                .iter()
-                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(c)))
-}
-
 impl Target {
     /// Start a ZPL template. Unlike a directory target this uses inline
     /// field markers and UTF-8. The regular directory API remains unchanged.
@@ -153,7 +142,10 @@ impl Target {
         block: Option<(u32, i64)>,
     ) -> Result<Command> {
         if self.language != Language::Zpl
-            || !valid_font(style.font)
+            || (!style.font.is_empty()
+                && !self
+                    .font_path()
+                    .is_some_and(|rule| rule.accepts(style.font)))
             || !(1..=32000).contains(&style.size)
         {
             return Err(error(

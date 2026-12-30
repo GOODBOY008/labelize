@@ -14,7 +14,9 @@ mod zpl;
 use barcode::*;
 use expression::Expression;
 pub use expression::{encode_expression, ExpressionPart};
-pub use origin::{Binding, BoundField, FieldOrigin, FieldProblem, FieldRole, FieldSource};
+pub use origin::{
+    Binding, BoundField, FieldOrigin, FieldProblem, FieldProblemReason, FieldRole, FieldSource,
+};
 #[cfg(feature = "template-json")]
 pub use request::{
     fill_json_job, fill_json_request, FilledTemplateJob, TemplateRequestError,
@@ -78,7 +80,10 @@ struct Slot {
 }
 
 impl Slot {
-    fn encode(&self, values: &TemplateValues) -> Result<Vec<u8>, TemplateProblem> {
+    fn encode(
+        &self,
+        values: &TemplateValues,
+    ) -> Result<Vec<u8>, (FieldProblemReason, TemplateProblem)> {
         let missing: Vec<_> = self
             .expr
             .names
@@ -87,23 +92,42 @@ impl Slot {
             .cloned()
             .collect();
         if !missing.is_empty() {
-            return Err(TemplateProblem {
-                usage: self.usage.clone(),
-                fields: missing,
-                message: "Missing required value".into(),
-            });
+            return Err((
+                FieldProblemReason::MissingValue,
+                TemplateProblem {
+                    usage: self.usage.clone(),
+                    fields: missing,
+                    message: "Missing required value".into(),
+                },
+            ));
         }
-        self.expr
+        let problem = |reason, message| {
+            (
+                reason,
+                TemplateProblem {
+                    usage: self.usage.clone(),
+                    fields: self.expr.names.clone(),
+                    message,
+                },
+            )
+        };
+        let value = self
+            .expr
             .expand(values)
-            .and_then(|value| match &self.encoder {
-                Encoder::Zpl(field) => field.encode(&self.usage.kind, &value),
-                Encoder::Native(field) => field.encode(&self.usage.kind, &value),
-            })
-            .map_err(|message| TemplateProblem {
-                usage: self.usage.clone(),
-                fields: self.expr.names.clone(),
-                message,
-            })
+            .map_err(|e| problem(FieldProblemReason::ExpansionLimit, e))?;
+        let encoded = match &self.encoder {
+            Encoder::Zpl(field) => field.encode(&self.usage.kind, &value),
+            Encoder::Native(field) => field.encode(&self.usage.kind, &value),
+        };
+        encoded.map_err(|e| {
+            let reason =
+                if value.is_empty() && !matches!(self.usage.kind.as_str(), "text" | "block") {
+                    FieldProblemReason::EmptyBarcode
+                } else {
+                    FieldProblemReason::InvalidValue
+                };
+            problem(reason, e)
+        })
     }
 }
 
@@ -190,7 +214,7 @@ impl PrintTemplate {
     pub fn validate(&self, values: &TemplateValues) -> Vec<TemplateProblem> {
         self.slots
             .iter()
-            .filter_map(|slot| slot.encode(values).err())
+            .filter_map(|slot| slot.encode(values).err().map(|(_, p)| p))
             .collect()
     }
 
@@ -214,7 +238,7 @@ impl PrintTemplate {
         values: &TemplateValues,
         limit: usize,
         fail_fast: bool,
-        mut record: impl FnMut(usize, Option<Range<usize>>),
+        mut record: impl FnMut(usize, Result<Range<usize>, FieldProblemReason>),
     ) -> Result<Vec<u8>, FillError> {
         let body = &self.body[self.start..];
         let mut job = Vec::with_capacity(body.len().min(limit));
@@ -237,14 +261,14 @@ impl PrintTemplate {
             match slot.encode(values) {
                 Ok(data) if problems.is_empty() => {
                     append(&body[cursor..slot.range.start])?;
-                    record(index, Some(append(&data)?));
+                    record(index, Ok(append(&data)?));
                 }
                 Ok(_) => {}
-                Err(problem) => {
+                Err((reason, problem)) => {
                     if fail_fast {
                         return Err(FillError::Fields(vec![problem]));
                     }
-                    record(index, None);
+                    record(index, Err(reason));
                     problems.push(problem);
                 }
             }

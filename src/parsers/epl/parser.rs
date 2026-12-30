@@ -33,7 +33,7 @@ struct Media {
     width: Option<u16>,
     height: Option<u16>,
     width_overridden: bool,
-    height_warning: Option<&'static str>,
+    height_warning: Option<crate::job::MediaReason>,
     changed: [bool; 2],
     spans: [Option<std::ops::Range<usize>>; 2],
     invalid: [bool; 2],
@@ -108,8 +108,8 @@ impl Media {
                 "EPL R overrides q. Using the configured print head width.",
             );
         }
-        if let Some(message) = self.height_warning {
-            trace.warn(index, "media.approximate", self.spans[1].clone(), message);
+        if let Some(reason) = self.height_warning {
+            trace.approximate_media(index, self.spans[1].clone(), reason);
         }
         if resized {
             trace.warn(
@@ -145,7 +145,8 @@ impl Media {
         } else {
             let field = suffix.strip_prefix(',').unwrap_or(suffix).trim();
             let magnitude = field.strip_prefix(['+', '-']).unwrap_or(field);
-            Some(dots(magnitude).ok_or("invalid media offset")?)
+            let dots = i32::from(dots(magnitude).ok_or("invalid media offset")?);
+            Some(if field.starts_with('-') { -dots } else { dots })
         };
         let media = media.trim();
         let black_mark = media.strip_prefix('B');
@@ -156,18 +157,21 @@ impl Media {
         if gap == 0 {
             // On continuous stock the first parameter is a feed distance.
             self.height = None;
-            self.height_warning = Some("EPL continuous media uses the configured height.");
+            self.height_warning = Some(crate::job::MediaReason::Continuous { feed_dots: length });
         } else {
             if length == 0 {
                 return Err("expected a positive label length in dots");
             }
             self.height = Some(length);
             self.height_warning = if black_mark.is_some() {
-                Some("EPL black mark sensing and offset are not simulated.")
-            } else if offset.unwrap_or(0) != 0 {
-                Some("EPL media offset is not simulated.")
+                Some(crate::job::MediaReason::BlackMark {
+                    mark_dots: Some(gap),
+                    offset_dots: offset,
+                })
             } else {
-                None
+                offset
+                    .filter(|d| *d != 0)
+                    .map(|offset_dots| crate::job::MediaReason::Offset { offset_dots })
             };
         }
         Ok(())
