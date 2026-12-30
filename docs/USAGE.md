@@ -56,6 +56,12 @@ format. Dates and serials in `^FE` references follow each copy. The optional
 `labelary` mode binds fields in command order for local comparison. Both
 modes run offline. The option only affects ZPL conversions.
 
+For example, after recalling one empty `^FN2` field, sending
+`^FN2^FDEAST-21^FS` followed by `^FN2^FDWEST-09^FS` puts `WEST-09`
+in the template by default. In the preview, `EAST-21` fills the template
+and `WEST-09` prints at the origin. To display only `WEST-09` in both,
+send that value once after the recall.
+
 **Check the barcode data before printing.** If `^FN` supplies data before
 `^XF` recalls a barcode, the preview can show the data at the origin and
 leave the barcode empty. Place the assignment after all intended recalls

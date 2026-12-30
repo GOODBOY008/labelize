@@ -24,6 +24,10 @@ fn render(path: &Path, mode: ZplFieldMode) -> image::RgbaImage {
     image::load_from_memory(&out.bytes).unwrap().into_rgba8()
 }
 
+fn changed(a: &image::Rgba<u8>, b: &image::Rgba<u8>) -> bool {
+    a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 32)
+}
+
 fn compare(path: &Path, actual: &image::RgbaImage, max_pixels: usize) {
     let reference = image::open(path.with_extension("png"))
         .unwrap()
@@ -33,7 +37,7 @@ fn compare(path: &Path, actual: &image::RgbaImage, max_pixels: usize) {
     let changed = actual
         .pixels()
         .zip(reference.pixels())
-        .filter(|(a, b)| a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 32))
+        .filter(|(a, b)| changed(a, b))
         .count();
     assert!(
         changed <= max_pixels,
@@ -85,26 +89,25 @@ fn golden_zpl_labelary_assignment_order() {
 
     let root = Path::new(FIXTURES);
     let reversed = root.join("order/replace_reversed.zpl");
-    compare(&reversed, &render(&reversed, Labelary), 3062);
-    compare(&reversed, &render(&reversed, Printer), 8716);
-
     // Check the tiny second value explicitly. Losing it would change very
     // few pixels in the full-page comparison. ^FO positions are top-left,
     // while the Labelary JSON fields below report their text baselines.
-    for (path, trace, large, corner, last) in [
+    for (path, trace, large, corner, last, corner_limit) in [
         (
             Path::new("testdata/unit/zpl_syntax_replace.zpl").to_owned(),
             "replace",
             "EAST-21",
             Some("WEST-09"),
             "WEST-09",
+            43,
         ),
         (
-            reversed,
+            reversed.clone(),
             "replace_reversed",
             "WEST-09",
             Some("EAST-21"),
             "EAST-21",
+            58,
         ),
         (
             root.join("portable/replace.zpl"),
@@ -112,8 +115,36 @@ fn golden_zpl_labelary_assignment_order() {
             "WEST-09",
             None,
             "WEST-09",
+            0,
         ),
     ] {
+        let preview = render(&path, Labelary);
+        let printer = render(&path, Printer);
+        if path == reversed {
+            compare(&path, &preview, 3062);
+            compare(&path, &printer, 8716);
+        }
+        // Isolate the top margin above the heading. A blank corner alone
+        // differs from the original and reversed API images by 149 and
+        // 123 pixels, even if the large type happens to match perfectly.
+        let reference = image::open(path.with_extension("png"))
+            .unwrap()
+            .into_rgba8();
+        let margin = 18 * 813;
+        assert!(
+            printer.pixels().take(margin).all(|p| p.0 == [255; 4]),
+            "{trace}"
+        );
+        let delta = preview
+            .pixels()
+            .zip(reference.pixels())
+            .take(margin)
+            .filter(|(a, b)| changed(a, b))
+            .count();
+        assert!(
+            delta <= corner_limit,
+            "{trace}: {delta} pixels in the top margin"
+        );
         let bytes = fs::read(path).unwrap();
         let positions = |mode| {
             let labels = InputOptions::new(Default::default(), mode)

@@ -95,6 +95,33 @@ def board(rows, images, captions, target):
     canvas.save(target)
 
 
+def assignment_order(cli, work, target):
+    """Show the origin at integer zoom next to each full-size route."""
+    canvas = Image.new("RGB", (1590, 1022), "#eef3f6")
+    draw = ImageDraw.Draw(canvas)
+    font = ImageFont.truetype(str(REPO / "src/assets/fonts/DejaVuSansMonoBold.ttf"), 24)
+    for col, name in enumerate(("Labelary API", "Printer", "Labelary preview")):
+        draw.text((24 + col * 520, 18), name, font=font, fill="#17384b")
+    for i, source in enumerate((
+        REPO / "testdata/unit/zpl_syntax_replace.zpl",
+        HERE / "order/replace_reversed.zpl",
+        HERE / "portable/replace.zpl",
+    )):
+        y = 65 + i * 319
+        values = [s.split("^FS")[0] for s in source.read_text().split("^FN2^FD")[1:]]
+        draw.text((24, y), "  →  ".join(values), font=font, fill="#00695c")
+        images = [pixels(source.with_suffix(".png")),
+                  render(cli, source, work / "printer.png"),
+                  render(cli, source, work / "preview.png", "labelary")]
+        for col, img in enumerate(images):
+            x = 24 + col * 520
+            canvas.paste(img.crop((0, 0, 500, 178)), (x, y + 40))
+            corner = img.crop((0, 0, 44, 9)).resize((352, 72), Image.Resampling.NEAREST)
+            canvas.paste(corner, (x, y + 227))
+            draw.text((x + 372, y + 246), "(0,0) 8×", font=font, fill="#416573")
+    canvas.save(target)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--before-cli", required=True)
@@ -110,6 +137,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         rows, pages, masks = zip(*(proof(case, args.before_cli, args.cli, Path(tmp))
                                    for case in CASES))
+        assignment_order(args.cli, Path(tmp), dest / "order.png")
     with (dest / "results.csv").open("w", newline="", encoding="utf8") as f:
         writer = csv.writer(f, lineterminator="\n")
         writer.writerow(["Case", "Original Labelary RGBA SHA256", "Before >0", "Before >32",

@@ -357,6 +357,10 @@ The following commands are currently implemented in this project:
   origin. Later recalls await another value. `^FE` sees the first preceding
   value of a positive field number, before date expansion and at the initial
   serial value. Only the receiving field's clock indicators expand it.
+  An excluded `^FM` PDF417 field still consumes its assigned value and
+  can supply `^FE` without printing. In preview mode, `^SN` keeps the
+  original digit width even outside a template. It wraps at that width
+  and uses spaces for padding when zero padding is disabled.
   `#7,b,1,3#` returns `6` for `BAY-126` because this preview counts back to a
   starting position and reads forward. The default returns `126`. Use
   `#7,f,5,3#` for that value in both modes. These differences were measured

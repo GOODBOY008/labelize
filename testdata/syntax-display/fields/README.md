@@ -59,11 +59,18 @@ separate field at the default origin. Its letters are only seven dots
 high. Swapping only those two lines swaps both visible values. The JSON
 coordinates below are text baselines.
 
+![Route and top-left corner at eight times the original size, in both assignment orders and with one value](comparisons/order.png)
+
 | Supplied values in order | Printer, template | Labelary and preview, template (32, 160) | Labelary and preview, corner (0, 7) | Labelary evidence |
 | --- | --- | --- | --- | --- |
 | `EAST-21` → `WEST-09` | `WEST-09` | `EAST-21` | `WEST-09` | [PNG](../../unit/zpl_syntax_replace.png) · [JSON](json/replace.json) |
 | [`WEST-09` → `EAST-21`](order/replace_reversed.zpl) | `EAST-21` | `WEST-09` | `EAST-21` | [PNG](order/replace_reversed.png) · [JSON](json/replace_reversed.json) |
 | [`WEST-09` only](portable/replace.zpl) | `WEST-09` | `WEST-09` | Empty | [PNG](portable/replace.png) · [JSON](json/replace_portable.json) |
+
+The tests check the first 18 rows separately from the rest of each page.
+The preview differs from Labelary there by 43, 58 and 0 pixels respectively.
+An empty margin would differ by 149 and 123 pixels in the two multi-value
+jobs. A better match on the larger letters cannot hide missing corner text.
 
 ## How to keep the intended fields in both renderers
 
