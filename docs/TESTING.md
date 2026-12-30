@@ -50,6 +50,16 @@ records into the original template. Submit those same bytes to the daemon
 for raster and vector PNG and PDF. All 40 intact controls must save directly
 and scan correctly. The 20 damaged jobs must publish nothing until explicit
 confirmation, reject replay and deliver exactly once after approval.
+
+The same isolated build runs six pairs of visible and deliberately hidden
+barcodes, checks the standalone templates and reopens their original bytes.
+It submits 112 design jobs, eight short and long records and five bitmap ZPL
+exports through the real daemon. Of those 125 jobs, 62 require explicit
+approval for barcode damage. The other 63 must save directly. Replay,
+a generic warning decision or a decision for another destination cannot
+authorize an export. Keep the tests for missing artwork, damaged modules
+after filling, old clients and receipt recovery in the pinned adapter.
+
 The same Linux job checks the candidate with the checksum-pinned Studio
 0.6.1 daemon. This older host cannot approve damaged barcodes. It must refuse
 those jobs, save the following intact labels and restore its bundled engine.

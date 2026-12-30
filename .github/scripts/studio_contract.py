@@ -105,6 +105,12 @@ def run(studio):
         # adapter's example exporter and test harness.
         history = Path(__file__).with_name("studio_history.py")
         subprocess.run([sys.executable, history, project, binary], cwd=project, env=env, check=True)
+        # Keep design intent across the process and storage boundaries.
+        # These fixtures are part of the reviewed adapter checkout, not the
+        # caller's desktop profile or another checkout of Studio main.
+        for suite in ("known-symbols.py", "check-design-outputs.py"):
+            subprocess.run([sys.executable, "scripts/test/" + suite, "--bin-dir", binary],
+                           cwd=project, env=env, check=True)
         print(f"Studio verified against {ROOT} ({version})", flush=True)
 
 
