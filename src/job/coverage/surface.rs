@@ -164,6 +164,15 @@ pub fn inspect_composition(
     scale: u32,
     symbols: &[SymbolIntent],
 ) -> Result<Vec<SymbolEvidence>> {
+    inspect_with_budget(surface, scale, symbols, &mut Work::default())
+}
+
+pub(super) fn inspect_with_budget(
+    surface: &GrayImage,
+    scale: u32,
+    symbols: &[SymbolIntent],
+    work: &mut Work,
+) -> Result<Vec<SymbolEvidence>> {
     let (w, h) = surface.dimensions();
     if !(1..=4).contains(&scale)
         || w == 0
@@ -177,7 +186,6 @@ pub fn inspect_composition(
     }
     let sheet = [0, 0, (w / scale) as i64, (h / scale) as i64];
     dimensions(sheet)?;
-    let mut work = Work::default();
     let mut ids = std::collections::BTreeSet::new();
     let mut output = Vec::with_capacity(symbols.len());
     for s in symbols {
@@ -188,7 +196,7 @@ pub fn inspect_composition(
         {
             return Err(invalid());
         }
-        output.push(s.inspect(sheet, surface, scale, &mut work)?);
+        output.push(s.inspect(sheet, surface, scale, work)?);
     }
     Ok(output)
 }
