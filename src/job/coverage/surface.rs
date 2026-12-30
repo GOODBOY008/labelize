@@ -147,7 +147,10 @@ pub struct SymbolEvidence {
     pub quiet_dots: Option<Rect>,
     pub clipped: bool,
     pub body_change: Option<DotChange>,
+    /// Foreground intruding on the available part of the quiet zone.
     pub quiet_change: Option<DotChange>,
+    /// Required margin dots outside the page. Excludes the body itself.
+    pub quiet_clipping: Option<DotChange>,
     pub caption_change: Option<DotChange>,
     pub uncertain: Option<DotChange>,
 }
@@ -205,6 +208,44 @@ fn sample(surface: &GrayImage, scale: u32, x: i64, y: i64) -> u8 {
     ((total + n / 2) / n) as u8
 }
 
+// Partition only at the sheet and body edges. A tiny page with a very
+// large required margin must not cause a pixel walk over empty space.
+fn clipped_margin(region: Rect, body: Rect, sheet: Rect) -> Option<DotChange> {
+    if region == body || intersect(region, sheet) == Some(region) {
+        return None;
+    }
+    let edges = |i: usize| {
+        let mut edges = [
+            region[i],
+            region[i + 2],
+            body[i],
+            body[i + 2],
+            sheet[i],
+            sheet[i + 2],
+        ];
+        edges.sort_unstable();
+        edges
+    };
+    let mut cut = Difference::default();
+    for x in edges(0).windows(2) {
+        for y in edges(1).windows(2) {
+            let (l, r, t, b) = (x[0], x[1], y[0], y[1]);
+            if l < r
+                && t < b
+                && contains(region, l, t)
+                && !contains(body, l, t)
+                && !contains(sheet, l, t)
+            {
+                let n = cut.count + area([l, t, r, b]);
+                cut.add(l, t);
+                cut.add(r - 1, b - 1);
+                cut.count = n;
+            }
+        }
+    }
+    DotChange::measured(cut)
+}
+
 impl SymbolIntent {
     fn inspect(
         &self,
@@ -242,15 +283,21 @@ impl SymbolIntent {
         if let Some([l, t, r, b]) = intersect(sheet, region) {
             for y in t..b {
                 for x in l..r {
+                    let module = self.body.ink(x, y);
+                    // Retail captions can occupy clear space between the
+                    // guard bars. Never exempt an actual bar under a caption.
+                    if !module && self.caption.as_ref().is_some_and(|c| c.ink(x, y)) {
+                        continue;
+                    }
                     let dot = sample(surface, scale, x, y);
                     let foreground = (dot < 128) != self.reversed;
                     if contains(bounds, x, y) {
-                        if self.body.ink(x, y) != foreground {
+                        if module != foreground {
                             changed.add(x, y);
                         } else if (16..240).contains(&dot) {
                             uncertain.add(x, y);
                         }
-                    } else if foreground && !self.caption.as_ref().is_some_and(|c| c.ink(x, y)) {
+                    } else if foreground {
                         margin.add(x, y);
                     }
                 }
@@ -288,6 +335,7 @@ impl SymbolIntent {
             clipped,
             body_change: DotChange::measured(changed),
             quiet_change: DotChange::measured(margin),
+            quiet_clipping: clipped_margin(region, bounds, sheet),
             caption_change: DotChange::measured(caption),
             uncertain: DotChange::measured(uncertain),
         })
