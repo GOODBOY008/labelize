@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.16.6] - 2026-12-30
+
+**Existing rendering calls need no changes.** Keep using the same Rust,
+CLI, `POST /convert`, Worker, WASM and Android interfaces. Existing
+templates still work without a companion file. The additions below are
+optional Rust APIs.
+
+### Write and inspect printer templates
+
+- [Write a ZPL template](docs/PRINT_TEMPLATES.md#keep-field-origins-when-exporting-a-design)
+  with inline fields, aligned text blocks, rotated content and separate
+  barcode captions. The writer preserves the existing marker format.
+- Use `PrintTemplate::bind` to locate each replacement in the original
+  template and in the filled job. A barcode and its caption can share a
+  design object while keeping separate field numbers. A standalone ZPL
+  file retains field order only.
+- Use `prepare_with_field_layout` to compare the printed area with a
+  design rectangle. A longer value can extend beyond its box and still
+  print intact. The existing quality report checks actual damage.
+- [Query the writer](docs/PRINT_TEMPLATES.md#query-the-native-writer)
+  for supported fonts, encodings, rotation, quiet zones, module widths
+  and media gaps. Structured media reasons let applications localize
+  warnings without interpreting the fallback text.
+
+### Compatibility checks
+
+The same 48 CLI and HTTP conversion cases produced matching page sizes,
+rendered pixels and decoded values on 1.16.5 and 1.16.6. The same Rust
+client rendered PNG and PDF on both versions, with both scans returning
+`A123`. Across two sets of shipping templates, WASM produced the same
+20 filled jobs and 40 PNGs.
+
+[GitHub release](https://github.com/GOODBOY008/labelize/releases/tag/v1.16.6)
+
 ## [1.16.5] - 2026-12-30
 
 **Existing rendering calls need no changes.** Keep using the same CLI,
