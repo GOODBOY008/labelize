@@ -90,16 +90,21 @@ def run(studio):
         sdk = [pkg for pkg in lock["package"] if pkg["name"] == "labelize"]
         if len(sdk) != 1 or "source" in sdk[0] or sdk[0]["version"] != version:
             raise RuntimeError("Unexpected registry or duplicate SDK in the test graph")
-        host = cargo("tree", "--locked", "-p", DAEMON, "--edges", "normal", "--prefix",
-                     "none", capture=True)
-        if any(line.startswith("labelize v") for line in host.splitlines()):
-            raise RuntimeError("The desktop host must use the isolated engine")
+        for consumer in (DAEMON, "labelize-printer", "labelize-printer-core", "labelize-printer-updater"):
+            host = cargo("tree", "--locked", "-p", consumer, "--edges", "normal", "--prefix",
+                         "none", capture=True)
+            if any(line.startswith("labelize v") for line in host.splitlines()):
+                raise RuntimeError(f"{consumer} must use the isolated engine")
         cargo("build", "--locked", "-p", ENGINE, "-p", DAEMON)
         runner = [sys.executable, str(Path(__file__).resolve()), "--engine-test", str(binary)]
         cargo("--config", 'target."cfg(all())".runner=' + json.dumps(runner, ensure_ascii=False),
               "test", "--locked", "-p", ENGINE, "--lib", "--tests")
         subprocess.run([sys.executable, "scripts/test/native-contract.py", "--decode",
                         "--bin-dir", binary, "--labelize", cli], cwd=project, env=env, check=True)
+        # Run the frozen templates from Labelize, independent of the pinned
+        # adapter's example exporter and test harness.
+        history = Path(__file__).with_name("studio_history.py")
+        subprocess.run([sys.executable, history, project, binary], cwd=project, env=env, check=True)
         print(f"Studio verified against {ROOT} ({version})", flush=True)
 
 

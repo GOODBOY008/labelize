@@ -90,8 +90,8 @@ jobs:
         id: studio
         run: |
           if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet HEAD^1 HEAD -- \
-            src tests testdata/quality e2e/job Cargo.toml Cargo.lock build.rs .cargo e2e/vector/requirements.txt \
-            .github/scripts/studio_contract.py .github/workflows/ci.yml; then
+            src tests testdata/quality testdata/templates e2e/job Cargo.toml Cargo.lock build.rs .cargo .gitattributes e2e/vector/requirements.txt \
+            .github/scripts/studio_contract.py .github/scripts/studio_history.py .github/workflows/ci.yml; then
             echo "required=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Check out the tested Studio adapter
@@ -100,7 +100,7 @@ jobs:
         with:
           repository: GOODBOY008/labelize-studio
           # Pin the reviewed adapter independently of the candidate SDK.
-          ref: da00ba71079a77d24f40da5a10c321d396eee11a
+          ref: c38f1c7c1c3cc2e6495cfbfd2bcf2bd7f91d4cab
           path: studio-source
           persist-credentials: false
       - uses: actions/setup-python@v7
@@ -117,6 +117,19 @@ jobs:
         run: |
           python -m pip install --only-binary=:all: -r e2e/vector/requirements.txt
           python .github/scripts/studio_contract.py studio-source
+      - name: Check the candidate engine with the released Studio host
+        if: steps.studio.outputs.required == 'true'
+        timeout-minutes: 5
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-time 60 \
+            -o studio.deb https://github.com/GOODBOY008/labelize-studio/releases/download/v0.6.1/labelize-studio_0.6.1_amd64.deb
+          echo 'b13b3ede6c1457015bb62024df12f7e4ed012f7cc6249abdfdd8d53b26c8982c  studio.deb' | sha256sum -c -
+          dpkg-deb -x studio.deb shipped
+          old="$(find shipped -type f -name labelize-printer-daemon -print -quit)"
+          test -n "$old"
+          python "$GITHUB_WORKSPACE/studio-source/scripts/engine/compatibility.py" \
+            --candidate "$GITHUB_WORKSPACE/target/debug/labelize-studio-engine" --bundled "$(dirname "$old")"
 
   vector-output:
     name: Vector PDF structure and visual regression

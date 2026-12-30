@@ -1,0 +1,104 @@
+{
+  "orders": {
+    "first": {
+      "order_no": "000123",
+      "product": "Thermal labels"
+    },
+    "second": {
+      "order_no": "SO-00042",
+      "product": "A\"B\\^~_{{braces}}"
+    }
+  },
+  "exports": {
+    "v0.6.1": {
+      "studio": "4d65e7cd52288647b01661c19b80e6714b51c17d",
+      "templates": {
+        "zpl": {
+          "file": "shared-zpl.tpl",
+          "sha256": "0418b96f2242f7d51a2a90e9664bccd4d59432dc7dc8a33d3c6cf234de9e9434",
+          "jobs": {
+            "first": "7f73bea1d8e9a9fafc2218bd9a10d02fa47244d83e8f6c0c70b3236253c2e452",
+            "second": "b93cb29b003df967bc27aa4685bc5e08eecb43b469d48236514964e1df602a0a"
+          }
+        },
+        "tspl": {
+          "file": "v0.6.1-tspl.tpl",
+          "sha256": "c9e691092a9eee883f143b7c79f8251de3fa70fc3b71f4a7da688eb758ec1d9f",
+          "jobs": {
+            "first": "d3256bfc668c2074beee35c8a974d514f6eba54ece4b570e8bc3665311157e69",
+            "second": "6e950f52ffe8ef1098c7bd2e4e22a544728a710b7f7bcd0ae906adafd8dcf10b"
+          }
+        },
+        "epl": {
+          "file": "v0.6.1-epl.tpl",
+          "sha256": "0442aa3fa64d5f5cecba33edad2d4ada4274b0e84f9900bc55f44c91faeda432",
+          "jobs": {
+            "first": "414652d4cf727f82b25e4950c55b2cd2b276d1c088b8b1ba84a60851a0673f22",
+            "second": "25256ea902c9a14002f76e7e57a090b1f655d98728f6f6b3dd3f38087c6bd6f2"
+          }
+        },
+        "cpcl": {
+          "file": "v0.6.1-cpcl.tpl",
+          "sha256": "47a6ce0d3ec007826379a80985b43b53a3c2d2ebd9bfb980fab73d82f74e2d63",
+          "jobs": {
+            "first": "cc02b1d1a9ba387f2646bf6ba8c87be5f03a71c872c1844fa39194c10ff5ca83",
+            "second": "5f12b82a8df2bb311e55d9f3e55645b29442368acf074d586a00e30db5524d6a"
+          }
+        },
+        "dpl": {
+          "file": "v0.6.1-dpl.tpl",
+          "sha256": "ce139dd78e42aeef66eaf1df5d9faaa2b993a25c0ba39c5431540c2f088d5fa6",
+          "jobs": {
+            "first": "ceda86ec6205a99f90bc72af93dc480f132c83c8fd7ad2287caffbe33b6aee0a",
+            "second": "6c511ef2dbcc7adb6d01f2e544f9844ffc1a0bf45e74d19e2c66147aeca11754"
+          }
+        }
+      }
+    },
+    "7738648": {
+      "studio": "773864807553f70583c799c880f69248692c42fe",
+      "templates": {
+        "zpl": {
+          "file": "shared-zpl.tpl",
+          "sha256": "0418b96f2242f7d51a2a90e9664bccd4d59432dc7dc8a33d3c6cf234de9e9434",
+          "jobs": {
+            "first": "7f73bea1d8e9a9fafc2218bd9a10d02fa47244d83e8f6c0c70b3236253c2e452",
+            "second": "b93cb29b003df967bc27aa4685bc5e08eecb43b469d48236514964e1df602a0a"
+          }
+        },
+        "tspl": {
+          "file": "7738648-tspl.tpl",
+          "sha256": "e7322bada48c8b2d0b8b74dafa01789b2e773dd39186e6ad9382975f8917273b",
+          "jobs": {
+            "first": "df34d167d4612cf9aae10e1d1b9edad9d998d7c158d7058a5ac18bfd7ae81208",
+            "second": "b648d94a0697b5adcaed215f47f789cf7bf873836d50f8089f8ce3819ec42c78"
+          }
+        },
+        "epl": {
+          "file": "7738648-epl.tpl",
+          "sha256": "06ef2cc77100b774cde8d20c11186d6b5a789796297219b280164cdccc2539d2",
+          "jobs": {
+            "first": "3ab5396021b0cf4160987b0492305de03bbf90fe5401fa6720d56b5a92a93cbd",
+            "second": "319195b4ceb39ece3755ba6b0500c16a38a45fdfb4be1758fe26e64a8e80574b"
+          }
+        },
+        "cpcl": {
+          "file": "7738648-cpcl.tpl",
+          "sha256": "5c9fddddb3b3aa46f8185eb8acbc1629d867a744228f1e7e5b0374c938602892",
+          "jobs": {
+            "first": "39ee8297e69a1063a6233b68043c9a761bac9e1bf45d02206e4fe0adcc199ee1",
+            "second": "f531b67c443afcd7b5a5ebb5b8cde284b91705b2855bab6326f62e0c2d423290"
+          }
+        },
+        "dpl": {
+          "file": "7738648-dpl.tpl",
+          "sha256": "452d63fe1921e3d24f08a3a4c63ba98b31e609a7ad0092ccfaa9af5ad903fea3",
+          "jobs": {
+            "first": "5d6bfc456f8cbe046d95550f54f9483929f23e02a04f124627c1381348e6304a",
+            "second": "1fecc5ae8015eb989212a9554047cf5e3d30e948496cc585679af617c20d6839"
+          }
+        }
+      }
+    }
+  }
+}

@@ -44,3 +44,20 @@ cargo test --locked --features cli,vector --test e2e_templates
 ```
 
 For downstream integration examples, see the [printer template guide](../../docs/PRINT_TEMPLATES.md).
+
+## Archived shipping templates
+
+[The history manifest](history/manifest.json) records the ten exact exports
+and the two orders from Studio [v0.6.1](https://github.com/GOODBOY008/labelize-studio/tree/4d65e7cd52288647b01661c19b80e6714b51c17d/examples/print-templates)
+and [7738648](https://github.com/GOODBOY008/labelize-studio/tree/773864807553f70583c799c880f69248692c42fe/examples/print-templates).
+Both revisions have identical ZPL bytes. They share one file in `history/`.
+The template license above also applies to these exports. The expected
+filled-job hashes were captured before adding field origins. Avoid converting
+line endings or regenerating the archives with a new template writer.
+
+For each template, the required Studio check binds both records using the old
+and new operations, verifies the hashes, renders in raster and vector mode
+and checks both symbols. The second CPCL order has six dots of ink in the
+QR margin at x [568,570), y [126,129). Both symbols still decode. Historical
+EPL media warnings also remain visible. Changing a threshold or accepting an
+additional warning requires a review of the original bytes and printed ink.
