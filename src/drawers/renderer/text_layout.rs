@@ -644,10 +644,11 @@ impl ResidentMetrics {
         //      instead of being pushed down by the TTF ascender gap.
         // The shift is computed from the actual 'H' glyph bounds at the ORIGINAL scale so that
         // it remains correct for any font size or magnification.
-        let subst = SubstMetrics {
+        let mut subst = SubstMetrics {
             f0,
             fixed_pitch,
             left_align_ink: face == FontFace::BitmapBold,
+            cell_offset: (0., 0.),
             ocr_body: if face == text.font.face && text.flow.cell.is_some_and(|c| c.uppercase_ocr) {
                 text.font.width as f32
             } else {
@@ -708,7 +709,30 @@ impl ResidentMetrics {
             };
             scale.y = cell.cap_height / cap;
             let ascent = cell.baseline;
-            let bitmap_y_shift = f64::from((ascent - font.as_scaled(scale).ascent()).round());
+            let baseline_shift = ascent - font.as_scaled(scale).ascent();
+            let bitmap_y_shift = f64::from(baseline_shift.round());
+            if face == FontFace::BitmapMono && subst.adv_mult == 1. {
+                // The six-dot matrix advances by the whole cell. Its ink
+                // occupies the first five dots, with the gap on the right.
+                // Keep the cap on the dot grid even at unit magnification.
+                // A plain reverse-running line anchored at its far edge
+                // counts the origin dot. Typeset and block anchors already
+                // specify the pen. Right justification moves the page X
+                // anchor only, so vertical text still counts that dot.
+                let far_edge = !text.position.calculate_from_bottom
+                    && text.block.is_none()
+                    && text.flow.direction == TextDirection::Horizontal
+                    && match text.font.orientation {
+                        FieldOrientation::Rotated180 => text.alignment != FieldAlignment::Right,
+                        FieldOrientation::Rotated270 => true,
+                        _ => false,
+                    };
+                let half_gap = text.font.width as f32 / 12.;
+                subst.cell_offset = (
+                    if far_edge { 1. - half_gap } else { -half_gap },
+                    baseline_shift - baseline_shift.round(),
+                );
+            }
             return Self {
                 face,
                 scale,

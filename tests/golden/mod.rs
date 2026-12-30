@@ -76,11 +76,14 @@ impl Case {
                 // shifts inverted labels by one column and two rows.
                 let (w, h) = render_helpers::LABELARY_LABEL_SIZE_IN;
                 let opts = render_helpers::default_options();
-                let text = std::str::from_utf8(source).expect("ZPL text fixture");
-                if let Some(png) = labelary_client::labelary_render(text, opts.dpmm as u8, w, h) {
-                    eprintln!("[bootstrap] {name}: Labelary");
-                    return labelary_client::pad_png_to_size(&png, 813, 1626);
-                }
+                let png = labelary_client::labelary_bytes(source, opts.dpmm as u8, w, h)
+                    .unwrap_or_else(|| {
+                        panic!("{name}: missing Labelary capture, cannot bootstrap ZPL")
+                    });
+                let image = image::load_from_memory(&png).expect("decode Labelary response");
+                assert_eq!((image.width(), image.height()), (813, 1626), "{name}");
+                eprintln!("[bootstrap] {name}: Labelary");
+                return png;
             }
             Language::Dpl if self.evolabel() => {
                 return language_goldens::bootstrap_evolabel_dpl(name, source)
@@ -147,6 +150,6 @@ impl Case {
     }
 
     pub fn can_update(&self) -> bool {
-        !self.fixed && self.limit.is_some()
+        self.language != Language::Zpl && !self.fixed && self.limit.is_some()
     }
 }

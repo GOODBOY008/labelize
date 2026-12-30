@@ -82,6 +82,7 @@ fn header_dpmm(dpi: f64) -> f64 {
 /// Settings that survive a label boundary within the current job.
 #[derive(Clone)]
 struct Persistent {
+    clock: super::clock::Clock,
     width_mm: Option<f64>,
     width_changed: bool,
     shift: (i32, i32),
@@ -263,6 +264,7 @@ impl CpclParser {
         let mut lines = CpclLines::new(cpcl_data);
         let mut labels = Vec::new();
         let mut settings = Persistent {
+            clock: super::clock::Clock(trace.timestamp()),
             width_mm: None,
             width_changed: false,
             shift: (0, 0),
@@ -363,6 +365,7 @@ impl CpclParser {
                     artwork::image_mode(&mut next, args.trim());
                 }
                 if utility.eq_ignore_ascii_case("U1") {
+                    next.settings.clock.set(cmd, args);
                     next.layout_setting(
                         &cmd.to_ascii_uppercase(),
                         &args.split_whitespace().collect::<Vec<_>>(),
@@ -379,11 +382,18 @@ impl CpclParser {
 
             // The trimmed whitespace is valid UTF-8. Align the raw view so
             // TEXT can decode its original bytes after the ASCII command.
+            if s.height_raw.is_none() {
+                let (command, args) = next_token(line);
+                s.settings.clock.set(command, args);
+            }
             let raw = &raw[text.len() - line.len()..];
-            let expanded = lines.coordinates.expand(raw);
-            let line = match &expanded {
-                std::borrow::Cow::Borrowed(_) => std::borrow::Cow::Borrowed(line),
-                std::borrow::Cow::Owned(bytes) => String::from_utf8_lossy(bytes),
+            let dated = s.settings.clock.expand(raw);
+            let expanded = lines.coordinates.expand(&dated);
+            let line = match (&dated, &expanded) {
+                (std::borrow::Cow::Borrowed(_), std::borrow::Cow::Borrowed(_)) => {
+                    std::borrow::Cow::Borrowed(line)
+                }
+                _ => String::from_utf8_lossy(&expanded),
             };
             let before = s.elements.len();
             match parse_line(s, &line, &expanded, &mut lines) {
@@ -1055,9 +1065,10 @@ fn parse_multiline(s: &mut CpclSession, rest: &str, lines: &mut CpclLines) -> Re
             return Ok(Flow::Continue);
         }
         if !raw.is_empty() {
+            let row_bytes = s.settings.clock.expand(raw);
             let data = s
                 .encoding
-                .decode(raw)
+                .decode(&row_bytes)
                 .map_err(|e| format!("MULTILINE row {}: {e}", row + 1))?;
             let dy = pitch_dots.saturating_mul(row);
             if grouped {
@@ -1182,7 +1193,7 @@ fn parse_2d_pdf417(
         }
     }
 
-    let raw = collect_until(lines, "ENDPDF")?;
+    let raw = collect_until(lines, "ENDPDF", &s.settings.clock)?;
     // Zero element pitch suppresses printing. Its data still ends at ENDPDF.
     if raw.is_empty() || barcode.module_width == 0 || barcode.row_height == 0 {
         return Ok(Flow::Continue);
@@ -1214,7 +1225,7 @@ fn parse_2d_qr(
         // either way (model 1 is legacy and physically near-identical).
     }
 
-    let raw = collect_until(lines, "ENDQR")?;
+    let raw = collect_until(lines, "ENDQR", &s.settings.clock)?;
     if raw.is_empty() || magnification == 0 {
         return Ok(Flow::Continue);
     }
@@ -1261,7 +1272,10 @@ fn parse_2d_maxicode(
             "POST" => postal = value.to_string(),
             "CC" => country = value.to_string(),
             "SC" => class = value.to_string(),
-            "MSG" => secondary = value.to_string(),
+            "MSG" => {
+                let bytes = s.settings.clock.expand(value.as_bytes());
+                secondary = String::from_utf8_lossy(&bytes).into_owned();
+            }
             "UPS5" if value.trim() == "1" => {
                 return Err(
                     "CPCL MAXICODE UPS5 structured carrier messages are not supported".to_string(),
@@ -1330,7 +1344,7 @@ fn parse_2d_aztec(
         }
     }
 
-    let data = collect_until(lines, "ENDAZTEC")?;
+    let data = collect_until(lines, "ENDAZTEC", &s.settings.clock)?;
     if data.is_empty() {
         return Ok(Flow::Continue);
     }
@@ -1697,14 +1711,18 @@ fn parse_line_graphic(s: &mut CpclSession, args: &[&str], inverse: bool) -> Resu
     }
 }
 
-fn collect_until(lines: &mut CpclLines, end_tag: &'static str) -> Result<Vec<u8>, String> {
+fn collect_until(
+    lines: &mut CpclLines,
+    end_tag: &'static str,
+    clock: &super::clock::Clock,
+) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     while let Some(raw) = lines.next_line_bytes() {
         if raw.trim_ascii().eq_ignore_ascii_case(end_tag.as_bytes()) {
             out.pop(); // The last record's line ending separates it from the end tag.
             return Ok(out);
         }
-        out.extend_from_slice(raw);
+        out.extend_from_slice(&clock.expand(raw));
         out.push(b'\n');
     }
     lines.missing = Some(end_tag);

@@ -307,7 +307,9 @@ impl PreparedJob {
 // misinterpret embedded images, custom command delimiters and stored formats.
 #[derive(Default)]
 pub(crate) struct PageTrace {
-    batch: Option<Batch>,
+    pub batch: Option<Batch>,
+    /// Set-specific printer fields. Identical copies within a set still share one IR.
+    pub additional_sets: Vec<LabelInfo>,
     pub source_bytes: Option<Range<usize>>,
     /// One-based printable format for parsers with an explicit print plan.
     pub format: usize,
@@ -345,6 +347,10 @@ impl Trace {
             enabled: true,
             ..Self::default()
         }
+    }
+    /// Freeze a single virtual time for all fields in a printer stream.
+    pub fn timestamp(&self) -> chrono::NaiveDateTime {
+        self.clock.unwrap_or_else(chrono::Utc::now).naive_utc()
     }
     pub fn page(&mut self, index: usize) -> &mut PageTrace {
         if self.pages.len() <= index {
@@ -525,6 +531,7 @@ fn prepare_traced(
             })?);
     }
     let policy = ParsePolicy {
+        zpl_fields: crate::ZplFieldMode::Printer,
         max_labels: Some(limits.pages.min(hard.pages)),
         require_complete: options.framing.requires_complete(language),
         epl_origin: if options.media == MediaPolicy::Compatible {
@@ -612,8 +619,17 @@ fn prepare_traced(
             diagnostic.page = page.number;
         }
         pages.push(page);
+        let mut sets = meta.additional_sets.into_iter();
         for copy in 2..=repeat {
             let mut next = pages.last().unwrap().clone();
+            if (copy - 1) % batch.copies_per_set == 0
+                && let Some(mut set) = sets.next()
+            {
+                if options.media == MediaPolicy::Fixed {
+                    set.print_width = 0;
+                }
+                next.label = Arc::new(set);
+            }
             next.copy = copy;
             next.number = pages.len() + 1;
             for diagnostic in &mut next.diagnostics {

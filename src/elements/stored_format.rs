@@ -57,7 +57,7 @@ pub struct RecalledField {
     pub data_bytes: Option<Vec<u8>>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct RecalledFormat {
     pub inverted: bool,
     pub mirrored: Option<bool>,
@@ -93,16 +93,20 @@ impl RecalledFormat {
                 if let Some(indices) = self.field_refs.remove(&rfd.number) {
                     for idx in indices {
                         if let LabelElement::RecalledField(ref mut rf) = self.elements[idx] {
-                            if rfd.sequence.is_some() {
+                            // An empty placeholder can supply formatting for a value.
+                            // Replacing a value also replaces its expansion rules.
+                            let replace = rf.data_bytes.is_some();
+                            if replace || rfd.sequence.is_some() {
                                 rf.stored.field.sequence = rfd.sequence.clone();
                             }
-                            if rfd.reference_delimiter.is_some() {
+                            if replace || rfd.reference_delimiter.is_some() {
                                 rf.stored.field.reference_delimiter = rfd.reference_delimiter;
                             }
-                            if rfd.clock_indicators[0].is_some() {
+                            if replace || rfd.clock_indicators[0].is_some() {
                                 rf.stored.field.clock_indicators = rfd.clock_indicators;
                             }
-                            rf.stored.field.variable |= rfd.variable;
+                            rf.stored.field.variable =
+                                rfd.variable || (!replace && rf.stored.field.variable);
                             rf.data = rfd.data.clone();
                             rf.data_bytes = rfd.data_bytes.clone();
                         }

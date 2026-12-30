@@ -4,6 +4,31 @@ use std::path::Path;
 
 /// Maximum percent difference from each committed independent reference.
 pub const FIXED_REFERENCES: &[(&str, &str, f64)] = &[
+    // Direct ^A@ request. Keep the separate ^A0 fallback gate at 0.5%.
+    ("zpl", "zpl_named_font", 1.17979),
+    // Labelary rendered the original ZPL. Rounding up to 0.00001% on the
+    // 813 × 1626 canvas leaves less than one extra pixel. The same tests
+    // separately require an exact match with the original literal controls.
+    ("zpl", "zpl_syntax_charset", 0.20001),
+    ("zpl", "zpl_syntax_clock", 1.78481),
+    ("zpl", "zpl_syntax_fields", 0.28428),
+    ("zpl", "zpl_syntax_inline", 0.38406),
+    ("zpl", "zpl_syntax_lookup", 0.24192),
+    ("zpl", "zpl_syntax_recall", 1.81045),
+    ("zpl", "zpl_syntax_replace", 0.66252),
+    // Indirect comparisons. Labelary rendered hand-written ZPL equivalents.
+    // The same tests also require exact native controls for all four languages.
+    ("epl", "epl_syntax_answers", 0.35657),
+    ("epl", "epl_syntax_batch", 0.5046),
+    ("epl", "epl_syntax_clock", 0.63291),
+    ("epl", "epl_syntax_codes", 0.33883),
+    ("epl", "epl_syntax_items", 0.51999),
+    ("epl", "epl_syntax_literals", 0.32586),
+    ("epl", "epl_syntax_numbers", 0.55548),
+    ("epl", "epl_syntax_recall", 0.36522),
+    ("tspl", "tspl_syntax_clock", 1.71993),
+    ("cpcl", "cpcl_syntax_clock", 1.46963),
+    ("dpl", "dpl_syntax_clock", 0.45),
     // Fixed references with a zero tolerance must match every pixel.
     ("cpcl", "cpcl_layout_axes", 0.0),
     ("cpcl", "cpcl_layout_bytes", 0.0),

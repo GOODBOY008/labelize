@@ -10,11 +10,19 @@ pub(super) struct FieldSources {
     // Element slots before ^FN binding and copy expansion. Binding updates
     // an existing slot, so an omitted element has a source even without ink.
     pub pdf417: HashMap<usize, Range<usize>>,
+    // Ordered, zero-based slots of direct and recalled barcode fields.
+    pub symbols: Vec<(usize, Range<usize>)>,
     pub image_loss: Vec<BarcodeOmission>,
 }
 
 impl FieldSources {
     pub fn append(&mut self, other: &Self, offset: usize) {
+        self.symbols.extend(
+            other
+                .symbols
+                .iter()
+                .map(|(slot, range)| (offset + slot, range.clone())),
+        );
         self.pdf417.extend(
             other
                 .pdf417

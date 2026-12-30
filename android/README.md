@@ -45,6 +45,11 @@ See the root README's *Use from Android* section for the full API.
 
 `renderOutputWithTextOptions` accepts the same arguments as `renderOutput`
 plus a final `TextOptions` object. Existing methods retain printer mode.
+For a local comparison with Labelary, use the overload with
+`zplFields = "labelary"` after `textOptions`. This can omit a barcode when
+its value precedes the recall. Omit the parameter or pass `"printer"` to
+use the last supplied value for the whole label.
+
 Use `TextOptions(textMode = "unicode")` for built-in font fallback in any
 of the five printer languages. To add an app asset, pass its bytes to
 an instance of `FontRegistry`.

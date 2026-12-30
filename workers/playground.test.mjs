@@ -54,7 +54,7 @@ function harness({ width = 813, height = 1626, lang = 'zpl', dpmm = 8, fetch, re
     fmtSel: element(lang), dpmmSel: element(String(dpmm)), widthInput: element('101.6'), heightInput: element('152.4'), sizeUnit: element('mm'),
     outputMode: element('raster'), outputScale: element('1'), allPdfPages: { checked: false },
     sizePreset: element('4x6'), input: element('existing code'), aaChk: { ...element(), checked: false },
-    textMode: element('printer'), textLocale: element(), customLocale: element(), localeError: element(),
+    textMode: element('printer'), zplFields: element('printer'), textLocale: element(), customLocale: element(), localeError: element(),
     strictGlyphs: { ...element(), checked: false }, store: new Map(),
     fmtUserTouched: true, autoLoaded: null,
     document: { getElementById: id => id === 'img2code-btn' ? button : fileInput,
@@ -272,6 +272,23 @@ test('Unicode settings follow PNG/PDF requests and shared links, independently o
   shareBtn.listeners.click();
   const legacy = context.location.hash;
   assert.doesNotMatch(legacy, /text_mode|locale|strict_glyphs/);
+  assert.doesNotMatch(legacy, /zpl_fields/);
+  context.zplFields.value = 'labelary';
+  context.zplFields.listeners.change();
+  assert.equal(query().get('zpl_fields'), 'labelary');
+  assert.equal(query('pdf').get('zpl_fields'), 'labelary');
+  shareBtn.listeners.click();
+  const comparison = context.location.hash;
+  assert.match(comparison, /zpl_fields=labelary/);
+  context.fmtSel.value = 'epl';
+  assert.equal(query().has('zpl_fields'), false);
+  context.location.hash = legacy;
+  assert.equal(context.loadFromHash(), true);
+  assert.equal(context.zplFields.value, 'printer');
+  context.location.hash = comparison;
+  assert.equal(context.loadFromHash(), true);
+  assert.equal(context.zplFields.value, 'labelary');
+  context.zplFields.value = 'printer';
   textMode.value = 'unicode';
   textMode.listeners.change();
   assert.equal(context.rendered, true);

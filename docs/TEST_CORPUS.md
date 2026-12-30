@@ -7,6 +7,7 @@ fixtures, external reference images and renderer baselines. Test execution and
 reference-update rules live in [Testing](TESTING.md).
 
 - [Independent page and drawing references](#independent-page-and-drawing-references) cover all five languages.
+- [Forms and clock fields](#forms-and-clock-fields) compare 19 pages with Labelary and check fixed data separately.
 - [Layout and transform fixtures](#layout-and-transform-fixtures) cover origins, coordinate reuse, rotation and reflection.
 - [Graphics and image fixtures](#graphics-and-image-fixtures) cover drawing commands, binary framing, composition and repeated artwork.
 - [Text and font fixtures](#text-and-font-fixtures) cover field geometry, text bytes and search order.
@@ -14,7 +15,12 @@ reference-update rules live in [Testing](TESTING.md).
 - [TSPL](#tspl): real input sources and reference capture provenance.
 - [CPCL and DPL](#cpcl-and-dpl): vendor examples, manual samples and payload tests.
 
-Specialized fixtures keep their provenance beside the data:
+The [Labelary audit](../testdata/labelary/README.md) covers the original
+requests for both forward ZPL suites. SHA-256 checks bind each input to its PNG.
+The [cross-language report](../testdata/labelary/comparisons/README.md)
+compares every golden page with Labelary. For other printer languages
+it identifies the equivalent ZPL and preserves the native regression test.
+Specialized fixtures keep their provenance beside the data.
 [Labelary international text](../testdata/labelary_i18n/README.md),
 [reverse encoding](../testdata/reverse/README.md),
 [vector output](../testdata/vector/README.md), and
@@ -24,11 +30,14 @@ Specialized fixtures keep their provenance beside the data:
 
 The five jobs in [testdata/page-order](../testdata/page-order/) print the same
 two 64×40-dot pages at 8 dpmm. The first has an upper-left corner mark and a
-detached bar. The second moves the marks across the label. Two hand-specified
-sets of rectangles produce the expected PNGs. `e2e_page_order` checks language
-detection, page count, print order, and every pixel in the original and
-formatted jobs. Regenerate the page references with
-`python3 testdata/page-order/generate_references.py` (Pillow).
+detached bar. The second moves the marks across the label. Labelary rendered
+[the two ZPL pages](../testdata/page-order/two_pages.zpl) at 8 dpmm and
+0.317 × 0.2 inches, using page indices 0 and 1. The other four languages
+share these marks as an indirect ZPL comparison. The `e2e_page_order` test
+checks detection, page count, order, and every pixel in the original and
+formatted jobs. Independently verify both captures against the exact
+rectangle coordinates with `python3 testdata/page-order/generate_references.py`
+(Pillow).
 
 The six single-label references below run through both `e2e_golden` and
 `e2e_diff_report`. Tests require the committed inputs and PNGs, compare exact
@@ -67,6 +76,49 @@ curl --fail --silent --show-error -H 'Accept: image/png' \
   https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/ \
   -o "/tmp/${name}.png"
 ```
+
+## Forms and clock fields
+
+The [unit report](../testdata/diffs/unit/README.md#zpl) compares all seven
+`zpl_syntax_*` jobs directly with Labelary. Each PNG in [unit](../testdata/unit/)
+is the response to the original ZPL beside it. The [capture manifest](../testdata/syntax-display/labelary/manifest.json)
+pins the original and expanded inputs and both sets of responses. All seven
+original jobs have visible differences. Four also differ from their own
+expanded versions in Labelary. See the [masks and interpretation notes](../testdata/syntax-display/README.md#labelary-comparison).
+
+The [numbered-field goldens](../tests/common/zpl_field_goldens.rs) check the
+optional Labelary preview against those **same four original PNGs**. Four
+explicit-field probes reproduce the captured pixels. Four portable rewrites
+have separate Labelary responses and must preserve the native print output
+in both modes. A reversed pair of `^FN2` assignments tests which value
+appears in the template and which one prints at the origin.
+Eight more captures test font A with `^FO` and `^FT` at nine
+magnifications and four orientations. The [field manifest](../testdata/syntax-display/fields/manifest.json)
+pins these inputs, responses and the JSON field traces.
+
+The 11 EPL, TSPL, CPCL and DPL jobs have [hand-written ZPL equivalents](../testdata/syntax-display/zpl-controls/).
+The [Labelary API](https://labelary.com/service.html) renders those ZPL jobs
+for **indirect** visual comparisons. Each preserves the field values,
+barcode content and page size. Resident font shapes and character advances
+vary. Both pages of `epl_syntax_batch` have their own capture.
+
+All 18 jobs also have [native literal controls](../testdata/syntax-display/controls/).
+Labelize `35c0a48` rendered the explicit values, positions and page breaks
+at 8 dpmm. These [local PNGs](../testdata/syntax-display/local/) require
+exact dimensions and pixels across 19 pages. Tests check declared sets,
+byte preservation, scans and searchable PDF text. No physical printer was
+used. The [Labelary field matrix](../testdata/syntax-display/README.md#field-matrix)
+compares 840 original ZPL and 276 EPL combinations with 1,049 captures,
+including 140 extra literal ZPL jobs. The offline [native checks](../testdata/syntax-display/check_matrix.py)
+compare the same 1,116 jobs with their fixed values.
+
+| Language | Reference for the expected field data |
+| --- | --- |
+| ZPL | Seven jobs exercise [field numbers](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-fn.html), [stored formats](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-df.html), [recall](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-xf.html), clocks and [print quantity](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-pq.html). |
+| EPL | Eight jobs cover forms, prompts, counters, layouts, literal fragments and print batches. [Zebra EPL guide, pp. 46–49, 85, 100–104, 135–136, 145–147, 164 and 172](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/epl2-pm-en.pdf#page=46) |
+| TSPL | The clock register job combines assigned dates, quoted text and weekday numbers. [TSC manual, pp. 349–352](https://fs.tscprinters.com/system/files/31-0000001-00_tspl_tspl2_programming_3_0.pdf#page=349) |
+| CPCL | A utility command sets the clock for text, multiline blocks and barcodes. [Zebra CPCL guide, pp. 250, 281–282](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/cpcl-link-os-pg-en.pdf#page=250) |
+| DPL | The job uses raw STX markers and a one-month adjustment across February. [Class Series 2 manual, pp. 17, 137–138 and 143–145](https://www.id-integration.net/docs/Datamax/Datamax_Programming_CL2_88-2341-01_L.pdf#page=137) |
 
 ## Layout and transform fixtures
 

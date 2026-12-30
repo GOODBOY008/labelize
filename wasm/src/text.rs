@@ -10,6 +10,8 @@ export type FontFamily = "sans" | "cjk" | "arabic";
 export interface TextOptions {
     textMode?: "printer" | "unicode";
     eplOrigin?: "legacy" | "centered";
+    /** Local preview only. Command order can change barcode content. */
+    zplFields?: "printer" | "labelary";
     locale?: string;
     strictGlyphs?: boolean;
     /** Printer mode only uses untagged defaults for explicitly requested families. */
@@ -124,16 +126,25 @@ fn property(value: &JsValue, key: &str) -> Result<JsValue, String> {
     Reflect::get(value, &JsValue::from_str(key)).map_err(|_| format!("1:invalid {key}"))
 }
 
-pub fn epl_origin(value: &JsTextOptions) -> Result<labelize::EplOrigin, String> {
+pub fn input_options(value: &JsTextOptions) -> Result<labelize::InputOptions, String> {
+    let mut input = labelize::InputOptions::default();
     let origin = property(value, "eplOrigin")?;
-    if origin.is_undefined() {
-        return Ok(labelize::EplOrigin::Legacy);
+    if !origin.is_undefined() {
+        input.epl_origin = origin
+            .as_string()
+            .ok_or_else(|| "1:eplOrigin must be a string".to_owned())?
+            .parse()
+            .map_err(invalid)?;
     }
-    origin
-        .as_string()
-        .ok_or_else(|| "1:eplOrigin must be a string".to_owned())?
-        .parse()
-        .map_err(invalid)
+    let fields = property(value, "zplFields")?;
+    if !fields.is_undefined() {
+        input.zpl_fields = fields
+            .as_string()
+            .ok_or_else(|| "1:zplFields must be a string".to_owned())?
+            .parse()
+            .map_err(invalid)?;
+    }
+    Ok(input)
 }
 
 pub fn options(value: &JsTextOptions) -> Result<labelize::TextOptions, String> {

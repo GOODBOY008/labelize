@@ -115,6 +115,10 @@ fn explicit_device_origin_is_independent_of_stock_and_trace_collection() {
         ("q384\n", 10, 58),
         ("q384\nR12,0\n", 22, 22),
         ("R12,0\nq384\n", 22, 58),
+        // A stored width only takes effect on recall. Legacy placement
+        // retains the margin even when q comes from a form.
+        ("R12,0\nFS\"Stock\"\nq384\nFE\n", 22, 22),
+        ("R12,0\nFS\"Stock\"\nq384\nFE\nFR\"Stock\"\n", 22, 58),
         ("q383\n", 10, 58),
         ("q560\n", 10, 10),
         ("Q256,24\n", 10, 10),

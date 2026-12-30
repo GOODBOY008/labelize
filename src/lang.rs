@@ -39,6 +39,46 @@ impl std::str::FromStr for EplOrigin {
     }
 }
 
+/// Language-specific choices for a file conversion. Defaults preserve the
+/// ordinary PNG and PDF APIs. Only the detected language's option applies.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct InputOptions {
+    pub epl_origin: EplOrigin,
+    pub zpl_fields: crate::ZplFieldMode,
+}
+
+impl InputOptions {
+    pub fn new(epl_origin: EplOrigin, zpl_fields: crate::ZplFieldMode) -> Self {
+        Self {
+            epl_origin,
+            zpl_fields,
+        }
+    }
+
+    /// Parse with the same rules used by [PNG](Self::render_png) and
+    /// [PDF](Self::render_pdf) conversion.
+    pub fn parse_labels(
+        self,
+        language: Language,
+        bytes: &[u8],
+        dpmm: i32,
+        text: crate::TextOptions,
+    ) -> Result<Vec<LabelInfo>, LabelizeError> {
+        language.parse_with_policy(
+            bytes,
+            dpmm,
+            text,
+            ParsePolicy {
+                epl_origin: self.epl_origin,
+                zpl_fields: self.zpl_fields,
+                ..Default::default()
+            },
+            &mut crate::job::Trace::default(),
+        )
+    }
+}
+
 /// A label printer language the engine understands.
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
@@ -122,6 +162,7 @@ impl Language {
             text,
             ParsePolicy {
                 epl_origin: EplOrigin::Centered,
+                zpl_fields: crate::ZplFieldMode::Printer,
                 require_complete: true,
                 use_declared_dimensions: true,
                 ignore_invalid_media: false,
@@ -149,15 +190,17 @@ impl Language {
         trace: &mut crate::job::Trace,
     ) -> Result<Vec<LabelInfo>, LabelizeError> {
         match self {
-            Language::Zpl => ZplParser::with_dpmm_and_text_options(dpmm, text).parse_traced(
-                bytes,
-                ZplParseOptions {
-                    use_declared_dimensions: policy.use_declared_dimensions,
-                    max_labels: policy.max_labels,
-                    require_complete_formats: policy.require_complete,
-                },
-                trace,
-            ),
+            Language::Zpl => ZplParser::with_dpmm_and_text_options(dpmm, text)
+                .with_field_mode(policy.zpl_fields)
+                .parse_traced(
+                    bytes,
+                    ZplParseOptions {
+                        use_declared_dimensions: policy.use_declared_dimensions,
+                        max_labels: policy.max_labels,
+                        require_complete_formats: policy.require_complete,
+                    },
+                    trace,
+                ),
             Language::Epl => EplParser::new().parse_with_policy(bytes, dpmm, policy, trace),
             Language::Tspl => TsplParser::with_dpmm(dpmm).parse_with_policy(bytes, policy, trace),
             Language::Cpcl => CpclParser::with_dpmm(dpmm).parse_with_policy(bytes, policy, trace),
@@ -283,16 +326,7 @@ pub fn parse_labels_with_origin(
     text: crate::TextOptions,
     epl_origin: EplOrigin,
 ) -> Result<Vec<LabelInfo>, LabelizeError> {
-    language.parse_with_policy(
-        bytes,
-        dpmm,
-        text,
-        ParsePolicy {
-            epl_origin,
-            ..Default::default()
-        },
-        &mut crate::job::Trace::default(),
-    )
+    InputOptions::new(epl_origin, Default::default()).parse_labels(language, bytes, dpmm, text)
 }
 
 /// Guess the language of `bytes` from its shape.
@@ -315,7 +349,7 @@ pub fn detect_language(bytes: &[u8]) -> Language {
     }
 
     let text = String::from_utf8_lossy(bytes);
-    for line in text.lines() {
+    for line in text.split(['\n', '\r']) {
         let line = line.trim();
         if line.is_empty() {
             continue;
@@ -369,7 +403,7 @@ fn looks_like_epl_line(line: &str) -> bool {
         2 => {
             matches!(
                 command.as_str(),
-                "GW" | "GG" | "GM" | "GK" | "LO" | "LE" | "LW" | "LS"
+                "FS" | "FR" | "FK" | "PA" | "GW" | "GG" | "GM" | "GK" | "LO" | "LE" | "LW" | "LS"
             ) && starts_parameter(rest)
         }
         _ => false,

@@ -34,6 +34,38 @@ fn modes() -> impl Iterator<Item = OutputMode> {
 }
 
 #[test]
+fn recalled_barcodes_keep_their_definition_spans_on_each_copy() {
+    let zpl = "^XA^DFR:ITEM.ZPL^FS^FO12,20^A0N,20,20^FN9^FS\
+               ^FO60,60^BY2^BCN,40,N,N,N^FN1^FS^XZ\
+               ^XA^FN1^FDABC123^FS^XFR:ITEM.ZPL^FS\
+               ^FO80,60^GB30,40,30^FS^PQ2^XZ";
+    let epl = "FS\"Item\"\nV00,10,N,\"SKU\"\nB60,60,0,1,2,4,40,N,V00\nFE\n\
+               N\nB20,20,0,1,2,4,40,N,\"CLEARED\"\nN\n\
+               FR\"Item\"\n?\nABC123\nLO80,60,30,40\nP2\n";
+    for mode in modes() {
+        for (lang, program, command) in [
+            (Language::Zpl, zpl, "^BCN,40,N,N,N^FN1^FS"),
+            (Language::Epl, epl, "B60,60,0,1,2,4,40,N,V00"),
+        ] {
+            let q = report(program, lang, 8, mode, 1.);
+            assert_eq!(q.damaged_barcodes, 2, "{q:?}");
+            assert_eq!(q.pages.len(), 2);
+            for page in q.pages {
+                let QualityFinding::BarcodeOccluded(impact) = &page.findings[0] else {
+                    panic!("{page:?}");
+                };
+                assert_eq!(impact.element, 1);
+                let bytes = impact
+                    .bytes
+                    .clone()
+                    .unwrap_or_else(|| panic!("{lang:?}: {page:?}"));
+                assert_eq!(&program[bytes], command);
+            }
+        }
+    }
+}
+
+#[test]
 fn three_distinct_outcomes_for_touching_quiet_zone_and_body() {
     for mode in modes() {
         for (x, expected) in [(282, 0), (281, 1), (262, 1), (240, 2)] {

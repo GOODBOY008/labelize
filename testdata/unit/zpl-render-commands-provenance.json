@@ -31,14 +31,19 @@
   {
     "fixture": "zpl_named_font",
     "source_sha256": "868b3c40c5425373747d55b3d79a63db1579e4e45aaba60ad56b3fa8f7512fe2",
-    "request_source": "unit/zpl_named_font.reference.txt",
-    "request_sha256": "8ea0eb15e3e36368de593debf446abee4f252d6158cdafb9fbbfbcbaebfa49ee",
-    "reference_sha256": "34a4ad7c16b5a238565f219315ba65285759f2a0b83070a0e79343cdf490fa98",
+    "reference_sha256": "f57a9ab8bdc5c8d602605373f79f07143e14114fb5444f830c0066b868d7a1a8",
     "endpoint": "https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/",
-    "captured_date": "2026-11-17",
+    "captured_date": "2026-12-29",
     "reference": "Labelary",
     "label_index": 0,
-    "note": "Zebra specifies ^CF fallback for unavailable font filenames. Capture uses equivalent ^A0 fields to avoid Labelary named-font fallback sizing differences. The original ^A@ fields and unit tests exercise argument order and fallback."
+    "note": "Labelary rendered the unmodified ^A@ input. A separate ^A0 capture retains the printer fallback check at 0.5%.",
+    "fallback_control": {
+      "request_source": "unit/zpl_named_font.reference.txt",
+      "request_sha256": "8ea0eb15e3e36368de593debf446abee4f252d6158cdafb9fbbfbcbaebfa49ee",
+      "reference": "labelary/zpl_named_font-fallback.png",
+      "reference_sha256": "34a4ad7c16b5a238565f219315ba65285759f2a0b83070a0e79343cdf490fa98",
+      "captured_date": "2026-11-17"
+    }
   },
   {
     "fixture": "zpl_binary_graphics",

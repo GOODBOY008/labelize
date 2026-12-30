@@ -1,0 +1,14 @@
+FS"Rows"
+V00,6,N,"Zone"
+V01,6,N,"Bin"
+V02,6,N,"Box"
+A32,24,0,4,1,1,N,"AISLE   /   PICK TICKET"
+LO32,63,588,3
+A32,95,0,4,2,2,N,"["V00"] ["V01"] ["V02"]"
+PA1
+FE
+FR"Rows"
+?
+N
+
+P1

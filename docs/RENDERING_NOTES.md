@@ -517,8 +517,10 @@ symbol starts 160 dots above it. Changing `^BY` height had no effect.
 `tests/unit_zpl_qr.rs` checks the complete `qr_ft_*` images and the new
 `inpost_qr` fixture. Its PNG came from the [Labelary 8 dpmm endpoint](https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/)
 using the isolated ZPL with the original position and barcode defaults.
-The separate `qr_code_ft_manual` image matches a fresh render. Its stored
-reference shifts the entire label one dot left, including both graphic boxes.
+The separate `qr_code_ft_manual` job now matches the
+[Labelary capture](../testdata/unit/qr_code_ft_manual.png) exactly,
+including both graphic boxes. The [audit](../testdata/labelary/README.md)
+documents the one-dot shift in the older reference.
 
 ## QR mask selection
 

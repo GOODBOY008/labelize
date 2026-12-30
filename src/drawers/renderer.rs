@@ -46,6 +46,8 @@ struct SubstMetrics {
     f0: bool,
     /// Place ink at the cell's left edge, with the natural gap after it.
     left_align_ink: bool,
+    /// Subpixel correction from the substitute's ink origin to the cell.
+    cell_offset: (f32, f32),
     ocr_body: f32,
     proportional_unit: f32,
     adv_mult: f32,
@@ -108,6 +110,7 @@ impl SubstMetrics {
     const PLAIN: Self = SubstMetrics {
         f0: false,
         left_align_ink: false,
+        cell_offset: (0., 0.),
         ocr_body: 0.,
         proportional_unit: 0.,
         adv_mult: 1.0,
@@ -722,7 +725,7 @@ fn outline_placement(
         return (ink, -outline.bounds.min.x * factor, 0., glyph_id);
     }
     if !m.f0 {
-        return (scale, 0.0, 0.0, glyph_id);
+        return (scale, m.cell_offset.0, m.cell_offset.1, glyph_id);
     }
     // Substitute the shape FIRST and calibrate against the shape glyph's own
     // outline — stretching by the original char's width would mis-scale the

@@ -9,6 +9,8 @@ const SECOND: &str = "^XA^CI28^FO8,8^A0N,32,32^FD中文^FS^XZ";
 const MISSING: &str = "^XA^CI28^FO8,8^A0N,32,32^FD𠀀^FS^XZ";
 const MIXED_SCRIPT: &str = "^XA^CI28^FO8,8^A0N,32,32^FDΩЖ^FS^XZ";
 const CJK_FAMILY: &str = "^XA^CI28^FO8,8^AJN,32,32^FDΩЖ^FS^XZ";
+const NUMBERED: &str = "^XA^FO15,19^A0N,32,26^FN7^FS^FN7^FDEAST^FS^FN7^FDWEST^FS^XZ";
+const NUMBERED_PREVIEW: &str = "^XA^FO15,19^A0N,32,26^FDEAST^FS^FDWEST^FS^XZ";
 
 fn size() -> RenderOptions {
     RenderOptions {
@@ -58,6 +60,27 @@ fn raw_chinese_zpl_renders_without_extra_options() {
     assert_eq!(png, render_png(raw.as_bytes(), size()).unwrap().bytes);
     let page = image::load_from_memory(&png).unwrap().to_luma8();
     assert!(page.contains(&0));
+}
+
+#[test]
+fn numbered_fields_are_an_explicit_per_conversion_choice() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(dir.join("job.zpl"), NUMBERED).unwrap();
+    let printer = render_png(NUMBERED.as_bytes(), size()).unwrap().bytes;
+    let preview = render_png(NUMBERED_PREVIEW.as_bytes(), size())
+        .unwrap()
+        .bytes;
+    assert_ne!(printer, preview);
+    for (mode, expected) in [("labelary", &preview), ("printer", &printer)] {
+        cli(dir, &["convert", "job.zpl", "--zpl-fields", mode]);
+        assert!(fs::read(dir.join("job.png")).unwrap() == *expected);
+    }
+    cli(dir, &["convert", "job.zpl"]);
+    assert!(fs::read(dir.join("job.png")).unwrap() == printer);
+    assert!(!run(dir, &["convert", "job.zpl", "--zpl-fields", "auto"])
+        .status
+        .success());
 }
 
 #[test]
@@ -624,6 +647,25 @@ fn http_text_options_are_validated_and_scoped_to_one_request() {
     };
     let legacy = render_png(JOB.as_bytes(), size()).unwrap().bytes;
     let enabled = expected_png(JOB);
+    for (query, expected) in [
+        ("&zpl_fields=labelary", NUMBERED_PREVIEW),
+        ("", NUMBERED),
+        ("&zpl_fields=printer", NUMBERED),
+    ] {
+        let response = post(query, NUMBERED);
+        assert_eq!(response.status(), 200);
+        assert!(
+            response.bytes().unwrap().as_ref()
+                == render_png(expected.as_bytes(), size()).unwrap().bytes
+        );
+    }
+    for query in [
+        "&zpl_fields=guess",
+        "&zpl_fields=",
+        "&zpl_fields=labelary&zpl_fields=printer",
+    ] {
+        assert_eq!(post(query, NUMBERED).status(), 400, "{query}");
+    }
     assert_ne!(enabled, legacy);
     for (query, expected) in [
         ("&text_mode=unicode", &enabled),

@@ -38,6 +38,13 @@ Navigation between docs and the editor preserves your work within the page;
 reloading the page does not save an unsaved draft. A **Share** link restores
 source and render settings.
 
+For ZPL, **ZPL numbered fields** defaults to **Printer**. Select **Labelary
+preview** to use command order for `^FN` and `^FE`. This changes the local
+interpretation only. Compare the barcode data before printing. A value sent
+before `^XF` can leave a recalled barcode empty. **Share** includes the
+selection, but the browser does not save it as a printing preference.
+[Examples and mode selection](USAGE.md#compare-numbered-fields-with-labelary)
+
 **Text mode** defaults to **Printer**. For Chinese ZPL, use `^CI28` and
 `^AJN,36,36` directly in the editor. The engine uses the configured J family
 or its built-in substitute. Select **Unicode** for regional overrides and

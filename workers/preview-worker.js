@@ -25,7 +25,7 @@ self.onmessage = ({ data: { kind, code, params: p } }) => {
     }
     const png = engine.lz_render_output_with_text_options(
       bytes, p.w_mm, p.h_mm, p.dpmm, p.aa, false, p.fmt, p.mode, p.scale, false,
-      { textMode: p.textMode, locale: p.locale || undefined, strictGlyphs: p.strictGlyphs },
+      { textMode: p.textMode, zplFields: p.zplFields, locale: p.locale || undefined, strictGlyphs: p.strictGlyphs },
     );
     self.postMessage({ body: png, status: 200 }, [png.buffer]);
   } catch (err) {

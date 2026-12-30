@@ -27,6 +27,7 @@ pub(crate) struct ParsePolicy {
     pub require_complete: bool,
     pub use_declared_dimensions: bool,
     pub epl_origin: crate::EplOrigin,
+    pub zpl_fields: crate::ZplFieldMode,
     pub ignore_invalid_media: bool,
     pub max_labels: Option<usize>,
 }
@@ -71,4 +72,4 @@ pub use cpcl::parser::CpclParser;
 pub use dpl::parser::DplParser;
 pub use epl::parser::EplParser;
 pub use tspl::parser::TsplParser;
-pub use zpl::parser::{ZplParseOptions, ZplParser};
+pub use zpl::parser::{ZplFieldMode, ZplParseOptions, ZplParser};

@@ -144,7 +144,7 @@ pub fn render_png_with_origin(
     text: TextOptions,
     origin: crate::EplOrigin,
 ) -> Result<Rendered, LabelizeError> {
-    render(bytes, options, output, false, text, origin)
+    crate::InputOptions::new(origin, Default::default()).render_png(bytes, options, output, text)
 }
 
 /// Like [`render_pdf_with_text_options`], applying the origin to every selected page.
@@ -155,7 +155,31 @@ pub fn render_pdf_with_origin(
     text: TextOptions,
     origin: crate::EplOrigin,
 ) -> Result<Rendered, LabelizeError> {
-    render(bytes, options, output, true, text, origin)
+    crate::InputOptions::new(origin, Default::default()).render_pdf(bytes, options, output, text)
+}
+
+impl crate::InputOptions {
+    /// Render the first label using the selected language options.
+    pub fn render_png(
+        self,
+        bytes: &[u8],
+        options: RenderOptions,
+        output: OutputOptions,
+        text: TextOptions,
+    ) -> Result<Rendered, LabelizeError> {
+        render(bytes, options, output, false, text, self)
+    }
+
+    /// Render the selected pages using the same language options as PNG.
+    pub fn render_pdf(
+        self,
+        bytes: &[u8],
+        options: RenderOptions,
+        output: OutputOptions,
+        text: TextOptions,
+    ) -> Result<Rendered, LabelizeError> {
+        render(bytes, options, output, true, text, self)
+    }
 }
 
 fn render(
@@ -164,7 +188,7 @@ fn render(
     output: OutputOptions,
     pdf: bool,
     text: TextOptions,
-    origin: crate::EplOrigin,
+    input: crate::InputOptions,
 ) -> Result<Rendered, LabelizeError> {
     output.validate(pdf)?;
     if options.dpmm <= 0
@@ -180,8 +204,7 @@ fn render(
     let language = options
         .language
         .unwrap_or_else(|| crate::detect_language(bytes));
-    let labels =
-        crate::parse_labels_with_origin(language, bytes, options.dpmm, text.clone(), origin)?;
+    let labels = input.parse_labels(language, bytes, options.dpmm, text.clone())?;
     let first = labels
         .first()
         .ok_or_else(|| LabelizeError::Parse("No labels found".into()))?;

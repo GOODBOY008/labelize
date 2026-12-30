@@ -81,6 +81,7 @@ impl TsplParser {
     ) -> Result<Vec<LabelInfo>, String> {
         let mut offset = 0;
         let mut state = TsplState::new();
+        let mut clock = super::clock::Clock::new(trace.timestamp());
         let mut labels = Vec::new();
 
         // Execute each command before scanning the next. A counted field
@@ -93,8 +94,14 @@ impl TsplParser {
             let start = offset;
             trace.cursor.opened.get_or_insert(start);
             trace.cursor.page = Some(labels.len() + 1);
-            let (command, end) = read_command(tspl_data, start, &mut state.encoding, trace.enabled)
-                .map_err(|error| trace.cursor.scan_error(error, tspl_data, start))?;
+            let (command, end) = read_command(
+                tspl_data,
+                start,
+                &mut state.encoding,
+                &mut clock,
+                trace.enabled,
+            )
+            .map_err(|error| trace.cursor.scan_error(error, tspl_data, start))?;
             trace.cursor.at(Some(labels.len() + 1), start..end);
             offset = end;
             let before_fields = state.elements.len();
@@ -380,6 +387,7 @@ fn read_command(
     data: &[u8],
     line_start: usize,
     encoding: &mut TextEncoding,
+    clock: &mut super::clock::Clock,
     require_counted_data: bool,
 ) -> Result<(TsplCommand, usize), crate::job::ScanError> {
     use crate::job::ScanError;
@@ -486,8 +494,11 @@ fn read_command(
 
     let idx = scan_plain_command(data, line_start, &token, encoding);
     let bytes = &data[line_start..idx];
+    if bytes.starts_with(b"@") {
+        clock.assign(bytes)?;
+    }
     if token == "QRCODE" || token == "PDF417" {
-        let (header, data) = barcode_payload(bytes)?;
+        let (header, data) = barcode_payload(&clock.expand(bytes)?)?;
         return Ok((
             if token == "QRCODE" {
                 TsplCommand::Qr { header, data }
@@ -498,10 +509,17 @@ fn read_command(
         ));
     }
     let line = if matches!(token.as_str(), "TEXT" | "BLOCK") {
-        encoding
+        let text = encoding
             .decode(bytes)
-            .map_err(|e| format!("TSPL {token}: {e}"))?
-            .into_owned()
+            .map_err(|e| format!("TSPL {token}: {e}"))?;
+        match clock.expand(text.as_bytes())? {
+            std::borrow::Cow::Borrowed(_) => text.into_owned(),
+            std::borrow::Cow::Owned(bytes) => {
+                String::from_utf8(bytes).map_err(|_| "Invalid TSPL text expression")?
+            }
+        }
+    } else if matches!(token.as_str(), "BARCODE" | "DMATRIX") {
+        String::from_utf8_lossy(&clock.expand(bytes)?).into_owned()
     } else {
         String::from_utf8_lossy(bytes).into_owned()
     };

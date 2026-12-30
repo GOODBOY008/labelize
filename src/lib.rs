@@ -48,14 +48,16 @@ pub use images::monochrome::encode_png;
 pub use images::pdf::encode_pdf;
 pub use lang::{
     detect_language, format_source, parse_labels, parse_labels_with_origin,
-    parse_labels_with_text_options, validate, EplOrigin, Language, ValidationReport,
+    parse_labels_with_text_options, validate, EplOrigin, InputOptions, Language, ValidationReport,
 };
 pub use output::{
     render_label_with_output, render_label_with_text_options, render_pdf_with_origin,
     render_pdf_with_output, render_pdf_with_text_options, render_png_with_origin,
     render_png_with_output, render_png_with_text_options, OutputMode, OutputOptions,
 };
-pub use parsers::{CpclParser, DplParser, EplParser, TsplParser, ZplParseOptions, ZplParser};
+pub use parsers::{
+    CpclParser, DplParser, EplParser, TsplParser, ZplFieldMode, ZplParseOptions, ZplParser,
+};
 pub use render::{
     render_pdf, render_png, RenderOptions, Rendered, TextOptions, DEFAULT_LABEL_HEIGHT_MM,
     DEFAULT_LABEL_WIDTH_MM,

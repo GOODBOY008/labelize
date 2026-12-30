@@ -6,6 +6,32 @@
 /testdata/diffs/*/README.md text eol=lf
 
 # The ZPL capture manifest hashes the exact bytes sent to Labelary.
+/testdata/unit/*.zpl -text
+/testdata/labels/*.zpl -text
+/testdata/field-parameters/*.zpl -text
+/testdata/page-order/two_pages.zpl text eol=lf
+/testdata/unit/zpl_named_font.reference.txt text eol=lf
+/testdata/syntax-display/zpl-controls/*.zpl text eol=lf
+/testdata/syntax-display/fields/**/*.zpl -text
+/testdata/syntax-display/fields/json/*.json -text
+/testdata/syntax-display/fields/comparisons/*.csv text eol=lf
+/testdata/syntax-display/labelary/*.csv text eol=lf
+/testdata/syntax-display/labelary/*.tsv text eol=lf
+/testdata/labelary/forward.tsv text eol=lf
+/testdata/labelary/indirect.tsv text eol=lf
+/testdata/labelary/indirect/*.zpl text eol=lf
+/testdata/labelary/vector/*.zpl text eol=lf
+/testdata/labelary/vector/*.tsv text eol=lf
+/testdata/vector/native_content.zpl text eol=lf
+/testdata/vector/fixtures/text.zpl text eol=lf
+/testdata/vector/fixtures/regression/*.cpcl text eol=lf
+# The indirect manifest also checks the original printer bytes. More specific
+# rules below preserve counted binary fields and the existing text overrides.
+/testdata/labels/*.epl -text
+/testdata/unit/*.epl -text
+/testdata/unit/*.tspl -text
+/testdata/unit/*.cpcl -text
+/testdata/unit/*.dpl -text
 /testdata/unit/zpl_spec_*.zpl text eol=lf
 /testdata/unit/text_*.zpl text eol=lf
 /testdata/unit/graphic_*.zpl text eol=lf
@@ -13,6 +39,16 @@
 # Deliberate spaces surround the lowercase ^PO and ^PM parameters.
 /testdata/unit/layout_invert.zpl whitespace=-blank-at-eol
 /testdata/unit/layout_mirror.zpl whitespace=-blank-at-eol
+
+# Printer data and literal controls share canonical record endings.
+# DPL includes STX commands and CR-delimited records.
+/testdata/unit/*_syntax_*.zpl text eol=lf
+/testdata/unit/*_syntax_*.epl text eol=lf
+/testdata/unit/*_syntax_*.tspl text eol=lf
+/testdata/unit/*_syntax_*.cpcl text eol=lf
+/testdata/unit/*_syntax_*.dpl binary
+/testdata/syntax-display/controls/* text eol=lf
+/testdata/syntax-display/controls/*.dpl binary
 
 # Geometry jobs use literal record separators and counted CPCL graphic bytes.
 /testdata/unit/dpl_layout_*.dpl binary

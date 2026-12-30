@@ -79,7 +79,7 @@ pub(super) fn parse(
         if line.eq_ignore_ascii_case(b"ENDDATAMATRIX") {
             break;
         }
-        payload.extend_from_slice(line);
+        payload.extend_from_slice(&session.settings.clock.expand(line));
     }
     if !payload.is_empty() {
         let bytes = if payload.contains(&escape) {

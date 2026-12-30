@@ -39,6 +39,24 @@ public class AndroidSmoke {
     }
 
     public static void main(String[] args) throws java.io.IOException {
+        var numbered = "^XA^FO10,25^FN1^FS^FN1^FDONE^FS^FN1^FDTWO^FS^XZ".getBytes(StandardCharsets.US_ASCII);
+        var visible = "^XA^FO10,25^FDONE^FS^FDTWO^FS^XZ".getBytes(StandardCharsets.US_ASCII);
+        var nativeFields = "^XA^FO10,25^FDTWO^FS^XZ".getBytes(StandardCharsets.US_ASCII);
+        var options = new TextOptions();
+        var preview = Labelize.INSTANCE.renderOutputWithTextOptions(
+                numbered, 20, 10, 8, false, false, "zpl", "raster", 1, false, options, "labelary");
+        if (!Arrays.equals(preview, render(visible, options))
+                || !Arrays.equals(render(numbered, options), render(nativeFields, options))
+                || Arrays.equals(preview, render(numbered, options))) {
+            throw new AssertionError("numbered field mode was ignored or persisted");
+        }
+        try {
+            Labelize.INSTANCE.renderOutputWithTextOptions(
+                    numbered, 20, 10, 8, false, false, "zpl", "raster", 1, false, options, "auto");
+            throw new AssertionError("invalid numbered field mode was accepted");
+        } catch (LabelizeException error) {
+            if (error.getStage() != Labelize.STAGE_PARSE) throw error;
+        }
         byte[] source = ("^XA^FO20,20^A0N,30,20^FDPage One^FS^XZ"
                 + "^XA^FO20,20^A0N,30,20^FDPage Two^FS^XZ").getBytes(StandardCharsets.UTF_8);
         byte[] png = Labelize.INSTANCE.renderOutput(source, 40, 30, 8, false, false, "zpl", "vector", 3, false);

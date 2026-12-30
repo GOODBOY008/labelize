@@ -307,7 +307,9 @@ The following commands are currently implemented in this project:
 - `^CC` / `~CC`, `^CT` / `~CT` and `^CD` / `~CD` change the format prefix, control prefix and parameter delimiter. Counted binary payloads retain their original bytes.
 - `^MCN` retains the printed background for subsequent formats. Fields marked with `^FV` remain variable. `^MCY` clears the retained background.
 - `^FX` - Comment (ignored)
-- `^SN` supplies and increments a field value. `^SF` applies a right-aligned numeric, alphabetic or mixed-radix mask to field data.
+- `^SN` supplies and increments a field value. `^SF` applies a right-aligned
+  numeric, alphabetic or mixed-radix mask. Control characters such as
+  the group separator (hex 1D) occupy no position in the mask.
 
 ### Text/Font
 - `^A` selects a scalable or bitmapped font. Labelize also recognizes
@@ -335,13 +337,37 @@ The following commands are currently implemented in this project:
 - `^TB` wraps text in a rectangle and clips overflowing ink at the specified height.
   It uses its own orientation and keeps the character gap from `^FP`.
   See [block layout and controls](RENDERING_NOTES.md#text-blocks-and-font-selection).
-- `^FE` expands numbered field references and forward or backward substrings.
+- [`^FE`](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-fe.html)
+  expands numbered field references and forward or backward substrings.
+  By default, Labelize resolves the date and serial value for the current copy before
+  concatenation.
 - `^FC` expands printer-clock indicators. The virtual clock uses UTC until `^ST` sets its date and time. `^SO` offsets the second and third clocks, and `^SL` selects the clock mode and language.
 - `^FV` - Field variable
-- `^FN` - Field number
+- `^FN` shares data across positions in a format, including repeated `^XF`
+  calls. `^FN7"Item"` and `^FN7` use the same number. The prompt is for
+  input and does not print. The default number is zero. A bare assignment
+  such as `^FN7^FDSKU-5842^FS` can precede or follow the placement.
+  A positioned field also prints at its own origin. Labelize treats values
+  inside stored formats as defaults. An explicit caller value overrides
+  them. The last explicit assignment wins. Expanded assignments and
+  concatenations are each limited to 128 MiB per label.
+- [Labelary preview](USAGE.md#compare-numbered-fields-with-labelary) is an
+  opt-in interpretation of these fields. A value fills the preceding open
+  slots of the same number. With no open slot, the field draws at its own
+  origin. Later recalls await another value. `^FE` sees the first preceding
+  value of a positive field number, before date expansion and at the initial
+  serial value. Only the receiving field's clock indicators expand it.
+  An excluded `^FM` PDF417 field still consumes its assigned value and
+  can supply `^FE` without printing. In preview mode, `^SN` keeps the
+  original digit width even outside a template. It wraps at that width
+  and uses spaces for padding when zero padding is disabled.
+  `#7,b,1,3#` returns `6` for `BAY-126` because this preview counts back to a
+  starting position and reads forward. The default returns `126`. Use
+  `#7,f,5,3#` for that value in both modes. These differences were measured
+  with [Labelary](https://labelary.com/reference.html) on synthetic jobs.
 - `^FR` - Field reverse print
 - `^FH` - Field hex indicator
-- `^CF` sets the default font, height and width. Font B has an 11 × 7 body and a nine-dot advance. C and D share regular outlines. Built-in bitmap fonts support up to 10× magnification per axis.
+- `^CF` sets the default font, height and width. Font A has a five-dot body and a six-dot advance. Font B has an 11 × 7 body and a nine-dot advance. C and D share regular outlines. Built-in bitmap fonts support up to 10× magnification per axis.
 - `^CI` selects the encoding and accepts character remapping pairs for character sets 0–13.
   They use CP850 with national substitutions. The preview also decodes
   Shift-JIS (15), UTF-16 BE (17 and 29), UTF-16 LE (30), UTF-8 (28)
@@ -489,9 +515,15 @@ for digit-only byte input, legacy separators and correction-level selection.
 - `^IM` - Draw a stored image at the field origin, without magnification
 - `^IS` - Save the completed label bitmap; `,N` suppresses printing
 - `~EG` - Erase graphics (blank name erases all)
-- `^DF` stores a format without applying its `^PA` settings to the next label.
-- `^XF` recalls a format using the caller's text properties until a stored
-  `^PA` changes them. This includes resets and nested recalls.
+- `^DF` stores a format in this input stream. An omitted drive defaults to
+  `R:`. The default name is `UNKNOWN.ZPL`. Downloading a format does not
+  change the caller's character mapping, clock, retained image or print count.
+- `^XF` searches `R:`, `E:`, `B:` and `A:` in order when the drive is
+  omitted. An explicit drive restricts the lookup to that drive. The caller's
+  character set and text properties apply until the format changes them.
+  Stored `^CI`, `^PA`, `^ST`, `^SL`, `^SO`, `^MC` and `^PQ` take effect
+  on recall, including nested formats. A subsequent `^PQ` overrides the
+  recalled count. See the [examples](../testdata/syntax-display/README.md).
 
 ## Known Limitations
 

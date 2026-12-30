@@ -14,6 +14,7 @@ mod field_sources;
 pub mod format;
 mod format_layout;
 pub mod fs;
+mod labelary_fields;
 pub mod measurement_unit;
 mod objects;
 pub mod parser;
@@ -24,4 +25,4 @@ mod variable_fields;
 pub mod virtual_printer;
 pub mod zebra_fonts;
 
-pub use parser::{ZplParseOptions, ZplParser};
+pub use parser::{ZplFieldMode, ZplParseOptions, ZplParser};

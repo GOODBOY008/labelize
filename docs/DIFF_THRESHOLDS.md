@@ -17,7 +17,7 @@ methods, see [test corpus](TEST_CORPUS.md).
 | Labelary request | 4.005 × 8.01 inches |
 | Labelize canvas | 101.625 × 203.25 mm |
 | Pixel dims | 813 × 1626 |
-| Source | Labelary API `http://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/` |
+| Source | Labelary API `https://api.labelary.com/v1/printers/8dpmm/labels/4.005x8.01/0/` |
 
 For ordinary ZPL in both directories, `default_options()` renders at
 813 × 1626 and `LABELARY_LABEL_SIZE_IN` requests the same pixel dimensions
@@ -35,9 +35,13 @@ References fetched before this convention were re-fetched at the native size (al
 mu_millimeters, purolator, ups, ups_import_control, ups_maxicode, ups_surepost,
 usps_apo, usps_intl).
 
-Non-inverted labels are insensitive to this (their content anchors to the top-left
-origin), so a few of their references may still contain padded 812 × 1624 renders —
-harmless, and they are refreshed opportunistically when a label's fixture changes.
+The [reference audit](../testdata/labelary/README.md) verified all
+230 forward ZPL captures at the native size. New captures keep the
+original dimensions and request bytes.
+
+The [indirect Labelary comparisons](../testdata/labelary/comparisons/README.md)
+use ZPL equivalents for both EPL carrier labels. Their percentages are
+reported separately from the native limits below.
 
 The EPL label `dpduk.epl` uses a reference rendered by the Go-based labelize
 predecessor because Labelary does not support EPL. The `epl2_showcase.epl`
@@ -57,6 +61,28 @@ Go capture respectively. The [ink count](../testdata/layout-display/README.md#dp
 must stay within 10% of the original in each field. The regular face
 had only 58% of the original ink. These checks run on both PNG modes
 with the vector feature enabled.
+
+### Forms and clock fields
+
+The [unit report](../testdata/diffs/unit/README.md#zpl) compares every
+`*_syntax_*` job with a Labelary response. ZPL jobs use their original
+input. The other 11 jobs use [hand-written ZPL equivalents](../testdata/syntax-display/zpl-controls/)
+and are indirect comparisons. A separate test measures the second EPL page.
+The channel threshold is 32. Limits round up to five decimal places.
+On these canvases one additional changed pixel exceeds the limit.
+See the [measurements and interpretation notes](../testdata/syntax-display/README.md#labelary-comparison).
+
+The [optional ZPL preview](../testdata/syntax-display/fields/) has separate
+pixel limits against the same original Labelary PNGs. The four limits are
+1,302, 2,667, 2,063 and 3,853 pixels for jobs 02 through 05. Each preview
+must match an explicit layout exactly. Both modes must preserve the default
+printer output on the four portable rewrites. These checks leave the
+printer-mode limits unchanged.
+
+Each page must also match a [native literal control](../testdata/syntax-display/local/)
+from the previous build exactly, including antialiasing and dimensions.
+The native check isolates variable substitution, print boundaries and
+clock handling from differences in printer fonts.
 
 ### Layout and transforms
 
@@ -288,7 +314,7 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `print_mirror` | [Print mirror](RENDERING_NOTES.md#print-mirror) on the full label |
 | `print_mirror_inverted` | [Print mirror](RENDERING_NOTES.md#print-mirror) with inverted orientation |
 | `print_mirror_width` | [Print mirror](RENDERING_NOTES.md#print-mirror) with a declared print width |
-| `qr_code_ft_manual` | Stored reference is one dot left of the current Labelary render, including the graphic boxes |
+| `qr_code_ft_manual` | Original typeset QR and graphic boxes match Labelary exactly |
 | `qr_code_offset` | QR field offsets |
 | `qr_ft_600` | Exact QR matrix and typeset position |
 | `qr_ft_by100` | Typeset position independent of ^BY height |
@@ -337,7 +363,7 @@ sources of differences. Reference provenance is in the [test corpus](TEST_CORPUS
 | `zpl_extended_barcodes` | Code 93, Industrial and Standard 2 of 5, Codabar, MicroPDF417 and POSTNET against Labelary |
 | `zpl_image_recall` | Repeated ^IM recalls and ^XG magnification |
 | `zpl_image_save` | Completed-label ^IS snapshot and ^IL overlay |
-| `zpl_named_font` | Named-font fallback versus equivalent ^A0 reference |
+| `zpl_named_font` | Direct ^A@ at the requested size. The separate ^A0 fallback capture retains its 0.5% limit. |
 | `zpl_saved_image_edges` | Mirrored page edges in saved bitmaps loaded and placed on odd-width paper |
 | `zpl_saved_image_move` | ^IM recall of a saved bitmap at a field origin |
 | `zpl_spec_by_defaults` | Labelary capture for Code 39 module width, ratio and height defaults |

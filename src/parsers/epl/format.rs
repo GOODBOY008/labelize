@@ -3,8 +3,8 @@
 //!
 //! EPL is line-oriented, so formatting is normalization: trim whitespace
 //! around text commands, drop blank lines, LF line endings, one trailing
-//! newline. `GW` blocks carry raw binary (which may itself contain newlines
-//! and whitespace bytes) and are copied through byte-for-byte. The formatter
+//! newline. `GW` payloads carry raw binary (including newlines and
+//! whitespace bytes) and are copied through byte-for-byte. The formatter
 //! and parser use the same byte count to find the end of a graphic.
 
 use super::parser::gw_span;
@@ -16,11 +16,9 @@ pub fn format_epl(data: &[u8]) -> Vec<u8> {
     let mut cursor = 0usize;
 
     while cursor < data.len() {
-        let line_end = data[cursor..]
-            .iter()
-            .position(|&b| b == b'\n')
-            .map_or(data.len(), |p| cursor + p);
-
+        let mut next = cursor;
+        let range = super::forms::line(data, &mut next);
+        let line_end = super::forms::header_end(range.end, next);
         let line = data[cursor..line_end].trim_ascii_start();
         if line.starts_with(b"GM") {
             let Ok(file) = super::download::layout(data, line_end - line.len()) else {
@@ -32,11 +30,18 @@ pub fn format_epl(data: &[u8]) -> Vec<u8> {
             cursor = file.payload.end;
             continue;
         }
-        // A complete GW block is emitted verbatim (header + binary payload)
-        // and the cursor jumps past it, mirroring the parser's byte walk.
+        // Jump past the complete GW payload using the parser's byte count.
         match gw_span(data, cursor, line_end) {
             Ok(Some(span)) => {
-                out.extend_from_slice(&data[cursor..span.data_end]);
+                if span.data_start == line_end + 3 {
+                    // The preceding text record was normalized to LF. Keep
+                    // the same framing for a legacy CR CR LF header.
+                    out.extend_from_slice(&data[cursor..line_end]);
+                    out.push(b'\n');
+                    out.extend_from_slice(&data[span.data_start..span.data_end]);
+                } else {
+                    out.extend_from_slice(&data[cursor..span.data_end]);
+                }
                 out.push(b'\n');
                 cursor = span.data_end;
                 continue;
@@ -49,36 +54,22 @@ pub fn format_epl(data: &[u8]) -> Vec<u8> {
             }
         }
 
-        let raw = &data[cursor..line_end];
-        // Same trim the parser applies to text lines (\r suffix, then all
-        // ASCII whitespace); the parser's parse() ignores it, printers do not
-        // see it in quoted data because it is outside the quotes.
-        let text = trim_epl_line(raw);
+        let text = data[range].trim_ascii();
+        if text == b"?" {
+            // Every following answer, even a blank or an apparent GM header,
+            // is opaque. Leave the remaining stream intact without executing it.
+            out.extend_from_slice(&data[cursor..]);
+            break;
+        }
         if !text.is_empty() {
             out.extend_from_slice(text);
             out.push(b'\n');
         }
 
-        cursor = if line_end < data.len() {
-            line_end + 1
-        } else {
-            data.len()
-        };
+        cursor = next;
     }
 
     out
-}
-
-fn trim_epl_line(raw: &[u8]) -> &[u8] {
-    let mut start = 0;
-    let mut end = raw.len();
-    while start < end && raw[start].is_ascii_whitespace() {
-        start += 1;
-    }
-    while end > start && raw[end - 1].is_ascii_whitespace() {
-        end -= 1;
-    }
-    &raw[start..end]
 }
 
 #[cfg(test)]

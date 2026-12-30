@@ -3,7 +3,11 @@
 //! Payloads, object downloads and numbering are handled once by the parser.
 
 use super::{
-    measurement_unit::MeasurementUnit, parser::ZplParser, virtual_printer::VirtualPrinter,
+    charsets::TextDecoding,
+    measurement_unit::MeasurementUnit,
+    parser::ZplParser,
+    stored_formats::{Assignments, ImplicitFields},
+    virtual_printer::VirtualPrinter,
 };
 use crate::elements::{
     barcode_info::BarcodeDimensions,
@@ -75,6 +79,9 @@ pub(super) struct Defaults {
     configured: bool,
     font: FontInfo,
     last_font: FontInfo,
+    charset: i32,
+    character_map: Option<Arc<[u8; 256]>>,
+    decoding: TextDecoding,
     text_properties: Option<TextProperties>,
     bars: BarcodeDimensions,
     bar_height: bool,
@@ -82,7 +89,8 @@ pub(super) struct Defaults {
 }
 
 impl Defaults {
-    pub fn save(p: &mut VirtualPrinter) -> Self {
+    pub fn save(parser: &mut ZplParser) -> Self {
+        let p = &mut parser.printer;
         // Only commands after the download name belong to the format.
         p.format_mirrored = None;
         Self {
@@ -98,6 +106,9 @@ impl Defaults {
             configured: p.alignment_configured,
             font: p.default_font.clone(),
             last_font: p.last_field_font.clone(),
+            charset: p.current_charset,
+            character_map: p.character_map.clone(),
+            decoding: parser.decoding,
             text_properties: p.fonts.properties.clone(),
             bars: p.default_barcode_dimensions.clone(),
             bar_height: p.barcode_height_explicit,
@@ -105,7 +116,11 @@ impl Defaults {
         }
     }
 
-    pub fn restore(self, p: &mut VirtualPrinter) {
+    pub fn restore(self, parser: &mut ZplParser) {
+        let p = &mut parser.printer;
+        parser.decoding = self.decoding;
+        p.current_charset = self.charset;
+        p.character_map = self.character_map;
         p.label_home_position = self.home;
         p.label_shift = self.shift;
         p.label_top = self.top;
@@ -132,6 +147,8 @@ pub(super) enum FieldSource {
     Positioned,
     InlineGraphic,
     ImageLoad,
+    // An ^FM exclusion still has a numbered slot in command-order mode.
+    Excluded,
 }
 
 impl FieldSource {
@@ -146,22 +163,38 @@ impl FieldSource {
 
 #[derive(Clone)]
 enum Step {
-    Command { text: Arc<str>, delimiter: u8 },
+    Command {
+        text: Arc<str>,
+        delimiter: u8,
+        deferred: bool,
+    },
     Field(FieldSource),
     ReverseLast,
     Excluded(i32),
-    Separator { printed: bool },
+    Separator {
+        printed: bool,
+    },
 }
 
 #[derive(Default)]
-pub(super) struct FormatLayout(Vec<Step>);
+pub(super) struct FormatLayout {
+    steps: Vec<Step>,
+    pub defaults: Assignments,
+}
 
 impl FormatLayout {
-    pub fn command(&mut self, name: &[u8], text: &str, delimiter: u8) {
-        if matches!(
+    /// Settings affecting the print run only execute at recall. Placement
+    /// commands also run during download to build the stored field slots.
+    pub fn command(&mut self, name: &[u8], text: &str, delimiter: u8) -> bool {
+        let deferred = matches!(
             name.get(..3),
-            Some(
-                b"^LH"
+            Some(b"^PQ" | b"^ST" | b"^SO" | b"^SL" | b"^MC")
+        );
+        if deferred
+            || matches!(
+                name.get(..3),
+                Some(
+                    b"^LH"
                     | b"^LS"
                     | b"^LT"
                     | b"^FW"
@@ -171,6 +204,7 @@ impl FormatLayout {
                     | b"^MU"
                     | b"^LR"
                     | b"^CF"
+                    | b"^CI"
                     // Rebind shaping and bidi settings with the font at
                     // each field, including resets inside nested formats.
                     | b"^PA"
@@ -187,38 +221,41 @@ impl FormatLayout {
                     | b"^GD"
                     | b"^GE"
                     | [b'^', b'A' | b'B', _]
+                )
             )
-        ) {
-            self.0.push(Step::Command {
+        {
+            self.steps.push(Step::Command {
                 text: text.into(),
                 delimiter,
+                deferred,
             });
         }
+        deferred
     }
 
     pub fn field(&mut self, source: FieldSource) {
-        self.0.push(Step::Field(source));
+        self.steps.push(Step::Field(source));
     }
 
     pub fn excluded(&mut self, number: i32) {
-        self.0.push(Step::Excluded(number));
+        self.steps.push(Step::Excluded(number));
     }
 
     pub fn reverse_last(&mut self) {
-        self.0.push(Step::ReverseLast);
+        self.steps.push(Step::ReverseLast);
     }
 
     pub fn separator(&mut self, printed: bool) {
-        self.0.push(Step::Separator { printed });
+        self.steps.push(Step::Separator { printed });
     }
 
     pub fn include(&mut self, nested: &Self) -> Result<(), String> {
         // Flatten recalled layouts while compiling, avoiding a recursive
         // interpreter. Bound repeated expansion even for settings-only jobs.
-        if self.0.len().saturating_add(nested.0.len()) > 1_000_000 {
+        if self.steps.len().saturating_add(nested.steps.len()) > 1_000_000 {
             return Err("Nested format exceeds the layout command limit".into());
         }
-        self.0.extend(nested.0.iter().cloned());
+        self.steps.extend(nested.steps.iter().cloned());
         Ok(())
     }
 
@@ -226,14 +263,23 @@ impl FormatLayout {
         &self,
         parser: &mut ZplParser,
         format: &mut crate::elements::stored_format::RecalledFormat,
+        implicit: &mut ImplicitFields,
+        excluded: &mut Vec<usize>,
+        offset: usize,
     ) -> Result<(), String> {
         let elements = &mut format.elements;
         let mut slot = 0usize;
         let mut shape = None;
-        for step in &self.0 {
+        for step in &self.steps {
             match step {
-                Step::Command { text, delimiter } => {
-                    shape = parser.layout_command(text, *delimiter)?;
+                Step::Command {
+                    text,
+                    delimiter,
+                    deferred,
+                } => {
+                    if !deferred || parser.printer.next_download_format_name.is_empty() {
+                        shape = parser.layout_command(text, *delimiter)?;
+                    }
                 }
                 Step::Separator { printed } => {
                     let p = &mut parser.printer;
@@ -254,6 +300,9 @@ impl FormatLayout {
                     }
                 }
                 Step::Field(source) => {
+                    if *source == FieldSource::Excluded {
+                        excluded.push(offset + slot);
+                    }
                     let el = elements
                         .get_mut(slot)
                         .ok_or("Stored format field is missing")?;
@@ -262,10 +311,20 @@ impl FormatLayout {
                     if let Some(new_shape) = shape.take() {
                         *el = new_shape;
                     } else if let LabelElement::RecalledField(f) = el {
-                        // Keep the original bytes, charset, variable bindings,
-                        // clock and sequence. Only placement is replayed.
+                        // The bytes are stored verbatim. Select their charset
+                        // in command order with the caller's initial settings.
                         let field = &mut f.stored.field;
                         let layout = p.get_field_info();
+                        if parser.decoding == TextDecoding::PreferUtf8
+                            && matches!(
+                                layout.element.as_deref(),
+                                None | Some(LabelElement::FieldBlockConfig(_))
+                            )
+                        {
+                            implicit.insert(offset + slot - 1);
+                        }
+                        field.current_charset = layout.current_charset;
+                        field.character_map = layout.character_map;
                         field.position = layout.position;
                         field.alignment = layout.alignment;
                         field.reverse_print = layout.reverse_print;

@@ -16,9 +16,9 @@ fn cache_dir() -> PathBuf {
     dir
 }
 
-fn cache_key(zpl: &str, dpmm: u8, width_inches: f64, height_inches: f64) -> String {
+fn cache_key(zpl: &[u8], dpmm: u8, width_inches: f64, height_inches: f64) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(zpl.as_bytes());
+    hasher.update(zpl);
     hasher.update(dpmm.to_le_bytes());
     hasher.update(width_inches.to_le_bytes());
     hasher.update(height_inches.to_le_bytes());
@@ -82,6 +82,16 @@ pub fn labelary_render(
     width_inches: f64,
     height_inches: f64,
 ) -> Option<Vec<u8>> {
+    labelary_bytes(zpl.as_bytes(), dpmm, width_inches, height_inches)
+}
+
+/// Counted graphic data and legacy character sets need not be UTF-8.
+pub fn labelary_bytes(
+    zpl: &[u8],
+    dpmm: u8,
+    width_inches: f64,
+    height_inches: f64,
+) -> Option<Vec<u8>> {
     let key = cache_key(zpl, dpmm, width_inches, height_inches);
     let cache_path = cache_dir().join(format!("{}.png", key));
 
@@ -93,7 +103,7 @@ pub fn labelary_render(
     rate_limit();
 
     let url = format!(
-        "http://api.labelary.com/v1/printers/{}dpmm/labels/{}x{}/0/",
+        "https://api.labelary.com/v1/printers/{}dpmm/labels/{}x{}/0/",
         dpmm, width_inches, height_inches
     );
 
@@ -102,7 +112,7 @@ pub fn labelary_render(
         .post(&url)
         .header("Accept", "image/png")
         .header("Content-Type", "application/x-www-form-urlencoded")
-        .body(zpl.to_string())
+        .body(zpl.to_vec())
         .send()
         .ok()?;
 
@@ -112,6 +122,9 @@ pub fn labelary_render(
     }
 
     let bytes = resp.bytes().ok()?.to_vec();
+    if image::guess_format(&bytes).ok() != Some(ImageFormat::Png) {
+        return None;
+    }
     // Cache the response
     std::fs::write(&cache_path, &bytes).ok();
     Some(bytes)

@@ -26,7 +26,7 @@ use crate::elements::line_color::LineColor;
 use crate::elements::maxicode::Maxicode;
 use crate::elements::raster_label::RasterLabel;
 use crate::elements::reverse_print::ReversePrint;
-use crate::elements::stored_format::{RecalledFieldData, StoredField, StoredFormat};
+use crate::elements::stored_format::{RecalledFormat, StoredField, StoredFormat};
 use crate::elements::text_flow::{TextDirection, TextFlow};
 use crate::hex;
 
@@ -38,6 +38,33 @@ use super::stored_formats::{self, ImplicitFields};
 use super::virtual_printer::{PdfOrigin, VirtualPrinter};
 use std::collections::HashMap;
 use std::sync::Arc;
+
+/// How numbered fields are bound when a format is printed.
+/// This selection only affects parsing. Both modes render locally.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ZplFieldMode {
+    /// Share the final caller value across the label and expand dates and serials per copy.
+    #[default]
+    Printer,
+    /// Reproduce Labelary's command-order binding and field embedding for comparison.
+    /// A value before a recall can print at the origin and leave a later barcode empty.
+    Labelary,
+}
+
+impl std::str::FromStr for ZplFieldMode {
+    type Err = crate::LabelizeError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "printer" => Ok(Self::Printer),
+            "labelary" => Ok(Self::Labelary),
+            _ => Err(crate::LabelizeError::Parse(
+                "zpl_fields must be printer or labelary".into(),
+            )),
+        }
+    }
+}
 
 fn graphic_flag(parts: &[&str], index: usize) -> Option<u8> {
     parts
@@ -65,15 +92,17 @@ pub struct ZplParseOptions {
 
 pub struct ZplParser {
     pub(super) printer: VirtualPrinter,
+    field_mode: ZplFieldMode,
     syntax: super::stream::Syntax,
-    decoding: TextDecoding,
-    formats: HashMap<String, (ImplicitFields, Arc<FormatLayout>)>,
+    pub(super) decoding: TextDecoding,
+    formats: HashMap<String, Arc<FormatLayout>>,
 }
 
 impl Default for ZplParser {
     fn default() -> Self {
         ZplParser {
             printer: VirtualPrinter::new(),
+            field_mode: ZplFieldMode::default(),
             syntax: Default::default(),
             decoding: TextDecoding::Printer,
             formats: HashMap::new(),
@@ -92,6 +121,7 @@ impl ZplParser {
     pub fn with_dpmm(dpmm: i32) -> Self {
         ZplParser {
             printer: VirtualPrinter::with_dpmm(dpmm),
+            field_mode: ZplFieldMode::default(),
             syntax: Default::default(),
             decoding: TextDecoding::Printer,
             formats: HashMap::new(),
@@ -106,6 +136,12 @@ impl ZplParser {
             parser.decoding = TextDecoding::PreferUtf8;
         }
         parser
+    }
+
+    /// Select the numbered-field rules before downloading or recalling formats.
+    pub fn with_field_mode(mut self, mode: ZplFieldMode) -> Self {
+        self.field_mode = mode;
+        self
     }
 
     pub fn parse(&mut self, zpl_data: &[u8]) -> Result<Vec<LabelInfo>, String> {
@@ -149,7 +185,6 @@ impl ZplParser {
         let mut results = Vec::new();
         let mut fields = super::field_sources::JobFields::default();
         let mut symbol_start = None;
-        let mut symbol_ranges: Vec<(usize, std::ops::Range<usize>)> = Vec::new();
         let mut offset = 0;
         let mut plan = crate::job::PrintPlan::default();
         let mut format_start = 0;
@@ -158,16 +193,17 @@ impl ZplParser {
         let mut format_open = false;
         let mut before_download = None;
         let mut layout = FormatLayout::default();
-        let mut result_elements: Vec<LabelElement> = Vec::new();
+        let mut buffer = RecalledFormat::default();
+        let mut assignments = stored_formats::Assignments::default();
+        let mut positioned = false;
         let mut implicit = ImplicitFields::default();
+        let mut excluded = Vec::new();
         let mut mirror_at_format_start = self.printer.label_mirrored;
 
         let mut commands = super::stream::Stream::new(zpl_data, self.syntax);
         // Shapes and bitmaps emit immediately, but their reverse flag can
         // still change until the field is closed.
         let mut graphic_open = false;
-        let mut current_recalled_format: Option<crate::elements::stored_format::RecalledFormat> =
-            None;
 
         while let Some(raw_command) = commands.next().map_err(|e| {
             trace.cursor.page = format_open.then_some(results.len() + 1);
@@ -215,9 +251,10 @@ impl ZplParser {
                 before_download = None;
                 layout = FormatLayout::default();
                 mirror_at_format_start = self.printer.label_mirrored;
+                symbol_start = None;
                 self.printer.reset_label_state();
                 self.printer.clock.start_format();
-                current_recalled_format = None;
+                positioned = false;
                 graphic_open = false;
                 continue;
             }
@@ -255,8 +292,7 @@ impl ZplParser {
             let downloading = before_download.is_some();
             if end_field
                 && (!downloading
-                    || !result_elements.is_empty()
-                    || current_recalled_format.is_some()
+                    || !buffer.elements.is_empty()
                     || self.printer.next_element_field_bytes.is_some()
                     || self.printer.next_element_field_number >= 0)
             {
@@ -274,23 +310,33 @@ impl ZplParser {
             }
             if upper.starts_with("^XF") {
                 if let Some((key, mut rf)) = self.parse_recall_format(command)? {
-                    if let Some(previous) = current_recalled_format.take() {
-                        result_elements.extend(previous.elements);
-                    }
                     if let Some(saved) = fields.formats.get(&key) {
-                        fields.current.append(saved, result_elements.len());
+                        fields.current.append(saved, buffer.elements.len());
                     }
-                    if let Some((fields, saved)) = self.formats.get(&key) {
-                        implicit.extend(fields.iter().map(|slot| result_elements.len() + slot));
+                    if let Some(saved) = self.formats.get(&key) {
+                        assignments.inherit(&saved.defaults);
                         if downloading {
                             layout.include(saved)?;
                         }
-                        Arc::clone(saved).recall(self, &mut rf)?;
+                        Arc::clone(saved).recall(
+                            self,
+                            &mut rf,
+                            &mut implicit,
+                            &mut excluded,
+                            buffer.elements.len(),
+                        )?;
                     }
                     if let Some(mirrored) = rf.mirrored {
                         self.printer.set_print_mirror(mirrored);
                     }
-                    current_recalled_format = Some(rf);
+                    // All recalls and inline fields share a single ^FN namespace.
+                    // Keep the original element order for PDF417 source slots.
+                    for number in rf.field_refs.into_keys() {
+                        buffer.field_refs.entry(number).or_default();
+                    }
+                    for el in rf.elements {
+                        buffer.add_element(el);
+                    }
                 }
                 continue;
             }
@@ -329,10 +375,13 @@ impl ZplParser {
                 }
             }
             if upper.starts_with("^DF") && !downloading {
-                before_download = Some(Defaults::save(&mut self.printer));
-            } else if downloading {
-                layout.command(upper.as_bytes(), command, self.syntax.delimiter);
+                before_download = Some(Defaults::save(self));
+            } else if downloading
+                && layout.command(upper.as_bytes(), command, self.syntax.delimiter)
+            {
+                continue;
             }
+            positioned |= matches!(upper.as_bytes().get(..3), Some(b"^FO" | b"^FT" | b"^FM"));
             let symbol = if end_field {
                 symbol_start
                     .take()
@@ -341,6 +390,7 @@ impl ZplParser {
                 None
             };
             let mut pdf_source = None;
+            let mut source = FieldSource::from_command(upper.as_bytes());
             let parsed = if upper.starts_with("^GF") {
                 self.parse_graphic_field(&bytes)?
             } else if upper.starts_with("^ID") || upper.starts_with("~EG") {
@@ -356,19 +406,41 @@ impl ZplParser {
                     };
                     pdf_source = Some(begin..field_end);
                 }
-                let binding = current_recalled_format.as_ref().is_some_and(|rf| {
-                    rf.field_refs
-                        .contains_key(&self.printer.next_element_field_number)
-                        && self.printer.next_element_field_bytes.is_some()
-                });
+                let number = self.printer.next_element_field_number;
                 if self.printer.active_pdf_origin() == Some(PdfOrigin::Excluded) {
-                    if downloading && self.printer.next_element_field_number >= 0 {
-                        layout.excluded(self.printer.next_element_field_number);
+                    if number >= 0 && self.field_mode == ZplFieldMode::Labelary {
+                        // This slot consumes a value in order and may supply
+                        // ^FE. Keep it until binding, then discard its ink.
+                        source = FieldSource::Excluded;
+                        excluded.push(buffer.elements.len());
+                        self.parse_field_separator(trace.enabled)?
+                    } else {
+                        if downloading && number >= 0 {
+                            layout.excluded(number);
+                        }
+                        self.printer.reset_field_state();
+                        None
                     }
-                    self.printer.reset_field_state();
-                    None
                 } else {
-                    self.parse_field_separator(trace.enabled, binding)?
+                    // The printer mode records values for the entire format.
+                    // In command order, even an unpositioned assignment needs
+                    // its original slot, font and origin until after recall.
+                    let supplied = self.field_mode == ZplFieldMode::Printer
+                        && number >= 0
+                        && self.printer.next_element_field_bytes.is_some();
+                    if supplied {
+                        assignments.record(&self.printer, self.decoding);
+                    }
+                    if supplied
+                        && !positioned
+                        && self.printer.next_element_field_element.is_none()
+                        && self.printer.next_font.is_none()
+                    {
+                        self.printer.reset_field_state();
+                        None
+                    } else {
+                        self.parse_field_separator(trace.enabled)?
+                    }
                 }
             } else if end_format {
                 None
@@ -378,15 +450,13 @@ impl ZplParser {
             if !self.printer.keep_bitmap {
                 fields.retained.clear();
             }
-            if graphic_open && (upper.starts_with("^FR") || upper.starts_with("^LR")) {
-                let elements = current_recalled_format
-                    .as_mut()
-                    .map_or(&mut result_elements, |format| &mut format.elements);
-                if let Some(element) = elements.last_mut() {
-                    element.set_reverse_print(self.printer.get_reverse_print().value);
-                    if downloading {
-                        layout.reverse_last();
-                    }
+            if graphic_open
+                && (upper.starts_with("^FR") || upper.starts_with("^LR"))
+                && let Some(element) = buffer.elements.last_mut()
+            {
+                element.set_reverse_print(self.printer.get_reverse_print().value);
+                if downloading {
+                    layout.reverse_last();
                 }
             }
             if let Some(el) = parsed {
@@ -408,10 +478,7 @@ impl ZplParser {
                     _ => None,
                 };
                 if let Some(f) = deferred {
-                    let slot = result_elements.len()
-                        + current_recalled_format
-                            .as_ref()
-                            .map_or(0, |rf| rf.elements.len());
+                    let slot = buffer.elements.len();
                     match f.field.element.as_deref() {
                         Some(LabelElement::BarcodePdf417Config(_)) if trace.enabled => {
                             fields
@@ -427,45 +494,24 @@ impl ZplParser {
                         _ => {}
                     }
                 }
-                let appended = if let Some(ref mut rf) = current_recalled_format {
-                    stored_formats::bind_encoding(
-                        rf,
-                        &el,
-                        result_elements.len(),
-                        &mut implicit,
-                        &self.printer,
-                        self.decoding,
-                    );
-                    // A ^FN assignment updates existing slots without
-                    // creating an extra field for the next recall.
-                    let count = rf.elements.len();
-                    rf.add_element(el);
-                    rf.elements.len() > count
-                } else {
-                    result_elements.push(el);
-                    true
-                };
-                if appended {
-                    if let Some(span) = symbol
-                        && current_recalled_format.is_none()
-                    {
-                        symbol_ranges.push((result_elements.len(), span));
-                    }
-                    let source = FieldSource::from_command(upper.as_bytes());
-                    self.printer.last_inline = source == FieldSource::InlineGraphic;
-                    if downloading {
-                        layout.field(source);
-                    }
+                let slot = buffer.elements.len();
+                buffer.add_element(el);
+                if let Some(span) = symbol
+                    && buffer.elements.len() > slot
+                {
+                    fields.current.symbols.push((slot, span));
+                }
+                self.printer.last_inline = source == FieldSource::InlineGraphic;
+                if downloading {
+                    layout.field(source);
                 }
             }
 
             // Empty separators (including ^FX comments) do not open
             // the print buffer. A later ^PW applies to the following page.
             if end_field {
-                let printed = !result_elements.is_empty()
-                    || current_recalled_format
-                        .as_ref()
-                        .is_some_and(|rf| !rf.elements.is_empty());
+                positioned = false;
+                let printed = !buffer.elements.is_empty();
                 self.printer.media.width.locked |= printed;
                 if downloading {
                     layout.separator(printed);
@@ -475,10 +521,27 @@ impl ZplParser {
             if end_format {
                 format_open = false;
                 let first = results.len();
-                // Resolve any active recalled format
-                if let Some(ref rf) = current_recalled_format {
-                    result_elements.extend(rf.elements.iter().cloned());
+                if downloading {
+                    layout.defaults = std::mem::take(&mut assignments);
+                } else if self.field_mode == ZplFieldMode::Labelary {
+                    super::labelary_fields::bind(&mut buffer, &mut implicit)
+                        .map_err(|e| trace.cursor.command_error(e))?;
+                } else {
+                    assignments
+                        .apply(&mut buffer, &mut implicit)
+                        .map_err(|e| trace.cursor.command_error(e))?;
                 }
+                if !downloading {
+                    for &slot in &excluded {
+                        if let LabelElement::RecalledField(field) = &mut buffer.elements[slot] {
+                            field.data.clear();
+                            field.data_bytes = None;
+                        }
+                    }
+                }
+                excluded.clear();
+                let result_elements = std::mem::take(&mut buffer.elements);
+                buffer.field_refs.clear();
 
                 if result_elements.is_empty()
                     && self.printer.next_download_format_name.is_empty()
@@ -524,7 +587,10 @@ impl ZplParser {
                         0,
                         &self.printer.clock,
                         &implicit,
+                        &fields.current.symbols,
+                        self.field_mode,
                     )?;
+                    let mut symbols = resolved.symbols;
                     fields.current.load_image(&fields.retained);
                     let mut loss = fields
                         .current
@@ -570,8 +636,14 @@ impl ZplParser {
                         LabelElement::RecalledFieldData(f) => f.sequence.is_some(),
                         _ => false,
                     });
-                    let clock_per_copy = self.printer.clock.changes_per_copy() && result_elements.iter()
-                        .any(|el| matches!(el, LabelElement::RecalledField(f) if f.stored.field.clock_indicators[0].is_some()));
+                    let clock_per_copy = self.printer.clock.changes_per_copy()
+                        && result_elements.iter().any(|el| match el {
+                            LabelElement::RecalledField(f) => {
+                                f.stored.field.clock_indicators[0].is_some()
+                            }
+                            LabelElement::RecalledFieldData(f) => f.clock_indicators[0].is_some(),
+                            _ => false,
+                        });
                     let replicas = self.printer.print_copies.max(1) as usize;
                     for copy in 0..quantity {
                         if copy != 0 && (clock_per_copy || serialized && copy % replicas == 0) {
@@ -580,7 +652,10 @@ impl ZplParser {
                                 copy / replicas,
                                 &self.printer.clock,
                                 &implicit,
+                                &fields.current.symbols,
+                                self.field_mode,
                             )?;
+                            symbols = resolved.symbols;
                             loss = fields
                                 .current
                                 .loss(resolved.omitted_pdf417, trace.enabled)?;
@@ -589,15 +664,15 @@ impl ZplParser {
                             label.elements.splice(0..0, previous.iter().cloned());
                         }
                         if trace.enabled {
-                            // Recalled formats and omitted slots can shift the
-                            // field order. Retain only unambiguous direct spans.
+                            // Quality diagnostics use one-based element numbers,
+                            // including the retained image at the front of the page.
                             let offset = usize::from(previous.is_some());
                             let meta = trace.page(results.len());
-                            if result_elements.len() + offset == label.elements.len() {
-                                meta.commands.extend(
-                                    symbol_ranges.iter().map(|(i, b)| (i + offset, b.clone())),
-                                );
-                            }
+                            meta.commands.extend(
+                                symbols
+                                    .iter()
+                                    .map(|(slot, bytes)| (slot + offset + 1, bytes.clone())),
+                            );
                             meta.format = format;
                             meta.omitted_pdf417 = loss.clone();
                             meta.width_inherited = media.width.selected.is_none();
@@ -638,6 +713,8 @@ impl ZplParser {
                             quantity.saturating_sub(1) / replicas,
                             &self.printer.clock,
                             &retained,
+                            &[],
+                            self.field_mode,
                         )?;
                         fields.retained =
                             static_sources.loss(resolved.omitted_pdf417, trace.enabled)?;
@@ -664,21 +741,18 @@ impl ZplParser {
                     }
                     let inverted = self.printer.label_inverted;
                     if let Some(defaults) = before_download.take() {
-                        defaults.restore(&mut self.printer);
+                        defaults.restore(self);
                     }
                     self.formats.insert(
                         self.printer.next_download_format_name.clone(),
-                        (
-                            std::mem::take(&mut implicit),
-                            Arc::new(std::mem::take(&mut layout)),
-                        ),
+                        Arc::new(std::mem::take(&mut layout)),
                     );
                     self.printer.stored_formats.insert(
                         self.printer.next_download_format_name.clone(),
                         StoredFormat {
                             inverted,
                             mirrored: self.printer.format_mirrored,
-                            elements: result_elements.clone(),
+                            elements: result_elements,
                         },
                     );
                     // This also handles ^PM before ^DF in the stored format.
@@ -686,9 +760,7 @@ impl ZplParser {
                 }
 
                 trace.finish(first..results.len(), end);
-                result_elements.clear();
                 fields.current = Default::default();
-                symbol_ranges.clear();
                 symbol_start = None;
                 implicit.clear();
             }
@@ -967,9 +1039,15 @@ impl ZplParser {
         }
         // Field number
         if upper.starts_with("^FN") {
-            let number = command_text(command, "^FN");
-            if let Ok(v) = number.parse::<i32>()
-                && v >= 0
+            let value = command_text(command, "^FN").trim();
+            let number = match value.split_once('"') {
+                Some((n, prompt)) if prompt.ends_with('"') => n.trim(),
+                _ => value,
+            };
+            if number.is_empty() {
+                self.printer.next_element_field_number = 0;
+            } else if let Ok(v) = number.parse::<i32>()
+                && (0..=9999).contains(&v)
             {
                 self.printer.next_element_field_number = v;
             }
@@ -1526,11 +1604,7 @@ impl ZplParser {
         Ok(())
     }
 
-    fn parse_field_separator(
-        &mut self,
-        traced: bool,
-        binding: bool,
-    ) -> Result<Option<LabelElement>, String> {
+    fn parse_field_separator(&mut self, traced: bool) -> Result<Option<LabelElement>, String> {
         let font = self.printer.get_next_font_or_default();
         if matches!(
             self.printer.next_element_field_element.as_deref(),
@@ -1548,47 +1622,28 @@ impl ZplParser {
             || self.printer.reference_delimiter.is_some()
             || self.printer.clock_indicators[0].is_some()
             || self.printer.variable;
-        let result = if self.printer.next_element_field_number < 0
-            || (dynamic && !binding && !self.printer.next_download_format_name.is_empty())
-        {
-            let rf = crate::elements::stored_format::RecalledField {
-                stored: StoredField {
-                    number: self.printer.next_element_field_number,
-                    field: self.printer.get_field_info(),
-                },
-                data: self.printer.next_element_field_data.clone(),
-                data_bytes: self.printer.next_element_field_bytes.clone(),
-            };
-            // A lone omitted symbol would otherwise look like an empty setup
-            // format at ^XZ. In jobs, resolve it once the print intent is known.
-            if dynamic
-                || (!self.printer.next_download_format_name.is_empty()
-                    && (rf.data_bytes.is_some() || !rf.data.is_empty()))
-                || (traced
-                    && matches!(
-                        rf.stored.field.element.as_deref(),
-                        Some(LabelElement::BarcodePdf417Config(_))
-                    ))
-            {
-                Some(LabelElement::RecalledField(rf))
-            } else {
-                stored_formats::resolve_field(&rf, self.decoding, |_| {})?
-            }
-        } else if binding || self.printer.next_download_format_name.is_empty() {
-            Some(LabelElement::RecalledFieldData(RecalledFieldData {
-                variable: self.printer.variable,
-                sequence: self.printer.sequence.clone(),
-                reference_delimiter: self.printer.reference_delimiter,
-                clock_indicators: self.printer.clock_indicators,
-                number: self.printer.next_element_field_number,
-                data: self.printer.next_element_field_data.clone(),
-                data_bytes: self.printer.next_element_field_bytes.clone(),
-            }))
-        } else {
-            Some(LabelElement::StoredField(StoredField {
+        let rf = crate::elements::stored_format::RecalledField {
+            stored: StoredField {
                 number: self.printer.next_element_field_number,
                 field: self.printer.get_field_info(),
-            }))
+            },
+            data: self.printer.next_element_field_data.clone(),
+            data_bytes: self.printer.next_element_field_bytes.clone(),
+        };
+        // A lone omitted symbol would otherwise look like an empty setup
+        // format at ^XZ. In jobs, resolve it once the print intent is known.
+        let result = if dynamic
+            || rf.stored.number >= 0
+            || (!self.printer.next_download_format_name.is_empty()
+                && (rf.data_bytes.is_some() || !rf.data.is_empty()))
+            || (traced
+                && matches!(
+                    rf.stored.field.element.as_deref(),
+                    Some(LabelElement::BarcodePdf417Config(_))
+                )) {
+            Some(LabelElement::RecalledField(rf))
+        } else {
+            stored_formats::resolve_field(&rf, self.decoding, |_| {})?
         };
         self.printer.reset_field_state();
         Ok(result)
@@ -2205,14 +2260,7 @@ impl ZplParser {
     }
 
     fn parse_download_format(&mut self, command: &str) -> Result<(), String> {
-        let path_text = command_text(command, "^DF");
-        let path = if path_text.is_empty() {
-            STORED_FORMAT_DEFAULT_PATH.to_string()
-        } else {
-            path_text.to_string()
-        };
-        validate_device(&path)?;
-        self.printer.next_download_format_name = ensure_extension(&path, "ZPL");
+        self.printer.next_download_format_name = format_key(command_text(command, "^DF"), "R")?;
         Ok(())
     }
 
@@ -2220,22 +2268,20 @@ impl ZplParser {
         &mut self,
         command: &str,
     ) -> Result<Option<(String, crate::elements::stored_format::RecalledFormat)>, String> {
-        let path_text = command_text(command, "^XF");
-        let path = if path_text.is_empty() {
-            STORED_FORMAT_DEFAULT_PATH.to_string()
-        } else {
-            path_text.to_string()
-        };
-        validate_device(&path)?;
-        let key = ensure_extension(&path, "ZPL");
-        if let Some(v) = self.printer.stored_formats.get(&key) {
-            if let Some(saves) = self.printer.format_saves.get(&key) {
-                self.printer.image_saves.extend(saves.iter().cloned());
+        let name = command_text(command, "^XF");
+        for device in FORMAT_SEARCH {
+            let key = format_key(name, device)?;
+            if let Some(v) = self.printer.stored_formats.get(&key) {
+                if let Some(saves) = self.printer.format_saves.get(&key) {
+                    self.printer.image_saves.extend(saves.iter().cloned());
+                }
+                return Ok(Some((key, v.to_recalled_format())));
             }
-            Ok(Some((key, v.to_recalled_format())))
-        } else {
-            Ok(None)
+            if name.contains(':') {
+                break;
+            }
         }
+        Ok(None)
     }
 
     /// Delete from the active device, including the source metadata for saved
@@ -2339,16 +2385,15 @@ impl ZplParser {
     /// The replicate count groups identical serial values inside the total quantity.
     fn parse_print_quantity(&mut self, command: &str) {
         let parts = self.parameters(command, "^PQ");
-        if let Some(v) = parts.first().and_then(|s| parse_int(s))
-            && v > 0
-        {
-            self.printer.print_quantity = v;
-        }
-        if let Some(v) = parts.get(2).and_then(|s| parse_int(s))
-            && v > 0
-        {
-            self.printer.print_copies = v;
-        }
+        let count = |slot: usize| {
+            parts
+                .get(slot)
+                .and_then(|s| parse_int(s))
+                .filter(|v| (1..=99_999_999).contains(v))
+                .unwrap_or(1)
+        };
+        self.printer.print_quantity = count(0);
+        self.printer.print_copies = count(2);
     }
 }
 
