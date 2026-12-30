@@ -28,6 +28,11 @@ impl Drop for Server {
     }
 }
 
+// Each fixture releases its probes before the child can bind. Keep that
+// small window exclusive so another test cannot claim the same HTTP port
+// and answer this server's health check. Actual print traffic stays parallel.
+static STARTUP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn free_ports() -> (u16, u16) {
     // Hold both probes until both ports are known, so that they differ.
     let probes = [(); 2].map(|_| TcpListener::bind("127.0.0.1:0").unwrap());
@@ -37,6 +42,7 @@ fn free_ports() -> (u16, u16) {
 
 impl Server {
     fn start(with_printer: bool, extra: &[&str]) -> Self {
+        let _startup = STARTUP.lock().unwrap_or_else(|e| e.into_inner());
         let (http, printer) = free_ports();
         let mut command = Command::new(env!("CARGO_BIN_EXE_labelize"));
         command.args(["serve", "--host", "127.0.0.1", "--port", &http.to_string()]);
@@ -49,7 +55,7 @@ impl Server {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        let server = Server {
+        let mut server = Server {
             child,
             client: Client::builder()
                 .timeout(Duration::from_secs(30))
@@ -65,9 +71,17 @@ impl Server {
             .send()
             .is_err()
         {
+            assert!(
+                server.child.try_wait().unwrap().is_none(),
+                "labelize serve exited before becoming ready"
+            );
             assert!(Instant::now() < deadline, "labelize serve did not start");
             std::thread::sleep(Duration::from_millis(50));
         }
+        assert!(
+            server.child.try_wait().unwrap().is_none(),
+            "a different server answered the health check"
+        );
         server
     }
 
@@ -453,6 +467,7 @@ fn printer_is_off_by_default() {
 
 #[test]
 fn invalid_printer_options_fail_at_startup() {
+    let _startup = STARTUP.lock().unwrap_or_else(|e| e.into_inner());
     let taken = TcpListener::bind("127.0.0.1:0").unwrap();
     let taken = taken.local_addr().unwrap().port().to_string();
     let http = free_ports().0.to_string();
