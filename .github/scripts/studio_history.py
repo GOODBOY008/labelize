@@ -38,7 +38,8 @@ class Adapter:
         self.binary = engine
         caps = set(host.identity["capabilities"])
         check({"bind_template_v3", "bind_template_v4", "job_diagnostics_v4",
-               "device_capabilities_v1", "job_reasons_v1"} <= caps, caps)
+               "device_capabilities_v1", "job_reasons_v1", "design_output_v1",
+               "bound_output_v1", "template_export_v1"} <= caps, caps)
 
     def invoke(self, folder, operation, **fields):
         envelope = dict(protocol=1, operation=dict(operation=operation, **fields))
