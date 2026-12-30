@@ -268,6 +268,39 @@ ambiguous command can have no measured placement. A symbol outside its
 design rectangle can still print intact. Check the returned job's layout
 and quality evidence for clipping, quiet zones and damaged symbols.
 
+## Check barcodes after composition
+
+A fixed barcode may become part of a background image. If another layer
+covers it, the final printer bytes can match those of a document in which
+the barcode was hidden deliberately. Keep the original list of visible
+symbols alongside the exact template, settings and bound record.
+
+1. Assign a distinct `job::coverage::SymbolId` to each expected occurrence.
+   Include physical page, format, copy and source identity. Equal values in
+   different objects count separately. A caption belongs to its barcode.
+2. Save the unobscured module mask of each flattened barcode in physical
+   printer dots. Supply the actual rotation, inversion, required quiet
+   rectangle and optional caption through `SymbolIntent`. Call
+   `inspect_composition` on the completed grayscale surface. Use
+   `reconcile` to check that every required occurrence has a result.
+3. For a printer template, use `finish_with_origins`, bind the actual
+   values, then call `PrintTemplate::bound_barcodes` with those fields.
+   Supply the returned ranges, artwork masks and full inventory in
+   `IntentMap` to `job::coverage::prepare_with_intents`. An object emitted
+   as a native command needs only its command range. Render the prepared
+   job returned by the check.
+4. To inspect a fixed layer before binding, use a separate writer with
+   only fixed records and the same background. `finish_fixed` returns a
+   printable program and its native barcode ranges. Variable fields are
+   rejected here. Repeat the complete check for each order.
+
+`SymbolEvidence` reports changes to the body, caption and quiet zone
+separately. `quiet_clipping` counts margin dots outside the page, while
+`quiet_change` describes ink inside the available margin. These checks
+compare specified dots and cannot certify a physical scan. With only a
+printer file, `prepare_with_quality` can inspect recognized native
+elements. It cannot recover design objects from an image.
+
 ## ZPL field markers
 
 A Studio ZPL export places a marker on its own line, immediately before a
