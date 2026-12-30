@@ -7,7 +7,7 @@ use std::io::Write;
 
 mod dpl;
 mod zpl;
-pub use zpl::{Align, ZplText};
+pub use zpl::ZplText;
 
 /// A single-page template using inline markers for ZPL or a byte directory
 /// for EPL, TSPL, CPCL and DPL.

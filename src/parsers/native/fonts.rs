@@ -143,7 +143,9 @@ impl ResidentFont {
         })
     }
 
-    /// Build one single-line printer field from its displayed top left.
+    /// Build one single-line field at a native printer origin. DPL takes
+    /// the displayed top left and resolves its bottom-up coordinates here.
+    /// Use [Self::aligned_command] for a displayed area on any target.
     pub fn command(
         &self,
         x: u32,
@@ -215,5 +217,42 @@ impl ResidentFont {
             codec: codec.into(),
             parameters: "-".into(),
         })
+    }
+}
+
+impl ResidentFont {
+    /// Align a measured line. A caption can supply a top chosen by barcode
+    /// layout. Its lower edge may round by one dot on the resident font grid.
+    pub fn aligned_command(
+        &self,
+        area: InkBox,
+        extent: TextExtent,
+        horizontal: Align,
+        vertical: Align,
+        caption_top: Option<u32>,
+    ) -> Result<Command> {
+        if extent.width > area.width || extent.height > area.height {
+            return Err(error(
+                "Sample text exceeds the object at this device font size",
+            ));
+        }
+        let x = horizontal.offset(area.width - extent.width);
+        let y = caption_top.unwrap_or_else(|| vertical.offset(area.height - extent.height));
+        let pos = area.locate_inner(
+            x,
+            y,
+            extent.width,
+            extent.height,
+            u32::from(caption_top.is_some()),
+        )?;
+        // Top-left resident text is anchored at the rotated local origin.
+        // DPL already converts a displayed corner to its bottom-left home.
+        let (dx, dy) = match (self.target.language, pos.orientation) {
+            (Language::Dpl, _) | (_, Normal) => (0, 0),
+            (_, Rotated90) => (extent.height, 0),
+            (_, Rotated180) => (extent.width, extent.height),
+            (_, Rotated270) => (0, extent.width),
+        };
+        self.command(pos.x + dx, pos.y + dy, pos.orientation, extent)
     }
 }
