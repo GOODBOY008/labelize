@@ -227,3 +227,32 @@ fn required_margin_beyond_paper_is_separate_from_ink_and_body_loss() {
     assert!(r.clipped);
     assert_eq!(r.quiet_clipping.unwrap().changed_dots, 30);
 }
+
+#[test]
+fn solid_caption_overprint_is_distinct_from_padding_and_body_ink() {
+    for reversed in [false, true] {
+        let bars = reference();
+        let mut frame = paper(210, 140);
+        imageops::overlay(&mut frame, &bars, 0, 0);
+        let mut intent = symbol(0, 0, &bars);
+        intent.reversed = reversed;
+        intent.caption = Some(SymbolMask::from_bits([4, 130, 12, 131], vec![0b0010_1000]).unwrap());
+        for x in [4, 6, 8, 11] {
+            frame.put_pixel(x, 130, Luma([0]));
+        }
+        if reversed {
+            imageops::invert(&mut frame);
+        }
+        let inspect = |frame: &GrayImage| {
+            inspect_composition(frame, 1, std::slice::from_ref(&intent))
+                .unwrap()
+                .remove(0)
+        };
+        assert!(inspect(&frame).caption_change.is_none());
+        frame.put_pixel(7, 130, Luma([if reversed { 255 } else { 0 }]));
+        let r = inspect(&frame);
+        assert_eq!(r.check.body, Body::Intact);
+        assert_eq!(r.caption_change.unwrap().bounds_dots, [7, 130, 8, 131]);
+        assert_eq!(r.caption_change.unwrap().changed_dots, 1);
+    }
+}
