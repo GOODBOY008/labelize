@@ -382,3 +382,96 @@ fn resident_text_tracks_its_own_command_even_after_a_fixed_field() {
         assert!(layout[0].quiet_dots.is_none());
     }
 }
+
+#[test]
+fn resident_text_rotates_about_the_printer_corner_not_the_displayed_corner() {
+    // A tight object exposes a misplaced anchor even on an otherwise empty page.
+    let mut failures = Vec::new();
+    for dpmm in [8, 12] {
+        for language in [Tspl, Epl, Cpcl, Dpl] {
+            let target = Target::new(language, dpmm, 400).unwrap();
+            let font = target.font("", false).unwrap();
+            let extent = font.measure("ABC", 12, false).unwrap();
+            for orientation in [Normal, Rotated90, Rotated180, Rotated270] {
+                let area = InkBox {
+                    x: 100,
+                    y: 100,
+                    width: extent.width,
+                    height: extent.height,
+                    orientation,
+                };
+                let bounds = area.displayed().unwrap();
+                let cmd = font
+                    .aligned_command(area, extent, Align::Start, Align::Start, None)
+                    .unwrap();
+                if language == Tspl && dpmm == 8 && orientation == Rotated180 {
+                    assert_eq!(cmd.head, "TEXT 124,112,\"1\",180,1,1,\"");
+                }
+                let (x, y) = match orientation {
+                    Normal => (bounds.left, bounds.top),
+                    Rotated90 => (bounds.right, bounds.top),
+                    Rotated180 => (bounds.right, bounds.bottom),
+                    Rotated270 => (bounds.left, bounds.bottom),
+                };
+                match language {
+                    Tspl => assert!(cmd.head.starts_with(&format!("TEXT {x},{y},"))),
+                    Epl => assert!(cmd.head.starts_with(&format!("A{x},{y},"))),
+                    Cpcl => assert!(cmd.head.ends_with(&format!(" {x} {y} "))),
+                    Dpl => {} // Metric rounding and bottom-up anchors are checked on ink.
+                    _ => unreachable!(),
+                }
+                let mut out = target.template(false).unwrap();
+                out.push_field(
+                    FieldOrigin {
+                        object: Some(1),
+                        expected: Some(bounds),
+                    },
+                    "text",
+                    cmd,
+                    Some("{{code}}"),
+                    "ABC",
+                )
+                .unwrap();
+                let template = out
+                    .finish_with_origins(
+                        Media::Printer,
+                        &GrayImage::from_pixel(400, 400, Luma([255])),
+                    )
+                    .unwrap();
+                let Binding::Bound { bytes, fields } =
+                    template.bind(&record("ABC"), 65536).unwrap()
+                else {
+                    panic!()
+                };
+                let opts = JobOptions {
+                    language: Some(language),
+                    width_mm: 400. / f64::from(dpmm),
+                    height_mm: 400. / f64::from(dpmm),
+                    dpmm,
+                    ..Default::default()
+                };
+                let (_, layout) = prepare_with_field_layout(
+                    &bytes,
+                    &opts,
+                    &Default::default(),
+                    CopyPolicy::Compatible,
+                    &[FieldConstraint::from(&fields[0])],
+                )
+                .unwrap();
+                assert_eq!(layout.len(), 1);
+                let [l, t, r, b] = layout[0].bounds_dots;
+                // Glyph ascenders can overhang the nominal cell by one dot
+                // even at 0 degrees. Test device origins exactly above.
+                let tolerance = 1;
+                if l < 100 - tolerance
+                    || t < 100 - tolerance
+                    || r > i64::from(bounds.right) + tolerance
+                    || b > i64::from(bounds.bottom) + tolerance
+                {
+                    failures.push((language, dpmm, orientation, bounds, layout[0].bounds_dots));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}
