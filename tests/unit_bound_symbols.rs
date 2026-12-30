@@ -169,3 +169,67 @@ fn all_languages_preserve_fixed_artwork_and_native_symbols_without_double_counti
         }
     }
 }
+
+#[test]
+fn independent_fixed_proofs_are_printer_programs_and_reject_variables() {
+    for lang in [Zpl, Epl, Tspl, Cpcl, Dpl] {
+        let target = Target::new(lang, 8, 320).unwrap();
+        let writer = || {
+            if lang == Zpl {
+                target.zpl_template().unwrap()
+            } else {
+                target.template(false).unwrap()
+            }
+        };
+        let mut bg = GrayImage::from_pixel(800, 320, Luma([255]));
+        bg.put_pixel(1, 1, Luma([0]));
+        assert!(writer().finish(Media::Printer, &bg).is_err());
+        let cmd = || {
+            target
+                .barcode(
+                    Code128,
+                    InkBox {
+                        x: 79,
+                        y: 24,
+                        width: 220,
+                        height: 80,
+                        orientation: Normal,
+                    }
+                    .locate(0, 0, 202, 80)
+                    .unwrap(),
+                    2,
+                    false,
+                )
+                .unwrap()
+        };
+        let mut variable = writer();
+        variable
+            .push(3, "code128", cmd(), Some("{{side}}"), "D56789")
+            .unwrap();
+        assert!(variable.finish_fixed(Media::Printer, &bg).is_err());
+        let mut fixed = writer();
+        let mut ids = vec![];
+        if lang == Dpl {
+            fixed.push(1, "code128", cmd(), None, "ABC123").unwrap();
+            ids.push(SymbolId::single(1));
+        }
+        let (program, native) = fixed.finish_fixed(Media::Printer, &bg).unwrap();
+        assert!(!program.starts_with(b"LABELIZE-TPL"));
+        assert_eq!(native.len(), ids.len());
+        let job = prepare_with_intents(
+            &program,
+            &settings(lang),
+            &AnalysisTarget::default(),
+            CopyPolicy::Compatible,
+            &[],
+            IntentMap {
+                inventory: &ids,
+                native: &native,
+                artwork: &[],
+            },
+        )
+        .unwrap();
+        assert_eq!(job.coverage.checked, ids.len());
+        assert!(job.coverage.symbols.iter().all(|s| s.body == Body::Intact));
+    }
+}
