@@ -16,7 +16,9 @@ Preview ZPL, EPL, TSPL, CPCL and DPL labels online or offline. Export PNG or PDF
 
 [Project website](https://labelize.764629910.workers.dev/) · [Playground](https://labelize.764629910.workers.dev/playground/) · [📚 Documentation](https://labelize.764629910.workers.dev/docs/getting-started/) · [Rust API](https://docs.rs/labelize) · [API console](https://labelize.764629910.workers.dev/playground/#api) · [💬 Discussions](https://github.com/GOODBOY008/labelize/discussions) · [📜 Changelog](CHANGELOG.md) · [🚀 Releases](https://github.com/GOODBOY008/labelize/releases)
 
-<img src="docs/playground.png" alt="The Labelize web playground rendering a shipping label" width="860"/>
+<a href="https://github.com/user-attachments/assets/ef557a6d-d07b-4256-b726-7cc90e041de8"><img src="docs/order-to-label.webp" alt="Watch Labelize and Labelize Studio turn two orders into barcode labels" width="860"/></a>
+
+**[Watch the 3:54 demo (MP4)](https://github.com/user-attachments/assets/ef557a6d-d07b-4256-b726-7cc90e041de8)** · [Try the sample orders](https://github.com/GOODBOY008/labelize-studio/tree/main/examples/parcel)
 
 </div>
 
@@ -325,6 +327,8 @@ and send the preloaded request. Choose **Preview in /convert**, set the label
 size and output, then send the render request. [API console](https://labelize.764629910.workers.dev/playground/#api) · [Template integration guide](docs/PRINT_TEMPLATES.md)
 
 ## 🎨 Web Playground
+
+<img src="docs/playground.png" alt="The Labelize web playground rendering a shipping label" width="860"/>
 
 Open the [hosted Playground](https://labelize.764629910.workers.dev/playground/) or visit `/` on a self-hosted Labelize server. The hosted viewer uses a browser worker for PNG previews when available. Fallback rendering and PDF exports send the job to the server. For sensitive labels, use the local CLI or a private server.
 
