@@ -86,6 +86,16 @@ pub struct NativeField {
 }
 
 impl Symbol {
+    /// Standard single-line caption reserve for a linear symbol. The
+    /// caller supplies the measured font height. The gap is half a
+    /// millimetre, rounded to the nearest printer dot.
+    pub fn caption_space(&self, height: u32, dpmm: u32) -> Option<CaptionSpace> {
+        (!self.resolved.matrix()).then_some(CaptionSpace {
+            height,
+            gap: dpmm.div_ceil(2),
+        })
+    }
+
     /// Measure the artwork at printer resolution, without constraining
     /// the chosen pitch to a particular native command's device grid.
     pub fn measure_symbol(
@@ -120,6 +130,12 @@ impl Symbol {
         }
         let quiet_modules = kind.resolve_quiet_checked(options.quiet_modules)?;
         let (w, h) = self.modules.dimensions();
+        if self.encoded_geometry != (kind, (w, h)) {
+            return Err(invalid(
+                "barcode.sample_changed",
+                "Encode the new symbol before measuring it",
+            ));
+        }
         if w == 0 || h == 0 || w > 32000 || h > 32000 {
             return Err(invalid("barcode.extent", "Invalid barcode extent"));
         }
@@ -127,7 +143,14 @@ impl Symbol {
             None => (None, 0),
             Some(CaptionSpace { height, gap }) => {
                 let reserve = u64::from(height) + u64::from(gap);
-                if height == 0 || reserve >= u64::from(area.height) {
+                if height == 0 {
+                    return Err(invalid(
+                        "barcode.caption_height",
+                        "Barcode caption leaves no room for bars",
+                    )
+                    .value(Unit::Dots, 0, Some(1), None));
+                }
+                if reserve >= u64::from(area.height) {
                     return Err(invalid(
                         "barcode.caption_height",
                         "Barcode caption leaves no room for bars",
@@ -135,7 +158,7 @@ impl Symbol {
                     .value(
                         Unit::Dots,
                         reserve as i64,
-                        Some(1),
+                        None,
                         Some(i64::from(area.height) - 1),
                     ));
                 }
@@ -169,9 +192,27 @@ impl Symbol {
                 ))
             }
         };
+        const DOES_NOT_FIT: &str = "Barcode does not fit at the selected module size; enlarge the object or use automatic sizing";
+        if limit == 0 {
+            let (code, actual, minimum) = if w + padding > area.width {
+                ("barcode.object_width", area.width, w + padding)
+            } else {
+                ("barcode.object_height", area.height, h + padding + reserve)
+            };
+            return Err(invalid(code, DOES_NOT_FIT).value(
+                Unit::Dots,
+                actual,
+                Some(minimum.into()),
+                None,
+            ));
+        }
         if requested == 0 || requested > limit {
-            return Err(invalid("barcode.module_fit","Barcode does not fit at the selected module size; enlarge the object or use automatic sizing")
-                .value(Unit::Dots,requested,Some(1),Some(limit.into())));
+            return Err(invalid("barcode.module_fit", DOES_NOT_FIT).value(
+                Unit::Dots,
+                requested,
+                Some(1),
+                Some(limit.into()),
+            ));
         }
         let (module_dots, guard) = match target {
             Some(t) => (

@@ -204,6 +204,48 @@ correction. Two strings of the same length can use different numbers of
 codewords. A capacity error identifies the affected field before a job is
 written. Validate each record even when the design sample fits.
 
+### Measure and write the same encoded sample
+
+Use `Symbol::measure_symbol` for a document image and
+`Target::measure_symbol` for a printer command. Both take an unrotated
+object size and the top left of the displayed object. Choose alignment
+and measure the document font before calling the SDK. The native plan
+adds guard bars, printer pitch constraints and device quantization.
+
+```rust
+use labelize::elements::field_orientation::FieldOrientation::Normal;
+use labelize::{Language, native::{Align, Barcode, InkBox, ModuleSize, SymbolOptions, Target}};
+let printer = Target::new_checked(Language::Dpl, 12, 1200)?;
+let symbol = Barcode::Code128.encode_checked("ABC123")?;
+let area = InkBox { x: 48, y: 80, width: 480, height: 180, orientation: Normal };
+let options = SymbolOptions {
+    module: ModuleSize::Dots(3),
+    horizontal: Align::Center,
+    caption: symbol.caption_space(24, 12),
+    ..Default::default()
+};
+let measured = printer.measure_symbol(&symbol, area, options)?;
+let plan = printer.plan_native_field(&symbol, area, options)?;
+assert_eq!(measured, plan.measured);
+assert_eq!(measured.layout.available_height, 150);
+assert_eq!(measured.layout.caption.unwrap().y, 156);
+# Ok::<(), labelize::native::DeviceIssue>(())
+```
+
+`ModuleSize::Automatic` selects the largest device pitch that fits.
+`Dots` is exact. `Millimeters` rounds once to physical dots and then
+requires that exact pitch. The command never substitutes a smaller manual
+pitch. Inspect `layout.body`, `reserved` and `caption` in local dots,
+`layout.ink` and `layout.with_quiet` on paper, and `placement.ink` after
+the device has rounded its origin and bar height. A larger design reserve
+does not enlarge the native quiet-zone probe.
+
+Pass `plan.command` to `push_field_checked`. Emit a requested caption as a
+separate line, using `ResidentFont::plan_line` or `Target::zpl_caption_checked`.
+Always check the resulting template after binding the real values. An
+unsupported native pitch can still work for verified fixed artwork. A
+variable field must remain editable and retain its expression.
+
 ## Query the native writer
 
 Use `Target::capabilities()` to populate a design inspector for a specific

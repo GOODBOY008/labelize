@@ -24,7 +24,7 @@ pub use crate::margins::{MarginPolicy, UncheckedMargin};
 use crate::{LabelizeError, Language};
 pub use bounds::{Align, Bounds};
 pub use commands::{Command, Symbol};
-pub use fonts::{ResidentFont, TextExtent};
+pub use fonts::{ResidentFont, ResidentText, TextExtent};
 pub use media::{Media, PageCommands};
 pub use writer::{TemplateWriter, ZplText};
 use Barcode::*;

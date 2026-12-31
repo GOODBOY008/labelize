@@ -322,7 +322,75 @@ impl ResidentFont {
     }
 }
 
+/// Style selected by the caller for a single resident line. A caption
+/// uses the reserved top in the local object and rounds magnification down.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ResidentText {
+    pub height_dots: u32,
+    pub horizontal: Align,
+    pub vertical: Align,
+    pub caption_top: Option<u32>,
+    pub reverse: bool,
+    pub wrap: bool,
+}
+
 impl ResidentFont {
+    /// Check device options, measure the actual line, then align it once.
+    pub fn plan_line(
+        &self,
+        area: InkBox,
+        sample: &str,
+        style: ResidentText,
+    ) -> DeviceResult<Command> {
+        let invalid = |code, detail| DeviceIssue::invalid(code, detail).at(self.target);
+        area.displayed()
+            .map_err(|e| DeviceIssue::wrapping("field.bounds", e).at(self.target))?;
+        if style.height_dots == 0 || style.height_dots > 32000 {
+            return Err(
+                invalid("font.size", "Invalid text size or line spacing").value(
+                    Unit::Dots,
+                    style.height_dots,
+                    Some(1),
+                    Some(32000),
+                ),
+            );
+        }
+        if style.caption_top.is_some_and(|top| top >= area.height) {
+            return Err(invalid("font.placement", "Field exceeds its expected area"));
+        }
+        if style.reverse && !self.target.supports_reverse() {
+            return Err(invalid(
+                "field.reverse",
+                "Reverse-color fields are unavailable for this target",
+            )
+            .fixed());
+        }
+        if style.wrap {
+            return Err(
+                invalid("text.wrap", "Use a single line for this printer text field").fixed(),
+            );
+        }
+        let extent =
+            self.measure_checked(sample, style.height_dots, style.caption_top.is_some())?;
+        if let Some(top) = style.caption_top {
+            let available = area.height - top + 1;
+            if extent.height > available {
+                return Err(
+                    invalid("font.caption_fit", "Field exceeds its expected area")
+                        .value(Unit::Dots, extent.height, None, Some(available.into()))
+                        .fixed(),
+                );
+            }
+        }
+        self.aligned_command_checked(
+            area,
+            extent,
+            style.horizontal,
+            style.vertical,
+            style.caption_top,
+        )
+    }
+
     /// Align a measured line. A caption can supply a top chosen by barcode
     /// layout. Its lower edge may round by one dot on the resident font grid.
     pub fn aligned_command(
