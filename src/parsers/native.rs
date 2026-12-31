@@ -10,6 +10,10 @@ mod commands;
 mod issue;
 pub use issue::{DeviceIssue, DeviceResult, Disposition, Unit};
 mod fonts;
+mod layout;
+pub use layout::{
+    CaptionSpace, FieldRect, MeasuredField, ModuleSize, NativeField, SymbolLayout, SymbolOptions,
+};
 mod media;
 mod writer;
 use super::retail::Retail;
@@ -50,7 +54,7 @@ pub enum Barcode {
 /// Coordinates are the top left of the *displayed* ink, after rotation.
 /// Width and height describe that ink *before* rotation, including guards
 /// but excluding captions and quiet zones. All distances are whole dots.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InkBox {
     pub x: u32,
     pub y: u32,
@@ -147,6 +151,16 @@ impl Target {
             language,
             dpmm: dpmm as u32,
             page_height,
+        })
+    }
+
+    fn guard_height(self, kind: Barcode) -> u32 {
+        kind.retail().map_or(0, |retail| {
+            if self.language == Language::Zpl {
+                u32::from(super::zpl::stored_formats::RETAIL_GUARDS.height)
+            } else {
+                retail.guard_height() as u32
+            }
         })
     }
 
@@ -275,13 +289,7 @@ impl Target {
             ));
         }
         let mut angle = (orientation as u16) * 90;
-        let guard = kind.retail().map_or(0, |retail| {
-            if self.language == Language::Zpl {
-                u32::from(super::zpl::stored_formats::RETAIL_GUARDS.height)
-            } else {
-                retail.guard_height() as u32
-            }
-        });
+        let guard = self.guard_height(kind);
         let mut bar_height = height
             .checked_sub(guard)
             .filter(|&h| h > 0)
