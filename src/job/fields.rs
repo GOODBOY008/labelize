@@ -49,7 +49,7 @@ pub fn prepare_with_field_layout(
     copies: CopyPolicy,
     fields: &[FieldConstraint],
 ) -> Result<(CheckedJob, Vec<FieldPlacement>), IntegrityError> {
-    prepare_tracking_symbols(bytes, options, target, copies, fields, |_, _, _| {})
+    prepare_tracking_symbols(bytes, options, target, copies, fields, |_, _, _, _| {})
 }
 
 pub(super) fn prepare_tracking_symbols(
@@ -58,7 +58,15 @@ pub(super) fn prepare_tracking_symbols(
     target: &AnalysisTarget,
     copies: CopyPolicy,
     fields: &[FieldConstraint],
-    mut record: impl FnMut(usize, usize, Range<usize>),
+    mut record: impl FnMut(
+        usize,
+        usize,
+        Range<usize>,
+        (
+            crate::margins::MarginPolicy,
+            crate::margins::MarginInspection,
+        ),
+    ),
 ) -> Result<(CheckedJob, Vec<FieldPlacement>), IntegrityError> {
     let mut cursor = 0;
     for field in fields {
@@ -90,8 +98,8 @@ pub(super) fn prepare_tracking_symbols(
             let Some(command) = page.command_range(p.element) else {
                 continue;
             };
-            if p.quiet.is_some() {
-                record(page.number, p.element, command.clone());
+            if let Some(margins) = p.margins {
+                record(page.number, p.element, command.clone(), margins);
             }
             let i = fields.partition_point(|f| f.bytes.end <= command.start);
             let Some(field) = fields.get(i) else { continue };

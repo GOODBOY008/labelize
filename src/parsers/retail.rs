@@ -28,14 +28,20 @@ impl Retail {
         }
     }
 
+    pub(super) fn margins(self) -> crate::margins::MarginPolicy {
+        use crate::margins::*;
+        match self {
+            Self::Ean13 => EAN13,
+            Self::Ean8 => EAN8,
+            Self::Upca => UPCA,
+            Self::Upce { .. } => UPCE,
+        }
+    }
+
     /// Leading and trailing clear space, measured in modules.
     pub(super) fn quiet_zones(self) -> (i32, i32) {
-        match self {
-            Self::Ean13 => (11, 7),
-            Self::Ean8 => (7, 7),
-            Self::Upca => (9, 9),
-            Self::Upce { .. } => (9, 7),
-        }
+        let [left, _, right, _] = self.margins().design_modules;
+        (left.into(), right.into())
     }
 
     pub fn guard_height(self) -> i32 {

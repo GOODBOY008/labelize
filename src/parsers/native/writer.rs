@@ -40,8 +40,14 @@ struct Slot {
 impl Target {
     /// Select a device charset. UTF-8 is available for CPCL and TSPL.
     pub fn template(self, utf8: bool) -> Result<TemplateWriter> {
+        self.template_checked(utf8).map_err(Into::into)
+    }
+
+    /// Preserve structured constraints from [Self::template].
+    pub fn template_checked(self, utf8: bool) -> DeviceResult<TemplateWriter> {
         let charset = if utf8 { "UTF-8" } else { "US-ASCII" };
-        native_encoding(self.language, charset).map_err(error)?;
+        native_encoding(self.language, charset)
+            .map_err(|e| DeviceIssue::invalid("device.encoding", e).at(self))?;
         Ok(TemplateWriter::new(self, charset))
     }
 }
@@ -91,37 +97,79 @@ impl TemplateWriter {
         expression: Option<&str>,
         sample: &str,
     ) -> Result<()> {
+        self.push_field_checked(origin, kind, command, expression, sample)
+            .map_err(Into::into)
+    }
+
+    /// Preserve structured constraints from [Self::push_field].
+    pub fn push_field_checked(
+        &mut self,
+        origin: FieldOrigin,
+        kind: &str,
+        command: Command,
+        expression: Option<&str>,
+        sample: &str,
+    ) -> DeviceResult<()> {
+        let invalid_sample = |msg| {
+            let mut problem = DeviceIssue::invalid("field.encoding", msg).at(self.target);
+            if !matches!(command.base_kind, "text" | "block") {
+                problem.symbology = Some(command.base_kind);
+            }
+            problem
+        };
         if let Some(b) = origin.expected
             && (b.right <= b.left || b.bottom <= b.top)
         {
-            return Err(error("Empty template field region"));
+            return Err(
+                DeviceIssue::invalid("field.region", "Empty template field region").at(self.target),
+            );
         }
         if command.target != self.target
             || origin
                 .object
                 .is_some_and(|n| n == 0 || n > i32::MAX as usize)
         {
-            return Err(error("Invalid native field target or object number"));
+            return Err(DeviceIssue::invalid(
+                "field.target",
+                "Invalid native field target or object number",
+            )
+            .at(self.target));
         }
         if kind != command.base_kind
             && !(matches!(command.base_kind, "text" | "block") && kind.ends_with("-caption"))
         {
-            return Err(error("The field kind does not match the printer command"));
+            return Err(DeviceIssue::invalid(
+                "field.kind",
+                "The field kind does not match the printer command",
+            )
+            .at(self.target));
         }
         if self.target.language == Language::Zpl {
-            let expression =
-                expression.ok_or_else(|| error("ZPL markers require a variable expression"))?;
-            let field = marker(kind, &command, expression, sample).map_err(error)?;
+            let expression = expression.ok_or_else(|| {
+                DeviceIssue::invalid(
+                    "field.expression",
+                    "ZPL markers require a variable expression",
+                )
+                .at(self.target)
+            })?;
+            let field = marker(kind, &command, expression, sample).map_err(invalid_sample)?;
             if self.body.len().saturating_add(field.len()) > i32::MAX as usize {
-                return Err(error("Template exceeds the field range"));
+                return Err(
+                    DeviceIssue::invalid("field.size", "Template exceeds the field range")
+                        .at(self.target),
+                );
             }
             self.body.extend_from_slice(&field);
             self.origins.push(origin);
             return Ok(());
         }
-        let object = origin
-            .object
-            .ok_or_else(|| error("A directory field requires an object number"))?;
+        let object = origin.object.ok_or_else(|| {
+            DeviceIssue::invalid(
+                "field.origin",
+                "A directory field requires an object number",
+            )
+            .at(self.target)
+        })?;
         let encoded = native_sample(
             self.target.language,
             self.charset,
@@ -130,7 +178,7 @@ impl TemplateWriter {
             expression,
             sample,
         )
-        .map_err(error)?;
+        .map_err(invalid_sample)?;
         let value = expression.map(str::as_bytes).unwrap_or(&encoded);
         let size = command
             .head
@@ -138,7 +186,11 @@ impl TemplateWriter {
             .saturating_add(value.len())
             .saturating_add(command.tail.len());
         if self.body.len().saturating_add(size) > i32::MAX as usize {
-            return Err(error("Template exceeds the field directory range"));
+            return Err(DeviceIssue::invalid(
+                "field.size",
+                "Template exceeds the field directory range",
+            )
+            .at(self.target));
         }
         if expression.is_none() && !matches!(command.base_kind, "text" | "block") {
             self.fixed_barcodes.push(NativeBarcode {
@@ -189,23 +241,104 @@ impl TemplateWriter {
         media: Media,
         canvas: &GrayImage,
     ) -> Result<(Vec<u8>, Vec<NativeBarcode>)> {
-        if !self.origins.is_empty() || !self.slots.is_empty() {
-            return Err(error("Cannot include variables in a fixed layer"));
-        }
         let page = self.write_page(media, canvas, true)?;
         Ok((page.bytes, page.fixed))
     }
 
-    fn write_page(self, media: Media, canvas: &GrayImage, fixed_only: bool) -> Result<WrittenPage> {
-        if !fixed_only && self.origins.is_empty() {
-            return Err(error("No variable fields in this template"));
-        }
+    /// Finish with the same validation and bytes as [Self::finish].
+    pub fn finish_checked(self, media: Media, canvas: &GrayImage) -> DeviceResult<Vec<u8>> {
+        Ok(self.checked_page(media, canvas, false)?.bytes)
+    }
+
+    /// Finish and preserve origin intervals. A failure in the writer or
+    /// its directory never permits a fallback.
+    pub fn finish_with_origins_checked(
+        self,
+        media: Media,
+        canvas: &GrayImage,
+    ) -> DeviceResult<PrintTemplate> {
         let target = self.target;
-        let (width, height) = canvas.dimensions();
-        let frame = target.page(width, media)?;
-        if height != target.page_height || width * height > 16 * 1024 * 1024 {
-            return Err(error("Invalid native background dimensions"));
+        let page = self.checked_page(media, canvas, false)?;
+        PrintTemplate::load(target.language, &page.bytes)
+            .and_then(|file| file.with_origins(page.origins.into_iter(), page.fixed))
+            .map_err(|e| {
+                DeviceIssue::wrapping("template.directory", e)
+                    .at(target)
+                    .failure()
+            })
+    }
+
+    /// Retain device reasons when finishing the fixed-layer proof.
+    pub fn finish_fixed_checked(
+        self,
+        media: Media,
+        canvas: &GrayImage,
+    ) -> DeviceResult<(Vec<u8>, Vec<NativeBarcode>)> {
+        let page = self.checked_page(media, canvas, true)?;
+        Ok((page.bytes, page.fixed))
+    }
+
+    fn frame(
+        &self,
+        media: Media,
+        canvas: &GrayImage,
+        fixed_only: bool,
+    ) -> DeviceResult<PageCommands> {
+        let target = self.target;
+        if fixed_only && (!self.origins.is_empty() || !self.slots.is_empty()) {
+            return Err(DeviceIssue::invalid(
+                "template.unexpected_variable",
+                "Cannot include variables in a fixed layer",
+            )
+            .at(target));
         }
+        if !fixed_only && self.origins.is_empty() {
+            return Err(DeviceIssue::invalid(
+                "template.no_variables",
+                "No variable fields in this template",
+            )
+            .at(target));
+        }
+        let (width, height) = canvas.dimensions();
+        let frame = target.page_checked(width, media)?;
+        if height != target.page_height || width * height > 16 * 1024 * 1024 {
+            return Err(DeviceIssue::invalid(
+                "template.canvas",
+                "Invalid native background dimensions",
+            )
+            .at(target));
+        }
+        Ok(frame)
+    }
+
+    fn write_page(self, media: Media, canvas: &GrayImage, fixed_only: bool) -> Result<WrittenPage> {
+        let frame = self.frame(media, canvas, fixed_only)?;
+        self.emit(frame, canvas, fixed_only)
+    }
+
+    fn checked_page(
+        self,
+        media: Media,
+        canvas: &GrayImage,
+        fixed_only: bool,
+    ) -> DeviceResult<WrittenPage> {
+        let frame = self.frame(media, canvas, fixed_only)?;
+        let target = self.target;
+        self.emit(frame, canvas, fixed_only).map_err(|e| {
+            DeviceIssue::wrapping("template.writer", e)
+                .at(target)
+                .failure()
+        })
+    }
+
+    fn emit(
+        self,
+        frame: PageCommands,
+        canvas: &GrayImage,
+        fixed_only: bool,
+    ) -> Result<WrittenPage> {
+        let target = self.target;
+        let width = canvas.width();
         if target.language == Language::Zpl {
             let mut bytes = if canvas.pixels().any(|p| p[0] < 128) {
                 target.zpl_background(canvas, &frame)?

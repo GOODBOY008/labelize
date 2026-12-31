@@ -76,7 +76,7 @@ pub fn encode_with_options(
     };
 
     // Render to image with quiet zone — ZPL ^BQ includes a 4-module quiet zone
-    let quiet_zone = 4u32;
+    let quiet_zone = u32::from(crate::margins::QR.encoder_modules[0]);
     let img_side = (side + 2 * quiet_zone).saturating_mul(mag);
     let mut img = super::checked_image(img_side, img_side)?;
 

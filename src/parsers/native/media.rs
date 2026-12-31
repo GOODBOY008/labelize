@@ -37,19 +37,36 @@ impl Target {
     }
 
     pub fn page(self, width: u32, media: Media) -> Result<PageCommands> {
+        self.page_checked(width, media).map_err(Into::into)
+    }
+
+    /// Preserve structured constraints from [Self::page].
+    pub fn page_checked(self, width: u32, media: Media) -> DeviceResult<PageCommands> {
         let widths = self.width_range();
+        let width_error = |msg| {
+            DeviceIssue::invalid("device.page_width", msg)
+                .at(self)
+                .value(
+                    Unit::Dots,
+                    width,
+                    Some(widths.min.into()),
+                    Some(widths.max.into()),
+                )
+        };
         if width == 0 || width > widths.max {
-            return Err(error("Invalid native page width"));
+            return Err(width_error("Invalid native page width"));
         }
         if self.language != Language::Epl && media != Media::Printer {
-            return Err(error("EPL stock requires an EPL target"));
+            return Err(
+                DeviceIssue::invalid("device.stock", "EPL stock requires an EPL target").at(self),
+            );
         }
         let height = self.page_height;
         let dpi = if self.dpmm == 8 { 200 } else { 300 };
         let (start, end) = match self.language {
             Language::Zpl => {
                 if width < widths.min {
-                    return Err(error("ZPL print width must be at least two dots"));
+                    return Err(width_error("ZPL print width must be at least two dots"));
                 }
                 (
                     format!("^XA\n^MUD,{dpi},{dpi}\n^PW{width}\n^LL{height}\n^LH0,0\n"),
@@ -66,10 +83,20 @@ impl Target {
                     Media::EplGap(dots) => {
                         let DotRange { min, max } = self.gap_range().unwrap();
                         if !(min..=max).contains(&u32::from(dots)) {
-                            return Err(error(format!(
-                                "EPL gap must be {min} to {max} dots at {} dots/mm",
-                                self.dpmm
-                            )));
+                            return Err(DeviceIssue::invalid(
+                                "device.gap",
+                                format!(
+                                    "EPL gap must be {min} to {max} dots at {} dots/mm",
+                                    self.dpmm
+                                ),
+                            )
+                            .at(self)
+                            .value(
+                                Unit::Dots,
+                                dots,
+                                Some(min.into()),
+                                Some(max.into()),
+                            ));
                         }
                         Some(dots)
                     }

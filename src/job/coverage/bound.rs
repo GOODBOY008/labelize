@@ -29,6 +29,12 @@ pub struct NativePlacement {
     pub id: SymbolId,
     pub element: Option<usize>,
     pub bytes: Range<usize>,
+    /// Missing for a capacity omission. The original JSON shape remains
+    /// unchanged. Consumers can opt into these fields separately.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub policy: Option<crate::native::MarginPolicy>,
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub inspection: MarginInspection,
 }
 
 /// The native reports on the checked job keep their established meaning.
@@ -146,9 +152,9 @@ pub fn prepare_with_intents(
         target,
         copies,
         constraints,
-        |page, element, span| {
+        |page, element, span, margins| {
             if commands.len() <= MAX_SYMBOLS {
-                commands.push((page, element, span));
+                commands.push((page, element, span, margins));
             }
         },
     )?;
@@ -176,7 +182,7 @@ pub fn prepare_with_intents(
         }
         let mut seen = BTreeSet::new();
         let mut instances = BTreeMap::<usize, usize>::new();
-        let mut assign = |span: Range<usize>, element: Option<usize>| {
+        let mut assign = |span: Range<usize>, element: Option<usize>, policy, inspection| {
             let n = locate(sources.native, span.clone())?;
             if !seen.insert(n) {
                 return Err(invalid());
@@ -196,15 +202,30 @@ pub fn prepare_with_intents(
                 id,
                 element,
                 bytes: span,
+                policy,
+                inspection,
             });
             Ok(id)
         };
-        for (_, element, span) in placed {
-            let id = assign(span.clone(), Some(*element))?;
+        for (_, element, span, (policy, margin)) in placed {
+            let intrusion = q.findings.iter().any(
+                |f| matches!(f, QualityFinding::QuietZoneIntrusion(v) if v.element == *element),
+            );
+            let inspection = if intrusion {
+                margin.intruded()
+            } else {
+                *margin
+            };
+            let id = assign(span.clone(), Some(*element), Some(*policy), inspection)?;
             checks.push(outcome(&checked, id, *element));
         }
         for omission in omissions {
-            let id = assign(omission.bytes.clone(), None)?;
+            let id = assign(
+                omission.bytes.clone(),
+                None,
+                None,
+                MarginInspection::unavailable(MarginStatus::Failed, omission.reason),
+            )?;
             checks.push(SymbolCheck::new(id, Body::Missing, Some(omission.reason)));
         }
         let count = masks.iter().take_while(|s| s.id.page == number).count();

@@ -2,6 +2,7 @@
 //! selects candidates. Overlap alone is never evidence of damaged modules.
 use super::*;
 use crate::elements::barcode_symbol::BarcodeKind;
+use crate::margins::{MarginInspection, MarginPolicy};
 
 type Rect = [i64; 4];
 
@@ -57,6 +58,7 @@ pub(crate) struct Placement {
     pub element: usize,
     pub bounds: [i64; 4],
     pub quiet: Option<[i64; 4]>,
+    pub margins: Option<(MarginPolicy, MarginInspection)>,
 }
 
 /// Work is bounded across copies as well as within a page. Masks use one
@@ -170,48 +172,43 @@ pub(crate) struct Review<'a> {
     track_fields: bool,
 }
 
-// Linear symbols need margins only on the scanning axis. The QR encoder
-// already stores a transparent border. Other core images have no such pad.
-fn geometry(item: &LabelElement) -> (&'static str, [i64; 4], i64) {
+// The shape and pitch come from the actual placed element. Requirements
+// belong to the same symbol policy used during encoding and measurement.
+fn geometry(item: &LabelElement) -> (MarginPolicy, i64) {
+    use crate::margins::*;
     use LabelElement::*;
-    let linear = |name, pitch: i32, a: i64, b: i64| {
-        let m = i64::from(pitch.max(1));
-        (name, [a * m, 0, b * m, 0], 0)
-    };
-    let matrix = |name, pitch: i32, quiet, pad: bool| {
-        let side = i64::from(pitch.max(1)) * quiet;
-        (name, [side; 4], if pad { side } else { 0 })
-    };
-    match item {
-        Barcode128(b) => linear("code128", b.width, 10, 10),
-        Barcode39(b) => linear("code39", b.width, 10, 10),
-        Barcode2of5(b) => linear("itf", b.width, 10, 10),
-        BarcodeEan13(b) => linear("ean13", b.width, 11, 7),
-        BarcodeEan8(b) => linear("ean8", b.width, 7, 7),
-        BarcodeUca(b) => linear("upca", b.width, 9, 9),
-        BarcodeUcpe(b) => linear("upce", b.width, 9, 7),
-        BarcodePdf417(b) => matrix("pdf417", b.barcode.module_width, 2, false),
-        BarcodeQr(b) => matrix("qr", b.barcode.magnification, 4, true),
-        BarcodeDatamatrix(b) => matrix("datamatrix", b.barcode.height, 1, false),
-        BarcodeAztec(_) => ("aztec", [0; 4], 0),
-        Maxicode(_) => ("maxicode", [0; 4], 0),
-        BarcodeSymbol(b) => match b.symbol.kind {
-            BarcodeKind::Aztec { .. } => ("aztec", [0; 4], 0),
-            BarcodeKind::MicroPdf417 { .. } => {
-                matrix("micro_pdf417", b.symbol.module as i32, 2, false)
-            }
-            BarcodeKind::Code93
-            | BarcodeKind::Code11 { .. }
-            | BarcodeKind::Codabar { .. }
-            | BarcodeKind::Industrial2of5
-            | BarcodeKind::Standard2of5
-            | BarcodeKind::Msi { .. }
-            | BarcodeKind::Logmars
-            | BarcodeKind::Plessey => linear("linear", b.symbol.module as i32, 10, 10),
-            _ => ("symbol", [0; 4], 0),
-        },
+    let (policy, pitch) = match item {
+        Barcode128(b) => (CODE128, b.width),
+        Barcode39(b) => (CODE39, b.width),
+        Barcode2of5(b) => (ITF, b.width),
+        BarcodeEan13(b) => (EAN13, b.width),
+        BarcodeEan8(b) => (EAN8, b.width),
+        BarcodeUca(b) => (UPCA, b.width),
+        BarcodeUcpe(b) => (UPCE, b.width),
+        BarcodePdf417(b) => (PDF417, b.barcode.module_width),
+        BarcodeQr(b) => (QR, b.barcode.magnification),
+        BarcodeDatamatrix(b) => (DATAMATRIX, b.barcode.height),
+        BarcodeAztec(_) => (AZTEC, 1),
+        Maxicode(_) => (unsupported("maxicode"), 1),
+        BarcodeSymbol(b) => (
+            match b.symbol.kind {
+                BarcodeKind::Aztec { .. } => AZTEC,
+                BarcodeKind::MicroPdf417 { .. } => MICRO_PDF417,
+                BarcodeKind::Code93
+                | BarcodeKind::Code11 { .. }
+                | BarcodeKind::Codabar { .. }
+                | BarcodeKind::Industrial2of5
+                | BarcodeKind::Standard2of5
+                | BarcodeKind::Msi { .. }
+                | BarcodeKind::Logmars
+                | BarcodeKind::Plessey => LINEAR,
+                _ => unsupported("symbol"),
+            },
+            b.symbol.module as i32,
+        ),
         _ => unreachable!("only placed symbols have module geometry"),
-    }
+    };
+    (policy, i64::from(pitch.max(1)))
 }
 
 impl<'a> Review<'a> {
@@ -270,6 +267,7 @@ impl<'a> Review<'a> {
                 element,
                 bounds: ink.page.physical(ink.bounds),
                 quiet: None,
+                margins: None,
             });
         }
         Ok(())
@@ -338,7 +336,13 @@ impl<'a> Review<'a> {
         (x, y): (i32, i32),
         rotation: Option<Rotation>,
     ) -> Result<(), LabelizeError> {
-        let (symbology, mut margins, mut pad) = geometry(item);
+        let (policy, pitch) = geometry(item);
+        let symbology = policy.symbology;
+        let mut margins = policy
+            .inspection_modules
+            .unwrap_or_default()
+            .map(|m| i64::from(m) * pitch);
+        let mut pad = i64::from(policy.encoder_modules[0]) * pitch;
         if rotation.is_none() {
             margins = [0; 4];
             pad = 0
@@ -384,6 +388,15 @@ impl<'a> Review<'a> {
                 element,
                 bounds,
                 quiet: Some(zone),
+                margins: Some((
+                    policy,
+                    match policy.unchecked_reason {
+                        Some(reason) => reason.inspection(),
+                        None => {
+                            MarginInspection::measure(bounds, zone, [0, 0, page.paper, page.height])
+                        }
+                    },
+                )),
             });
         }
         let Some(visible) = intersect(local, [0, 0, page.width, page.height]) else {
@@ -693,6 +706,7 @@ impl Probe {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn exact_job_limits_and_one_extra_are_distinct() {
         for (dots, comparisons, objects) in [(1, 0, 0), (0, 1, 0), (0, 0, 1)] {

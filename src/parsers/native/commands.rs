@@ -52,14 +52,22 @@ impl Command {
 
 impl Barcode {
     pub fn encode(self, value: &str) -> Result<Symbol> {
+        self.encode_checked(value).map_err(Into::into)
+    }
+
+    /// Encode once. An invalid payload is never permission to flatten it.
+    pub fn encode_checked(self, value: &str) -> DeviceResult<Symbol> {
+        let invalid = |detail| DeviceIssue::invalid("barcode.encoding", detail).symbol(self);
         if value.is_empty() {
-            return Err(error("Barcode data is empty"));
+            return Err(
+                DeviceIssue::invalid("barcode.empty", "Barcode data is empty").symbol(self),
+            );
         }
         let mut resolved = self;
         let caption = if self.matrix() {
             value.to_owned()
         } else {
-            normalize_linear(self.name(), value, true).map_err(error)?
+            normalize_linear(self.name(), value, true).map_err(invalid)?
         };
         let img = match self {
             Code128 => barcodes::code128::encode_auto(value, 1, 1),
@@ -82,7 +90,7 @@ impl Barcode {
             ),
             Pdf417 { columns, security } => {
                 let plan = barcodes::pdf417_encoding::text_layout(value, columns, security)
-                    .map_err(error)?;
+                    .map_err(invalid)?;
                 resolved = Pdf417 {
                     columns: plan.columns,
                     security,
@@ -99,10 +107,12 @@ impl Barcode {
             }
             Aztec => barcodes::aztec::encode(value, 1, 0),
         }
-        .map_err(error)?;
+        .map_err(invalid)?;
         let modules = match self {
             Qr(_) => {
-                image::imageops::crop_imm(&img, 4, 4, img.width() - 8, img.height() - 8).to_image()
+                let [l, t, r, b] = self.margin_policy().encoder_modules.map(u32::from);
+                image::imageops::crop_imm(&img, l, t, img.width() - l - r, img.height() - t - b)
+                    .to_image()
             }
             _ if !self.matrix() => image::imageops::crop_imm(&img, 0, 0, img.width(), 1).to_image(),
             _ => img,
@@ -136,10 +146,36 @@ impl Target {
         module: u32,
         reverse: bool,
     ) -> Result<Command> {
+        self.barcode_checked(kind, ink, module, reverse)
+            .map_err(Into::into)
+    }
+
+    /// Construct the same command as [Self::barcode], preserving device reasons.
+    pub fn barcode_checked(
+        self,
+        kind: Barcode,
+        ink: InkBox,
+        module: u32,
+        reverse: bool,
+    ) -> DeviceResult<Command> {
+        let p = self.validate_barcode(kind, ink, module, reverse)?;
+        self.command_for(kind, ink, p, reverse)
+    }
+
+    pub(super) fn validate_barcode(
+        self,
+        kind: Barcode,
+        ink: InkBox,
+        module: u32,
+        reverse: bool,
+    ) -> DeviceResult<Placement> {
+        let issue = |code, detail: &str| DeviceIssue::invalid(code, detail).at(self).symbol(kind);
         if reverse && !self.supports_reverse() {
-            return Err(error(
+            return Err(issue(
+                "field.reverse",
                 "Reverse-color fields are unavailable for this target",
-            ));
+            )
+            .fixed());
         }
         if let Pdf417 { columns, security } = kind {
             let rules = self.pdf417_options();
@@ -147,15 +183,37 @@ impl Target {
                 || security > rules.max_security
                 || (columns == 0 && !rules.automatic_at_bind)
             {
-                return Err(error(
-                    "Resolve the PDF417 columns and correction level before field generation",
+                let message =
+                    "Resolve the PDF417 columns and correction level before field generation";
+                if security > rules.max_security {
+                    return Err(issue("barcode.pdf417_security", message).value(
+                        Unit::Level,
+                        security,
+                        Some(rules.min_security.into()),
+                        Some(rules.max_security.into()),
+                    ));
+                }
+                return Err(issue("barcode.pdf417_columns", message).value(
+                    Unit::Columns,
+                    columns,
+                    Some(i64::from(!rules.automatic_at_bind)),
+                    Some(rules.max_columns.into()),
                 ));
             }
             if security < rules.min_security {
-                return Err(error(format!(
-                    "EPL2 PDF417 requires security level {}–{}",
-                    rules.min_security, rules.max_security
-                )));
+                return Err(issue(
+                    "barcode.pdf417_security",
+                    &format!(
+                        "EPL2 PDF417 requires security level {}–{}",
+                        rules.min_security, rules.max_security
+                    ),
+                )
+                .value(
+                    Unit::Level,
+                    security,
+                    Some(rules.min_security.into()),
+                    Some(rules.max_security.into()),
+                ));
             }
         }
         if matches!(kind, DataMatrix { rectangular: true }) && !self.supports_rectangle() {
@@ -164,18 +222,35 @@ impl Target {
                 Language::Cpcl => "CPCL",
                 _ => "DPL",
             };
-            return Err(error(format!(
-                "{name} Data Matrix requires a square symbol"
-            )));
+            return Err(issue(
+                "barcode.square_only",
+                &format!("{name} Data Matrix requires a square symbol"),
+            )
+            .fixed());
         }
-        let p = self.place(kind, ink, module)?;
+        self.place_checked(kind, ink, module)
+    }
+
+    pub(super) fn command_for(
+        self,
+        kind: Barcode,
+        ink: InkBox,
+        p: Placement,
+        reverse: bool,
+    ) -> DeviceResult<Command> {
         let (head, codec, tail) = match self.language {
-            Language::Zpl => zpl(kind, p, reverse)?,
-            Language::Tspl => tspl(kind, p, ink.width, ink.height)?,
-            Language::Epl => epl(kind, p)?,
-            Language::Cpcl => cpcl(kind, p)?,
-            Language::Dpl => dpl(kind, p, self)?,
-        };
+            Language::Zpl => zpl(kind, p, reverse),
+            Language::Tspl => tspl(kind, p, ink.width, ink.height),
+            Language::Epl => epl(kind, p),
+            Language::Cpcl => cpcl(kind, p),
+            Language::Dpl => dpl(kind, p, self),
+        }
+        .map_err(|e| {
+            DeviceIssue::wrapping("field.writer", e)
+                .at(self)
+                .symbol(kind)
+                .failure()
+        })?;
         Ok(Command {
             target: self,
             base_kind: kind.name(),

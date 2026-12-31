@@ -12,20 +12,27 @@ pub struct Bounds {
 }
 
 impl Barcode {
-    /// Leading, trailing and side margins in modules, before rotation.
-    /// Non-retail margins follow the label designer's conservative defaults.
-    pub(super) fn quiet(self) -> (i32, i32, i32) {
-        if let Some(retail) = self.retail() {
-            let (left, right) = retail.quiet_zones();
-            return (left, right, 0);
+    /// Geometry before rotation. The final native check can have a different
+    /// scope from the recommended blank space in the design.
+    pub fn margin_policy(self) -> MarginPolicy {
+        use crate::margins::*;
+        match self {
+            Code128 => CODE128,
+            Code39 => CODE39,
+            Itf => ITF,
+            Ean13 => EAN13,
+            Ean8 => EAN8,
+            Upca => UPCA,
+            Qr(_) => QR,
+            DataMatrix { .. } => DATAMATRIX,
+            Pdf417 { .. } => PDF417,
+            Aztec => AZTEC,
         }
-        let margin = match self {
-            Qr(_) => 4,
-            DataMatrix { .. } => 1,
-            Pdf417 { .. } | Aztec => 2,
-            _ => 10,
-        };
-        (margin, margin, if self.matrix() { margin } else { 0 })
+    }
+
+    pub(super) fn quiet(self) -> (i32, i32, i32) {
+        let [l, t, r, _] = self.margin_policy().design_modules;
+        (l.into(), r.into(), t.into())
     }
 
     /// Recommended modules on each end for a symmetrically padded design.

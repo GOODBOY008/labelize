@@ -11,14 +11,30 @@ impl TemplateWriter {
         height: u32,
         stroke: Option<u32>,
     ) -> Result<()> {
+        self.dpl_rectangle_checked(x, y, width, height, stroke)
+            .map_err(Into::into)
+    }
+
+    /// Preserve structured constraints from [Self::dpl_rectangle].
+    pub fn dpl_rectangle_checked(
+        &mut self,
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+        stroke: Option<u32>,
+    ) -> DeviceResult<()> {
         let t = self.target;
         if t.language != Language::Dpl || width == 0 || height == 0 || stroke == Some(0) {
-            return Err(error("Invalid DPL rectangle"));
+            return Err(DeviceIssue::invalid("shape.extent", "Invalid DPL rectangle").at(t));
         }
         let bottom = y
             .checked_add(height)
             .and_then(|end| t.page_height.checked_sub(end))
-            .ok_or_else(|| error("DPL field falls outside the media"))?;
+            .ok_or_else(|| {
+                DeviceIssue::invalid("field.outside_media", "DPL field falls outside the media")
+                    .at(t)
+            })?;
         let row = t.dpl_units(bottom)?;
         let column = t.dpl_units(x)?;
         let w = t.dpl_units(width)?.max(1);
@@ -36,12 +52,19 @@ impl TemplateWriter {
 }
 
 impl Target {
-    fn dpl_units(self, dots: u32) -> Result<u32> {
-        if dots <= 32000 && self.units(dots, 10) <= 9999 {
-            Ok(self.units(dots, 10))
-        } else {
-            Err(error("DPL position or size exceeds four digits"))
+    fn dpl_units(self, dots: u32) -> DeviceResult<u32> {
+        let issue = DeviceIssue::invalid("shape.range", "DPL position or size exceeds four digits")
+            .at(self);
+        if dots > 32000 {
+            return Err(issue.value(Unit::Dots, dots, Some(0), Some(32000)));
         }
+        let units = self.units(dots, 10);
+        if units > 9999 {
+            return Err(issue
+                .fixed()
+                .value(Unit::DeviceUnits, units, Some(0), Some(9999)));
+        }
+        Ok(units)
     }
 
     pub(super) fn dpl_background(
