@@ -65,6 +65,14 @@ The same Linux job checks the candidate with the checksum-pinned Studio
 those jobs, save the following intact labels and restore its bundled engine.
 The separate Studio release gate also checks the pinned v3 host.
 
+The [device contract](../.github/scripts/studio_device.py) builds an isolated
+copy of the SDK with one additional quiet module for Code 128. With the same
+Studio source and daemon it checks capabilities, measured margins, rejection
+before submission, template coordinates, decoded output and a return to the
+original engine. The modified engine and spool are temporary. Neither is
+installed. The normal dependency trees of the desktop, daemon, core and
+updater must remain free of the rendering SDK.
+
 Update the workflow's immutable Studio revision when the adapter changes.
 Use a reviewed commit containing the matching adapter, including when
 testing a new SDK before its registry release.

@@ -56,6 +56,14 @@ def engine_test(binary_dir, executable, *args):
         return subprocess.call([harness, *args])
 
 
+def host_contract(cargo):
+    for consumer in (DAEMON, "labelize-printer", "labelize-printer-core", "labelize-printer-updater"):
+        host = cargo("tree", "--locked", "-p", consumer, "--target", "all",
+                     "--edges", "normal", "--prefix", "none", capture=True)
+        if any(line.startswith("labelize v") for line in host.splitlines()):
+            raise RuntimeError(f"{consumer} must use the isolated engine")
+
+
 def run(studio):
     version = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf8"))["package"]["version"]
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target/studio-contract")).resolve()
@@ -90,11 +98,7 @@ def run(studio):
         sdk = [pkg for pkg in lock["package"] if pkg["name"] == "labelize"]
         if len(sdk) != 1 or "source" in sdk[0] or sdk[0]["version"] != version:
             raise RuntimeError("Unexpected registry or duplicate SDK in the test graph")
-        for consumer in (DAEMON, "labelize-printer", "labelize-printer-core", "labelize-printer-updater"):
-            host = cargo("tree", "--locked", "-p", consumer, "--edges", "normal", "--prefix",
-                         "none", capture=True)
-            if any(line.startswith("labelize v") for line in host.splitlines()):
-                raise RuntimeError(f"{consumer} must use the isolated engine")
+        host_contract(cargo)
         cargo("build", "--locked", "-p", ENGINE, "-p", DAEMON)
         runner = [sys.executable, str(Path(__file__).resolve()), "--engine-test", str(binary)]
         cargo("--config", 'target."cfg(all())".runner=' + json.dumps(runner, ensure_ascii=False),
@@ -111,6 +115,8 @@ def run(studio):
         for suite in ("known-symbols.py", "check-design-outputs.py"):
             subprocess.run([sys.executable, "scripts/test/" + suite, "--bin-dir", binary],
                            cwd=project, env=env, check=True)
+        from studio_device import verify
+        verify(ROOT, project, binary, env)
         print(f"Studio verified against {ROOT} ({version})", flush=True)
 
 
