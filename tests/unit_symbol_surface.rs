@@ -256,3 +256,26 @@ fn solid_caption_overprint_is_distinct_from_padding_and_body_ink() {
         assert_eq!(r.caption_change.unwrap().changed_dots, 1);
     }
 }
+
+#[test]
+fn no_mask_clipping_intrusion_and_missing_are_distinct() {
+    use labelize::job::coverage::MarginStatus::*;
+    let mut frame = paper(240, 160);
+    imageops::overlay(&mut frame, &reference(), 8, 16);
+    let mut item = symbol(8, 16, &reference());
+    let inspect = |page: &GrayImage, s: &SymbolIntent| {
+        inspect_composition(page, 1, std::slice::from_ref(s)).unwrap()[0].inspection
+    };
+    assert_eq!(inspect(&frame, &item).status, Unsupported);
+    item.quiet = Some([-12, 16, 230, 144]);
+    let checked = inspect(&frame, &item);
+    assert_eq!(checked.status, Clipped);
+    assert_eq!(checked.widths_dots, Some([8, 0, 20, 0]));
+    frame.put_pixel(6, 26, Luma([0]));
+    let intrusion = inspect(&frame, &item);
+    assert!(intrusion.clipped);
+    assert_eq!(intrusion.status, Intruded);
+    let mut missing = symbol(245, 16, &reference());
+    missing.quiet = Some([225, 16, 467, 144]);
+    assert_eq!(inspect(&frame, &missing).status, Failed);
+}

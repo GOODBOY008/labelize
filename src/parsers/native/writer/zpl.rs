@@ -33,8 +33,15 @@ impl Target {
     /// Start a ZPL template. Unlike a directory target this uses inline
     /// field markers and UTF-8. The regular directory API remains unchanged.
     pub fn zpl_template(self) -> Result<TemplateWriter> {
+        self.zpl_template_checked().map_err(Into::into)
+    }
+
+    /// Start an inline template while preserving the target on error.
+    pub fn zpl_template_checked(self) -> DeviceResult<TemplateWriter> {
         if self.language != Language::Zpl {
-            return Err(error("Expected a ZPL target"));
+            return Err(
+                DeviceIssue::invalid("device.inline_template", "Expected a ZPL target").at(self),
+            );
         }
         Ok(TemplateWriter::new(self, "UTF-8"))
     }
@@ -69,16 +76,32 @@ impl Target {
 
     /// Use the sample for line count and alignment, never for field data.
     pub fn zpl_text(self, area: InkBox, style: ZplText<'_>, sample: &str) -> Result<Command> {
-        area.displayed()?;
+        self.zpl_text_checked(area, style, sample)
+            .map_err(Into::into)
+    }
+
+    /// Preserve structured constraints from [Self::zpl_text].
+    pub fn zpl_text_checked(
+        self,
+        area: InkBox,
+        style: ZplText<'_>,
+        sample: &str,
+    ) -> DeviceResult<Command> {
+        area.displayed()
+            .map_err(|e| DeviceIssue::wrapping("field.bounds", e).at(self))?;
         if style.font.is_empty() && sample.chars().any(|ch| ch as u32 > 255) {
-            return Err(error(
+            return Err(DeviceIssue::invalid(
+                "font.required",
                 "Set the device font path for this Unicode text (for example E:MYFONT.TTF)",
-            ));
+            )
+            .at(self));
         }
         if style.wrap && style.vertical != Align::Start {
-            return Err(error(
+            return Err(DeviceIssue::invalid(
+                "text.alignment",
                 "Wrapped variable text requires top vertical alignment",
-            ));
+            )
+            .at(self));
         }
         let step = (f64::from(style.size) * style.line_spacing).ceil();
         if !step.is_finite()
@@ -87,23 +110,29 @@ impl Target {
             || style.size == 0
             || style.size > area.height
         {
-            return Err(error("Invalid text size or line spacing"));
+            return Err(
+                DeviceIssue::invalid("font.size", "Invalid text size or line spacing").at(self),
+            );
         }
         let step = step as u32;
         let lines = u32::try_from(sample.lines().count().max(1))
-            .map_err(|_| error("Too many text lines"))?;
+            .map_err(|_| DeviceIssue::invalid("text.lines", "Too many text lines").at(self))?;
         let extra = area.height - style.size;
         if lines - 1 > extra / step {
-            return Err(error("Text height exceeds the object"));
+            return Err(
+                DeviceIssue::invalid("text.height", "Text height exceeds the object").at(self),
+            );
         }
         let height = style.size + (lines - 1) * step;
         let top = style.vertical.offset(area.height - height);
-        let pos = area.locate(
-            0,
-            top,
-            area.width,
-            if style.wrap { area.height } else { height },
-        )?;
+        let pos = area
+            .locate(
+                0,
+                top,
+                area.width,
+                if style.wrap { area.height } else { height },
+            )
+            .map_err(|e| DeviceIssue::wrapping("field.bounds", e).at(self))?;
         let block = style.wrap
             || lines > 1
             || pos.orientation != Normal
@@ -124,7 +153,21 @@ impl Target {
         top: u32,
         height: u32,
     ) -> Result<Command> {
-        let pos = area.locate(0, top, area.width, height)?;
+        self.zpl_caption_checked(area, style, top, height)
+            .map_err(Into::into)
+    }
+
+    /// Preserve structured constraints from [Self::zpl_caption].
+    pub fn zpl_caption_checked(
+        self,
+        area: InkBox,
+        style: ZplText<'_>,
+        top: u32,
+        height: u32,
+    ) -> DeviceResult<Command> {
+        let pos = area
+            .locate(0, top, area.width, height)
+            .map_err(|e| DeviceIssue::wrapping("caption.fit", e).at(self))?;
         self.text_command(
             pos,
             ZplText {
@@ -140,7 +183,7 @@ impl Target {
         pos: InkBox,
         style: ZplText<'_>,
         block: Option<(u32, i64)>,
-    ) -> Result<Command> {
+    ) -> DeviceResult<Command> {
         if self.language != Language::Zpl
             || (!style.font.is_empty()
                 && !self
@@ -148,9 +191,11 @@ impl Target {
                     .is_some_and(|rule| rule.accepts(style.font)))
             || !(1..=32000).contains(&style.size)
         {
-            return Err(error(
+            return Err(DeviceIssue::invalid(
+                "font.path",
                 "Expected a ZPL target, a valid size and a printer font path such as E:MYFONT.TTF",
-            ));
+            )
+            .at(self));
         }
         let reverse = if style.reverse { "^FR" } else { "" };
         let mut head = format!("^FO{},{}{reverse}", pos.x, pos.y);
@@ -163,7 +208,11 @@ impl Target {
         }
         let base_kind = if let Some((lines, spacing)) = block {
             if lines > 9999 || !(-9999..=9999).contains(&spacing) {
-                return Err(error("Invalid field block line count or spacing"));
+                return Err(DeviceIssue::invalid(
+                    "text.block",
+                    "Invalid field block line count or spacing",
+                )
+                .at(self));
             }
             let align = match style.horizontal {
                 Align::Start => 'L',

@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 mod bound;
 mod surface;
+pub use crate::margins::{MarginInspection, MarginStatus};
 pub use bound::{prepare_with_intents, IntentJob, IntentMap, NativePlacement};
 pub use surface::{inspect_composition, DotChange, SymbolEvidence, SymbolIntent, SymbolMask};
 

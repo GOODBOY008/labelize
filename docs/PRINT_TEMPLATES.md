@@ -234,6 +234,42 @@ zero-based diagnostic index. It identifies continuous feed, black marks,
 signed offsets, automatic length extension or calibration. Keep the
 original severity and use the diagnostic message as a fallback.
 
+### Report a constraint without parsing its message
+
+The checked writer methods return a `DeviceIssue`. Use its stable `code`,
+`language`, `symbology`, `actual`, inclusive `minimum` and `maximum`, and
+`unit` when available. Add the object and field identities at the call
+site. The diagnostic `detail` is only for display.
+
+```rust
+use labelize::{Language, native::{Barcode, Target, Unit}};
+let target = Target::new_checked(Language::Epl, 8, 320)?;
+let issue = Barcode::Code128.resolve_quiet_checked(9).unwrap_err().at(target);
+assert_eq!(issue.code, "barcode.quiet_too_small");
+assert_eq!((issue.actual, issue.minimum, issue.unit),
+           (Some(9), Some(10), Some(Unit::Modules)));
+assert!(!issue.permits_fixed_artwork());
+# Ok::<(), labelize::native::DeviceIssue>(())
+```
+
+Only `Disposition::FixedArtwork` permits trying the same fixed content as
+artwork. Verify the result and preserve the symbol inventory. Reject invalid
+inputs, writer failures and unknown dispositions. Never freeze a variable.
+
+`Barcode::margin_policy()` separates the design reserve, original encoder
+border and native inspection in modules. QR includes four modules in the
+encoder image, which `Symbol::modules` trims. Code 128 checks both ends
+along the scanning axis. Aztec reserves two modules in a design and has
+no separate native quiet-zone check. The version 1 capabilities JSON is
+unchanged. Serialize `SymbolCapabilities::margins` separately if needed.
+
+After `prepare_with_intents`, read `NativePlacement::inspection` or
+`SymbolEvidence::inspection` for the actual left, top, right and bottom
+widths in physical dots. Artwork uses the supplied mask. Distinguish
+`NotRequired`, `Unsupported`, `Checked`, `Intruded`, `Clipped` and `Failed`.
+Clipping may accompany an intrusion. A missing check never proves clearance.
+The original body and caption findings are independent.
+
 ## Keep field origins when exporting a design
 
 For ZPL, start with `Target::zpl_template()`. Use `InkBox::locate` for a

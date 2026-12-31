@@ -7,6 +7,8 @@ pub use capabilities::{
     Capabilities, DeviceFont, DotRange, FontPath, Pdf417Options, SymbolCapabilities,
 };
 mod commands;
+mod issue;
+pub use issue::{DeviceIssue, DeviceResult, Disposition, Unit};
 mod fonts;
 mod media;
 mod writer;
@@ -14,6 +16,7 @@ use super::retail::Retail;
 use crate::drawers::renderer::field_anchor;
 use crate::elements::{barcode_qr::QrErrorCorrectionLevel, field_orientation::FieldOrientation};
 use crate::error::Result;
+pub use crate::margins::{MarginPolicy, UncheckedMargin};
 use crate::{LabelizeError, Language};
 pub use bounds::{Align, Bounds};
 pub use commands::{Command, Symbol};
@@ -112,9 +115,32 @@ impl Barcode {
 
 impl Target {
     pub fn new(language: Language, dpmm: i32, page_height: u32) -> Result<Self> {
-        if !matches!(dpmm, 8 | 12) || !(1..=32000).contains(&page_height) {
-            return Err(error(
+        Self::new_checked(language, dpmm, page_height).map_err(Into::into)
+    }
+
+    pub fn new_checked(language: Language, dpmm: i32, page_height: u32) -> DeviceResult<Self> {
+        let invalid = |code| {
+            let mut problem = DeviceIssue::invalid(
+                code,
                 "Use 8 or 12 dots/mm and a page height of 1 to 32000 dots",
+            );
+            problem.language = Some(language);
+            problem
+        };
+        if !matches!(dpmm, 8 | 12) {
+            return Err(invalid("device.resolution").value(
+                Unit::DotsPerMm,
+                dpmm,
+                Some(8),
+                Some(12),
+            ));
+        }
+        if !(1..=32000).contains(&page_height) {
+            return Err(invalid("device.page_height").value(
+                Unit::Dots,
+                page_height,
+                Some(1),
+                Some(32000),
             ));
         }
         Ok(Self {
@@ -166,10 +192,32 @@ impl Target {
     /// Return the largest exactly representable pitch at or below the
     /// requested value when automatic. A fixed request never shrinks.
     pub fn module(self, kind: Barcode, requested: u32, automatic: bool) -> Result<u32> {
+        self.module_checked(kind, requested, automatic)
+            .map_err(Into::into)
+    }
+
+    /// Select only an exactly representable pitch. A fixed request is never rounded down.
+    pub fn module_checked(
+        self,
+        kind: Barcode,
+        requested: u32,
+        automatic: bool,
+    ) -> DeviceResult<u32> {
         let max = requested.min(self.max_module(kind));
         let min = if automatic { 1 } else { requested.max(1) };
-        (min..=max).rev().find(|&m|self.pitch_allowed(kind,m)).ok_or_else(||error(format!(
-            "This printer cannot represent a {requested}-dot module at {} dots/mm. Use automatic sizing or change the module width.",self.dpmm)))
+        if let Some(pitch) = (min..=max).rev().find(|&m| self.pitch_allowed(kind, m)) {
+            return Ok(pitch);
+        }
+        let limits = self.symbol_capabilities(kind).module_dots;
+        let issue = DeviceIssue::invalid("barcode.module_unavailable", format!(
+            "This printer cannot represent a {requested}-dot module at {} dots/mm. Use automatic sizing or change the module width.", self.dpmm))
+            .at(self).symbol(kind).value(Unit::Dots, requested,
+                limits.first().map(|r| r.min.into()), limits.last().map(|r| r.max.into()));
+        Err(if (1..=32000).contains(&requested) {
+            issue.fixed()
+        } else {
+            issue
+        })
     }
 
     fn pitch_allowed(self, kind: Barcode, m: u32) -> bool {
@@ -201,7 +249,13 @@ impl Target {
     /// Convert ink placement to the coordinate system used by a native
     /// command. Out-of-range origins are rejected rather than clipped.
     pub fn place(self, kind: Barcode, ink: InkBox, module: u32) -> Result<Placement> {
-        self.module(kind, module, false)?;
+        self.place_checked(kind, ink, module).map_err(Into::into)
+    }
+
+    /// Resolve the actual device origin, guard height and quantized extent.
+    pub fn place_checked(self, kind: Barcode, ink: InkBox, module: u32) -> DeviceResult<Placement> {
+        self.module_checked(kind, module, false)?;
+        let issue = |code, detail| DeviceIssue::invalid(code, detail).at(self).symbol(kind);
         let InkBox {
             mut x,
             mut y,
@@ -210,10 +264,15 @@ impl Target {
             orientation,
         } = ink;
         if width == 0 || height == 0 || width > 32000 || height > 32000 || x > 32000 || y > 32000 {
-            return Err(error("Invalid barcode extent"));
+            return Err(issue("barcode.extent", "Invalid barcode extent"));
         }
         if let Some(reason) = self.orientation_error(kind, orientation) {
-            return Err(error(reason));
+            return Err(issue("barcode.rotation", reason).fixed().value(
+                Unit::Degrees,
+                (orientation as u16) * 90,
+                None,
+                None,
+            ));
         }
         let mut angle = (orientation as u16) * 90;
         let guard = kind.retail().map_or(0, |retail| {
@@ -226,28 +285,48 @@ impl Target {
         let mut bar_height = height
             .checked_sub(guard)
             .filter(|&h| h > 0)
-            .ok_or_else(|| error("Barcode height is too small for the retail guard bars"))?;
+            .ok_or_else(|| {
+                issue(
+                    "barcode.guard_height",
+                    "Barcode height is too small for the retail guard bars",
+                )
+                .value(Unit::Dots, height, Some(i64::from(guard) + 1), None)
+            })?;
         let mut pitch = module;
         if self.language == Language::Dpl {
             let (dx, dy) = field_anchor(width as i32, height as i32, orientation, true, false);
             x = self.units(x + dx as u32, 10);
-            let row = self
-                .page_height
-                .checked_sub(y + dy as u32)
-                .ok_or_else(|| error("DPL field falls outside the media"))?;
+            let row = self.page_height.checked_sub(y + dy as u32).ok_or_else(|| {
+                issue("field.outside_media", "DPL field falls outside the media").value(
+                    Unit::Dots,
+                    y + dy as u32,
+                    None,
+                    Some(self.page_height.into()),
+                )
+            })?;
             y = self.units(row, 10);
             if x > 9999 || y > 9999 {
-                return Err(error("DPL position or size exceeds four digits"));
+                return Err(issue(
+                    "field.position_range",
+                    "DPL position or size exceeds four digits",
+                )
+                .fixed()
+                .value(Unit::DeviceUnits, x.max(y), Some(0), Some(9999)));
             }
             if !kind.matrix() {
                 bar_height = self.units(bar_height, 10);
                 if !(1..=999).contains(&bar_height) {
-                    return Err(error("DPL bar height exceeds the three-digit field"));
+                    return Err(issue(
+                        "barcode.height_range",
+                        "DPL bar height exceeds the three-digit field",
+                    )
+                    .fixed()
+                    .value(Unit::DeviceUnits, bar_height, Some(1), Some(999)));
                 }
             }
-            pitch = self
-                .dpl_pitch(kind, module)
-                .ok_or_else(|| error("Invalid DPL module size"))?;
+            pitch = self.dpl_pitch(kind, module).ok_or_else(|| {
+                issue("barcode.pitch_inconsistent", "Invalid DPL module size").failure()
+            })?;
         } else {
             // A page origin is relative to the shorter data bars.
             match orientation {
@@ -264,7 +343,16 @@ impl Target {
                             kind.retail().map_or(0, |r| r.quiet_zones().0 as u32) * module;
                         if orientation == Normal {
                             x = x.checked_sub(leading).ok_or_else(|| {
-                                error("CPCL barcode requires space for the leading quiet zone")
+                                issue(
+                                    "barcode.leading_quiet",
+                                    "CPCL barcode requires space for the leading quiet zone",
+                                )
+                                .value(
+                                    Unit::Dots,
+                                    x,
+                                    Some(leading.into()),
+                                    None,
+                                )
                             })?;
                         } else {
                             y += width + leading;
@@ -274,9 +362,14 @@ impl Target {
                 Language::Tspl if matches!(kind, Pdf417 { .. }) => angle = (360 - angle) % 360,
                 Language::Zpl if matches!(kind, Qr(_)) => {
                     // The generated ^BY uses a one-dot height at an ^FO anchor.
-                    y = y
-                        .checked_sub(1)
-                        .ok_or_else(|| error("ZPL QR requires a top margin"))?;
+                    y = y.checked_sub(1).ok_or_else(|| {
+                        issue("barcode.top_margin", "ZPL QR requires a top margin").value(
+                            Unit::Dots,
+                            y,
+                            Some(1),
+                            None,
+                        )
+                    })?;
                 }
                 _ => {}
             }

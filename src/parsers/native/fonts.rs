@@ -53,6 +53,11 @@ impl Target {
     /// Select a device-backed font with the same metrics used by the parser.
     /// A blank identifier selects the target's usual template font.
     pub fn font(self, id: &str, utf8: bool) -> Result<ResidentFont> {
+        self.font_checked(id, utf8).map_err(Into::into)
+    }
+
+    /// Preserve structured constraints from [Self::font].
+    pub fn font_checked(self, id: &str, utf8: bool) -> DeviceResult<ResidentFont> {
         use Language::*;
         let ids = self.resident_ids();
         let id = if id.is_empty() {
@@ -61,10 +66,11 @@ impl Target {
             id
         };
         if !ids.contains(&id) {
-            return Err(error(format!(
-                "Unverified {:?} device font '{id}'",
-                self.language
-            )));
+            return Err(DeviceIssue::invalid(
+                "font.unknown",
+                format!("Unverified {:?} device font '{id}'", self.language),
+            )
+            .at(self));
         }
         let (advance, height, maximum, wide) = match self.language {
             Epl => {
@@ -98,7 +104,11 @@ impl Target {
             Zpl => unreachable!("ZPL fonts use device paths"),
         };
         if utf8 && !wide {
-            return Err(error("Select a verified printer CJK font for UTF-8 text"));
+            return Err(DeviceIssue::invalid(
+                "font.utf8",
+                "Select a verified printer CJK font for UTF-8 text",
+            )
+            .at(self));
         }
         Ok(ResidentFont {
             target: self,
@@ -124,17 +134,35 @@ impl ResidentFont {
     /// Compute the extent in dots. Use a ceiling on height for a separate
     /// caption, otherwise select the nearest whole magnification.
     pub fn measure(&self, sample: &str, height_dots: u32, fit_below: bool) -> Result<TextExtent> {
+        self.measure_checked(sample, height_dots, fit_below)
+            .map_err(Into::into)
+    }
+
+    /// Preserve structured constraints from [Self::measure].
+    pub fn measure_checked(
+        &self,
+        sample: &str,
+        height_dots: u32,
+        fit_below: bool,
+    ) -> DeviceResult<TextExtent> {
         if sample.len() > 65536
             || sample
                 .chars()
                 .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
         {
-            return Err(error(
+            return Err(DeviceIssue::invalid(
+                "text.single_line",
                 "Use a single line of up to 65536 bytes for this printer text field",
-            ));
+            )
+            .at(self.target));
         }
         if !self.wide && !sample.is_ascii() {
-            return Err(error("This resident font requires ASCII text"));
+            return Err(DeviceIssue::invalid(
+                "font.ascii",
+                "This resident font requires ASCII text",
+            )
+            .at(self.target)
+            .fixed());
         }
         let ratio = f64::from(height_dots) / self.height;
         let factor = (if fit_below {
@@ -144,15 +172,32 @@ impl ResidentFont {
         } as u32)
             .max(1);
         if factor > self.maximum {
-            return Err(error("Font exceeds the supported device magnification"));
+            return Err(DeviceIssue::invalid(
+                "font.magnification",
+                "Font exceeds the supported device magnification",
+            )
+            .at(self.target)
+            .fixed()
+            .value(
+                Unit::Magnification,
+                factor,
+                Some(1),
+                Some(self.maximum.into()),
+            ));
         }
         let cells = if self.wide {
             use ab_glyph::{Font, FontRef};
-            let font = FontRef::try_from_slice(FontFace::BitmapSquare.ttf_data())
-                .map_err(|_| error("Missing device font"))?;
-            let em = font
-                .units_per_em()
-                .ok_or_else(|| error("Missing device font metrics"))?;
+            let font =
+                FontRef::try_from_slice(FontFace::BitmapSquare.ttf_data()).map_err(|_| {
+                    DeviceIssue::invalid("font.unavailable", "Missing device font")
+                        .at(self.target)
+                        .failure()
+                })?;
+            let em = font.units_per_em().ok_or_else(|| {
+                DeviceIssue::invalid("font.metrics", "Missing device font metrics")
+                    .at(self.target)
+                    .failure()
+            })?;
             sample
                 .chars()
                 .map(|c| f64::from(font.h_advance_unscaled(font.glyph_id(c)) / em))
@@ -179,6 +224,18 @@ impl ResidentFont {
         orientation: FieldOrientation,
         extent: TextExtent,
     ) -> Result<Command> {
+        self.command_checked(x, y, orientation, extent)
+            .map_err(Into::into)
+    }
+
+    /// Preserve structured constraints from [Self::command].
+    pub fn command_checked(
+        &self,
+        x: u32,
+        y: u32,
+        orientation: FieldOrientation,
+        extent: TextExtent,
+    ) -> DeviceResult<Command> {
         let id = &self.id;
         let TextExtent {
             factor: f,
@@ -186,7 +243,9 @@ impl ResidentFont {
             height,
         } = extent;
         if f == 0 || f > self.maximum || [width, height, x, y].into_iter().any(|v| v > 32000) {
-            return Err(error("Invalid device font extent"));
+            return Err(
+                DeviceIssue::invalid("font.extent", "Invalid device font extent").at(self.target),
+            );
         }
         let angle = orientation as u16 * 90;
         let (head, tail, codec) = match self.target.language {
@@ -220,11 +279,23 @@ impl ResidentFont {
                     self.target
                         .page_height
                         .checked_sub(y + dy as u32)
-                        .ok_or_else(|| error("DPL field falls outside the media"))?,
+                        .ok_or_else(|| {
+                            DeviceIssue::invalid(
+                                "field.outside_media",
+                                "DPL field falls outside the media",
+                            )
+                            .at(self.target)
+                        })?,
                     10,
                 );
                 if row > 9999 || col > 9999 {
-                    return Err(error("DPL position exceeds four digits"));
+                    return Err(DeviceIssue::invalid(
+                        "field.position_range",
+                        "DPL position exceeds four digits",
+                    )
+                    .at(self.target)
+                    .fixed()
+                    .value(Unit::DeviceUnits, row.max(col), None, Some(9999)));
                 }
                 let scale = char::from_digit(f, 36).unwrap().to_ascii_uppercase();
                 (
@@ -233,7 +304,12 @@ impl ResidentFont {
                     "line",
                 )
             }
-            Language::Zpl => return Err(error("Use an explicit ZPL font field")),
+            Language::Zpl => {
+                return Err(
+                    DeviceIssue::invalid("font.target", "Use an explicit ZPL font field")
+                        .at(self.target),
+                )
+            }
         };
         Ok(Command {
             target: self.target,
@@ -257,20 +333,44 @@ impl ResidentFont {
         vertical: Align,
         caption_top: Option<u32>,
     ) -> Result<Command> {
+        self.aligned_command_checked(area, extent, horizontal, vertical, caption_top)
+            .map_err(Into::into)
+    }
+
+    /// Preserve structured constraints from [Self::aligned_command].
+    pub fn aligned_command_checked(
+        &self,
+        area: InkBox,
+        extent: TextExtent,
+        horizontal: Align,
+        vertical: Align,
+        caption_top: Option<u32>,
+    ) -> DeviceResult<Command> {
         if extent.width > area.width || extent.height > area.height {
-            return Err(error(
+            let (actual, max) = if extent.width > area.width {
+                (extent.width, area.width)
+            } else {
+                (extent.height, area.height)
+            };
+            return Err(DeviceIssue::invalid(
+                "font.fit",
                 "Sample text exceeds the object at this device font size",
-            ));
+            )
+            .at(self.target)
+            .fixed()
+            .value(Unit::Dots, actual, None, Some(max.into())));
         }
         let x = horizontal.offset(area.width - extent.width);
         let y = caption_top.unwrap_or_else(|| vertical.offset(area.height - extent.height));
-        let pos = area.locate_inner(
-            x,
-            y,
-            extent.width,
-            extent.height,
-            u32::from(caption_top.is_some()),
-        )?;
+        let pos = area
+            .locate_inner(
+                x,
+                y,
+                extent.width,
+                extent.height,
+                u32::from(caption_top.is_some()),
+            )
+            .map_err(|e| DeviceIssue::wrapping("font.placement", e).at(self.target))?;
         // Top-left resident text is anchored at the rotated local origin.
         // DPL already converts a displayed corner to its bottom-left home.
         let (dx, dy) = match (self.target.language, pos.orientation) {
@@ -279,6 +379,6 @@ impl ResidentFont {
             (_, Rotated180) => (extent.width, extent.height),
             (_, Rotated270) => (0, extent.width),
         };
-        self.command(pos.x + dx, pos.y + dy, pos.orientation, extent)
+        self.command_checked(pos.x + dx, pos.y + dy, pos.orientation, extent)
     }
 }

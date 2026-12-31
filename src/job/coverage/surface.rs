@@ -1,6 +1,6 @@
 //! Inspect a consumer's own composited, greyscale printer surface.
 //! The reference is collected before drawing other objects.
-use super::{Body, SymbolCheck, SymbolId, MAX_SYMBOLS};
+use super::{Body, MarginInspection, MarginStatus, SymbolCheck, SymbolId, MAX_SYMBOLS};
 use crate::drawers::renderer::coverage::composition::{
     area, contains, intersect, Difference, Work,
 };
@@ -147,6 +147,10 @@ pub struct SymbolEvidence {
     pub check: SymbolCheck,
     pub bounds_dots: Rect,
     pub quiet_dots: Option<Rect>,
+    /// Actual inspection of the caller-supplied mask, independent of
+    /// any native symbology. No mask means the scope is unknown.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub inspection: MarginInspection,
     pub clipped: bool,
     pub body_change: Option<DotChange>,
     /// Foreground intruding on the available part of the quiet zone.
@@ -359,6 +363,17 @@ impl SymbolIntent {
             check: SymbolCheck::new(self.id, body, reason),
             bounds_dots: bounds,
             quiet_dots: self.quiet,
+            inspection: match self.quiet {
+                Some(zone) if zone != bounds => {
+                    let inspection = MarginInspection::measure(bounds, zone, sheet);
+                    if margin.count > 0 && inspection.widths_dots.is_some() {
+                        inspection.intruded()
+                    } else {
+                        inspection
+                    }
+                }
+                _ => MarginInspection::unavailable(MarginStatus::Unsupported, "quiet.no_mask"),
+            },
             clipped,
             body_change: DotChange::measured(changed),
             quiet_change: DotChange::measured(margin),

@@ -64,6 +64,9 @@ pub struct SymbolCapabilities {
     /// Left, top, right, bottom before rotation, in modules.
     pub quiet: [u16; 4],
     pub symmetric_quiet: u16,
+    /// Opt-in geometry. Serialized separately to preserve the v1 table.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub margins: MarginPolicy,
     /// Clockwise degrees, independent of command syntax.
     pub rotations: Vec<u16>,
     pub module_dots: Vec<DotRange>,
@@ -145,6 +148,7 @@ impl Target {
             kind: kind.name(),
             quiet: [left as u16, side as u16, right as u16, side as u16],
             symmetric_quiet: kind.symmetric_quiet(),
+            margins: kind.margin_policy(),
             rotations: TURNS
                 .into_iter()
                 .filter(|r| self.orientation_error(kind, *r).is_none())
@@ -233,14 +237,21 @@ impl Barcode {
     /// Resolve a symmetric design margin. Zero means the automatic margin.
     /// Check the actual printed body separately after substitution.
     pub fn resolve_quiet(self, requested: u16) -> Result<u16> {
+        self.resolve_quiet_checked(requested).map_err(Into::into)
+    }
+
+    /// Validate a design margin, retaining the actual and required module counts.
+    pub fn resolve_quiet_checked(self, requested: u16) -> DeviceResult<u16> {
         let minimum = self.symmetric_quiet();
         match requested {
             0 => Ok(minimum),
             n if n >= minimum => Ok(n),
-            _ => Err(error(format!(
-                "{} requires at least {minimum} quiet modules",
-                self.name()
-            ))),
+            _ => Err(DeviceIssue::invalid(
+                "barcode.quiet_too_small",
+                format!("{} requires at least {minimum} quiet modules", self.name()),
+            )
+            .symbol(self)
+            .value(Unit::Modules, requested, Some(minimum.into()), None)),
         }
     }
 }
