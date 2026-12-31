@@ -100,7 +100,7 @@ jobs:
         with:
           repository: GOODBOY008/labelize-studio
           # Pin the reviewed adapter independently of the candidate SDK.
-          ref: c38f1c7c1c3cc2e6495cfbfd2bcf2bd7f91d4cab
+          ref: f477cb7f505ad2ea1b6f8815d208aea558397fac
           path: studio-source
           persist-credentials: false
       - uses: actions/setup-python@v7
