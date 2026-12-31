@@ -1,0 +1,17 @@
+/out/
+/node_modules/
+/rust/target/
+/__pycache__/
+/input.zpl
+/order.json
+/shipping.tpl.zpl
+/templates/
+/label.png
+/order.zpl
+/order.png
+/request.json
+/next.zpl
+/next.png
+/batch.zpl
+/batch.pdf
+/truncated.zpl
