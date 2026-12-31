@@ -54,6 +54,20 @@ def digest(project):
     return result.hexdigest()
 
 
+def check_engine(project, binary, version, env):
+    """Reject a stale build even when a prior adapter can render the fixture."""
+    revisions = json.loads((project / "crates/engine/adapter-revisions.json").read_bytes())
+    program = "labelize-studio-engine" + (".exe" if os.name == "nt" else "")
+    with tempfile.TemporaryDirectory(prefix="studio-info-") as tmp:
+        info = Path(tmp) / "identity.json"
+        subprocess.run([binary / program, "info", "--output", info], check=True, env=env, timeout=30)
+        identity = json.loads(info.read_bytes())
+    if (identity["labelize_version"] != version or identity["revision"] != revisions.get(version, 1)
+            or "device_feedback_v1" not in identity["capabilities"]):
+        raise RuntimeError(f"Unexpected Studio engine for Labelize {version}: {identity}")
+    return identity
+
+
 def exercise(project, binary, minimum, env):
     subprocess.run([sys.executable, "scripts/test/device-feedback.py", "--decode",
                     "--bin-dir", binary, "--minimum", str(minimum)],
@@ -68,11 +82,12 @@ def verify(root, project, binary, env):
     source_contract(project)
     before = digest(project)
 
-    def candidate_hash():
-        with (binary / (engine + suffix)).open("rb") as source:
+    def digest_file(path):
+        with path.open("rb") as source:
             return hashlib.file_digest(source, "sha256").digest()
 
-    original = candidate_hash()
+    original = digest_file(binary / (engine + suffix))
+    host = digest_file(binary / daemon)
     with tempfile.TemporaryDirectory(prefix="studio-device-") as folder:
         sdk = Path(folder).resolve() / "sdk"
         sdk.mkdir()
@@ -101,9 +116,14 @@ def verify(root, project, binary, env):
             raise RuntimeError("Studio did not link the SDK with the altered device constraint")
         subprocess.run([*args, "build", "--locked", "-p", engine], cwd=project, env=test_env, check=True)
         changed = trial / "debug"
+        if check_engine(project, changed, version, env) != check_engine(project, binary, version, env):
+            raise RuntimeError("The SDK-only change altered the Studio protocol identity")
         shutil.copy2(binary / daemon, changed / daemon)
+        if digest_file(changed / daemon) != host:
+            raise RuntimeError("Device test did not reuse the same host")
         exercise(project, changed, minimum + 1, env)
-        if before != digest(project) or original != candidate_hash():
+        if (before != digest(project) or original != digest_file(binary / (engine + suffix))
+                or host != digest_file(binary / daemon)):
             raise RuntimeError("Device test changed Studio or the original engine")
         exercise(project, binary, minimum, env)
     print(f"PASS SDK-only margin {minimum} -> {minimum + 1} -> {minimum}, unchanged Studio {before}",
