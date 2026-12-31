@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.16.8] - 2026-12-31
+
+**Existing rendering calls need no changes.** Keep the same Rust, CLI,
+`POST /convert`, Worker, WASM and Android calls and existing printer
+templates. This release adds optional Rust SDK tools for planning labels
+and explaining printer constraints.
+
+### Plan a field before printing
+
+- [Measure an encoded barcode](docs/PRINT_TEMPLATES.md#measure-and-write-the-same-encoded-sample)
+  with `Target::measure_symbol` and write it with `Target::plan_native_field`.
+  Compare the design with the printer's actual pitch, position, bar height
+  and caption space. Automatic sizing can choose a smaller supported pitch.
+  A manual width that the printer cannot represent returns an error.
+- [Use structured errors](docs/PRINT_TEMPLATES.md#report-a-constraint-without-parsing-its-message)
+  to display the value and its limits. For example, requesting nine quiet
+  modules for Code 128 returns `barcode.quiet_too_small` with a minimum of
+  ten. Zero still selects automatic spacing.
+
+### Understand the finished label
+
+- Read the design reserve, the encoder border and the sides examined in
+  the finished job separately. Aztec reserves two modules in a design
+  and needs no additional native quiet-zone check. Code 128 is checked
+  along the scanning axis. QR includes its own four-module border.
+- Inspect clipping and ink in the margin separately from damage to the
+  barcode itself. The existing capabilities JSON and reports retain their
+  format. Request the new details explicitly in Rust.
+
+### Compatibility checks
+
+Across 48 CLI and HTTP comparisons with v1.16.7, page sizes, pixels and
+scans matched. The same Rust client produced identical PNG and PDF files,
+both scanning as `A123`. Two sets of shipping templates produced the same
+20 filled jobs and 40 PNGs in WASM.
+
+[GitHub release](https://github.com/GOODBOY008/labelize/releases/tag/v1.16.8)
+
 ## [1.16.7] - 2026-12-31
 
 **Existing rendering calls need no changes.** Keep the same Rust, CLI,
