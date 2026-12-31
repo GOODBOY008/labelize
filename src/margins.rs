@@ -127,9 +127,14 @@ impl MarginInspection {
         }
     }
 
-    pub(crate) fn measure(body: [i64; 4], zone: [i64; 4], sheet: [i64; 4]) -> Self {
+    pub(crate) fn measure(
+        body: [i64; 4],
+        zone: [i64; 4],
+        sheet: [i64; 4],
+        visible: Option<[i64; 4]>,
+    ) -> Self {
         let [l, t, r, b] = body;
-        if l >= sheet[2] || r <= sheet[0] || t >= sheet[3] || b <= sheet[1] {
+        if visible.is_none() {
             return Self::unavailable(MarginStatus::Failed, "quiet.body_missing");
         }
         let widths = [
@@ -138,11 +143,8 @@ impl MarginInspection {
             (zone[2].min(sheet[2]) - r).max(0),
             (zone[3].min(sheet[3]) - b).max(0),
         ];
-        let clipped = widths != [l - zone[0], t - zone[1], zone[2] - r, zone[3] - b]
-            || body[0] < sheet[0]
-            || body[1] < sheet[1]
-            || body[2] > sheet[2]
-            || body[3] > sheet[3];
+        let clipped =
+            widths != [l - zone[0], t - zone[1], zone[2] - r, zone[3] - b] || visible != Some(body);
         Self {
             status: if clipped {
                 MarginStatus::Clipped
