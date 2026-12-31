@@ -1,0 +1,221 @@
+1
+00:00:00,392 --> 00:00:03,692
+This order number starts
+with three zeros.
+
+2
+00:00:04,742 --> 00:00:08,092
+Read it as a number and
+those zeros disappear.
+
+3
+00:00:09,532 --> 00:00:12,632
+Let's use Labelize to
+keep all six digits
+
+4
+00:00:12,692 --> 00:00:15,552
+in the text and both barcodes.
+
+5
+00:00:16,272 --> 00:00:20,192
+Start with a ZPL file and
+the Labelize command line.
+
+6
+00:00:20,462 --> 00:00:24,382
+Give the converter the width
+and height in millimeters.
+
+7
+00:00:25,602 --> 00:00:27,522
+At eight dots per millimeter,
+
+8
+00:00:27,572 --> 00:00:31,592
+this file renders to 800 by 400 pixels.
+
+9
+00:00:32,292 --> 00:00:35,932
+For more than one order, use a template.
+
+10
+00:00:36,352 --> 00:00:38,982
+One field supplies the printed number,
+
+11
+00:00:39,042 --> 00:00:41,722
+the barcode and the QR code.
+
+12
+00:00:42,362 --> 00:00:44,902
+Pass the record to template fill.
+
+13
+00:00:45,052 --> 00:00:47,662
+The result is a native printer job.
+
+14
+00:00:48,362 --> 00:00:51,592
+Now change the product and order
+number in the next record.
+
+15
+00:00:51,812 --> 00:00:54,502
+Notice the caret in the product name.
+
+16
+00:00:55,532 --> 00:00:57,552
+It prints as text.
+
+17
+00:00:58,402 --> 00:01:00,692
+Preview the next record,
+
+18
+00:01:00,742 --> 00:01:03,572
+then combine both orders in one PDF.
+
+19
+00:01:04,392 --> 00:01:08,612
+To serve another application,
+start the local HTTP server.
+
+20
+00:01:08,882 --> 00:01:13,772
+Open the API console and choose
+the template fill endpoint.
+
+21
+00:01:14,092 --> 00:01:16,872
+Send the template as Base64,
+
+22
+00:01:16,962 --> 00:01:19,622
+with the field values
+in a separate object.
+
+23
+00:01:20,382 --> 00:01:22,882
+The response contains the
+original printer commands
+
+24
+00:01:22,922 --> 00:01:24,822
+with our values filled in.
+
+25
+00:01:24,992 --> 00:01:28,152
+Send those bytes straight
+to the convert endpoint.
+
+26
+00:01:29,472 --> 00:01:32,552
+Set the same paper size and resolution.
+
+27
+00:01:32,752 --> 00:01:35,622
+Now you can preview
+exactly what you send.
+
+28
+00:01:36,452 --> 00:01:38,222
+Here's a common mistake.
+
+29
+00:01:38,272 --> 00:01:40,742
+A numeric order number gets rejected.
+
+30
+00:01:41,272 --> 00:01:44,222
+Use a string to keep the leading zeros.
+
+31
+00:01:45,402 --> 00:01:48,942
+When you validate the job,
+check the label count, too.
+
+32
+00:01:49,182 --> 00:01:51,662
+We expect one label here.
+
+33
+00:01:52,302 --> 00:01:56,312
+If your application runs in
+Rust, call the library directly.
+
+34
+00:01:56,512 --> 00:02:00,072
+Load the template once,
+outside the order loop.
+
+35
+00:02:01,212 --> 00:02:04,762
+Read each record into a map of strings
+
+36
+00:02:04,862 --> 00:02:07,682
+and call fill to get the printer bytes.
+
+37
+00:02:08,172 --> 00:02:12,592
+Use the same dimensions when
+you create the image in Rust.
+
+38
+00:02:12,812 --> 00:02:15,652
+The library returns the image bytes,
+
+39
+00:02:15,732 --> 00:02:17,732
+ready to save or send.
+
+40
+00:02:17,912 --> 00:02:20,952
+Here we write the job, the preview
+
+41
+00:02:20,982 --> 00:02:23,732
+and a PDF to separate files.
+
+42
+00:02:24,342 --> 00:02:28,942
+You can run the engine in JavaScript
+with the WebAssembly package.
+
+43
+00:02:29,122 --> 00:02:31,162
+In Node, encode the same request
+
+44
+00:02:31,232 --> 00:02:34,262
+we sent to the web service.
+
+45
+00:02:34,452 --> 00:02:37,662
+Fill the template and
+create the preview locally,
+
+46
+00:02:37,702 --> 00:02:39,722
+without starting a server.
+
+47
+00:02:40,602 --> 00:02:43,632
+For this order, the printer files match.
+
+48
+00:02:44,532 --> 00:02:46,222
+The previews match, too.
+
+49
+00:02:46,312 --> 00:02:49,162
+Both codes keep all six digits.
+
+50
+00:02:50,182 --> 00:02:51,702
+Try the examples,
+
+51
+00:02:51,752 --> 00:02:55,392
+then test a label on your own printer.
