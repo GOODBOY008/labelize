@@ -16,9 +16,11 @@ Preview ZPL, EPL, TSPL, CPCL and DPL labels online or offline. Export PNG or PDF
 
 [Project website](https://labelize.764629910.workers.dev/) · [Playground](https://labelize.764629910.workers.dev/playground/) · [📚 Documentation](https://labelize.764629910.workers.dev/docs/getting-started/) · [Rust API](https://docs.rs/labelize) · [API console](https://labelize.764629910.workers.dev/playground/#api) · [💬 Discussions](https://github.com/GOODBOY008/labelize/discussions) · [📜 Changelog](CHANGELOG.md) · [🚀 Releases](https://github.com/GOODBOY008/labelize/releases)
 
-<a href="https://github.com/user-attachments/assets/ef557a6d-d07b-4256-b726-7cc90e041de8"><img src="docs/order-to-label.webp" alt="Watch Labelize and Labelize Studio turn two orders into barcode labels" width="860"/></a>
+<a href="https://github.com/user-attachments/assets/83a32a73-93c4-46ae-bc45-4c51d89c30ed"><img src="docs/labelize-developer.webp" alt="Watch Labelize turn two orders into ZPL labels, PNG previews and a PDF with the CLI, HTTP API, Rust SDK and WebAssembly" width="860"/></a>
 
-**[Watch the 3:54 demo (MP4)](https://github.com/user-attachments/assets/ef557a6d-d07b-4256-b726-7cc90e041de8)** · [Try the sample orders](https://github.com/GOODBOY008/labelize-studio/tree/main/examples/parcel)
+**[Watch the developer guide (2:56)](https://github.com/user-attachments/assets/83a32a73-93c4-46ae-bc45-4c51d89c30ed)** · [Run the examples and get subtitles](examples/developer-guide)
+
+[Watch the Labelize and Labelize Studio workflow on YouTube (3:54)](https://youtu.be/a2DTFgKw-fw) · [Try the Studio sample orders](https://github.com/GOODBOY008/labelize-studio/tree/main/examples/parcel)
 
 </div>
 
