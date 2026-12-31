@@ -14,6 +14,9 @@ pub struct Symbol {
     /// PDF417 automatic columns resolved by the encoder for this value.
     pub resolved: Barcode,
     original: Barcode,
+    // The image and resolved descriptor are public legacy fields. Do not
+    // size one symbology and emit another if a caller replaces either.
+    pub(super) encoded_geometry: (Barcode, (u32, u32)),
 }
 
 impl Symbol {
@@ -119,6 +122,7 @@ impl Barcode {
         };
         Ok(Symbol {
             original: self,
+            encoded_geometry: (resolved, modules.dimensions()),
             modules,
             caption,
             resolved,
