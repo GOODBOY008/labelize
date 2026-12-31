@@ -100,6 +100,8 @@ def run(studio):
             raise RuntimeError("Unexpected registry or duplicate SDK in the test graph")
         host_contract(cargo)
         cargo("build", "--locked", "-p", ENGINE, "-p", DAEMON)
+        from studio_device import check_engine, verify
+        check_engine(project, binary, version, env)
         runner = [sys.executable, str(Path(__file__).resolve()), "--engine-test", str(binary)]
         cargo("--config", 'target."cfg(all())".runner=' + json.dumps(runner, ensure_ascii=False),
               "test", "--locked", "-p", ENGINE, "--lib", "--tests")
@@ -115,7 +117,6 @@ def run(studio):
         for suite in ("known-symbols.py", "check-design-outputs.py"):
             subprocess.run([sys.executable, "scripts/test/" + suite, "--bin-dir", binary],
                            cwd=project, env=env, check=True)
-        from studio_device import verify
         verify(ROOT, project, binary, env)
         print(f"Studio verified against {ROOT} ({version})", flush=True)
 
