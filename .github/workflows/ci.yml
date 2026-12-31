@@ -91,7 +91,7 @@ jobs:
         run: |
           if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet HEAD^1 HEAD -- \
             src tests testdata/quality testdata/templates e2e/job Cargo.toml Cargo.lock build.rs .cargo .gitattributes e2e/vector/requirements.txt \
-            .github/scripts/studio_contract.py .github/scripts/studio_history.py .github/workflows/ci.yml; then
+            .github/scripts/studio_contract.py .github/scripts/studio_history.py .github/scripts/studio_device.py .github/workflows/ci.yml; then
             echo "required=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Check out the tested Studio adapter
@@ -109,7 +109,7 @@ jobs:
           python-version: '3.11'
           cache: pip
           cache-dependency-path: e2e/vector/requirements.txt
-      - name: Verify Studio native templates, original design coverage, scans and delivery
+      - name: Verify Studio templates, coverage, delivery and SDK-only device changes
         if: steps.studio.outputs.required == 'true'
         timeout-minutes: 32
         env:
