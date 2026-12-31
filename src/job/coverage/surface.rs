@@ -365,7 +365,7 @@ impl SymbolIntent {
             quiet_dots: self.quiet,
             inspection: match self.quiet {
                 Some(zone) if zone != bounds => {
-                    let inspection = MarginInspection::measure(bounds, zone, sheet);
+                    let inspection = MarginInspection::measure(bounds, zone, sheet, visible);
                     if margin.count > 0 && inspection.widths_dots.is_some() {
                         inspection.intruded()
                     } else {

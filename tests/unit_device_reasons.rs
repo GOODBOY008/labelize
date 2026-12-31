@@ -185,3 +185,52 @@ fn native_policy_and_observed_ink_across_five_languages() {
     }
     assert_eq!(cases, 45);
 }
+
+#[test]
+fn margin_review_reports_missing_partial_and_edge_clipping_on_declared_paper() {
+    use labelize::template::NativeBarcode;
+    let settings = JobOptions {
+        language: Some(Zpl),
+        dpmm: 8,
+        width_mm: 100.,
+        height_mm: 40.,
+        media: MediaPolicy::Compatible,
+        ..Default::default()
+    };
+    for x in [420, 372, 3] {
+        let data = format!("^XA^PW400^FO{x},40^BY1^BCN,60,N,N,N^FDA^FS^XZ");
+        let native = [NativeBarcode {
+            object: 1,
+            bytes: 0..data.len(),
+        }];
+        let result = prepare_with_intents(
+            data.as_bytes(),
+            &settings,
+            &AnalysisTarget::default(),
+            CopyPolicy::Compatible,
+            &[],
+            IntentMap {
+                inventory: &[SymbolId::single(1)],
+                native: &native,
+                artwork: &[],
+            },
+        )
+        .unwrap();
+        let inspected = result.native[0].inspection;
+        match x {
+            420 => {
+                assert_eq!(result.checked.quality().pages[0].quiet_zones_checked, 0);
+                assert_eq!(inspected.status, MarginStatus::Failed);
+                assert_eq!(inspected.widths_dots, None);
+            }
+            372 => {
+                assert_eq!(inspected.status, MarginStatus::Clipped);
+                assert!(inspected.clipped);
+            }
+            _ => {
+                assert_eq!(inspected.status, MarginStatus::Clipped);
+                assert_eq!(inspected.widths_dots, Some([3, 0, 10, 0]));
+            }
+        }
+    }
+}

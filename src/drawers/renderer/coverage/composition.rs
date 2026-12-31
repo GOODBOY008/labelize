@@ -383,6 +383,9 @@ impl<'a> Review<'a> {
             local[2] + margins[2],
             local[3] + margins[3],
         ]);
+        // Printing clips the body before centering it on the paper.
+        // Blank paper outside that window still contributes clear space.
+        let visible = intersect(local, [0, 0, page.width, page.height]);
         if self.track_fields && rotation.is_some() {
             self.proof.placements.push(Placement {
                 element,
@@ -392,14 +395,17 @@ impl<'a> Review<'a> {
                     policy,
                     match policy.unchecked_reason {
                         Some(reason) => reason.inspection(),
-                        None => {
-                            MarginInspection::measure(bounds, zone, [0, 0, page.paper, page.height])
-                        }
+                        None => MarginInspection::measure(
+                            bounds,
+                            zone,
+                            [0, 0, page.paper, page.height],
+                            visible.map(|r| page.physical(r)),
+                        ),
                     },
                 )),
             });
         }
-        let Some(visible) = intersect(local, [0, 0, page.width, page.height]) else {
+        let Some(visible) = visible else {
             return Ok(());
         };
         self.proof.margins += usize::from(margins != [0; 4]);
@@ -706,6 +712,48 @@ impl Probe {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn printable_window_clips_the_body_but_blank_paper_can_supply_the_margin() {
+        use crate::elements::barcode_128::{Barcode128, Barcode128WithData};
+        use crate::margins::MarginStatus::*;
+        let page = Page {
+            width: 400,
+            height: 320,
+            paper: 800,
+            inverted: false,
+            mirrored: false,
+        };
+        let item = LabelElement::Barcode128(Barcode128WithData {
+            barcode: Barcode128 {
+                orientation: Rotation::Normal,
+                height: 60,
+                line: false,
+                line_above: false,
+                check_digit: false,
+                mode: Default::default(),
+            },
+            width: 1,
+            position: Default::default(),
+            reverse_print: Default::default(),
+            line_alignment: Default::default(),
+            caption_style: Default::default(),
+            codewords: None,
+            data: "A".into(),
+        });
+        let image = RgbaImage::new(46, 60);
+        for (x, status) in [(420, Failed), (372, Clipped), (3, Checked)] {
+            let mut work = Work::default();
+            let mut review = Review::new(&mut work, true);
+            review
+                .place(page, 1, &item, &image, (x, 40), Some(Rotation::Normal))
+                .unwrap();
+            let inspection = review.proof.placements[0].margins.unwrap().1;
+            assert_eq!(inspection.status, status);
+            assert_eq!(inspection.widths_dots, (x != 420).then_some([10, 0, 10, 0]));
+            assert_eq!(review.proof.margins, usize::from(x != 420));
+        }
+    }
 
     #[test]
     fn exact_job_limits_and_one_extra_are_distinct() {
