@@ -405,6 +405,32 @@ fn condensed_override_is_local_to_unicode_jobs_and_matches_the_manifest() {
         render(TextOptions::default(), job) == render_png(job.as_bytes(), size()).unwrap().bytes
     );
     assert!(render(TextOptions::unicode(), MIXED_SCRIPT) == expected_png(MIXED_SCRIPT));
+
+    #[cfg(feature = "vector")]
+    {
+        let output = labelize::OutputOptions {
+            mode: labelize::OutputMode::Vector,
+            ..Default::default()
+        };
+        let bytes = labelize::render_pdf_with_text_options(
+            job.as_bytes(),
+            size(),
+            output,
+            TextOptions::unicode().with_font_registry(registry),
+        )
+        .unwrap()
+        .bytes;
+        let pdf = lopdf::Document::load_mem(&bytes).unwrap();
+        let page = pdf.get_pages()[&1];
+        let fonts = pdf.get_page_fonts(page).unwrap();
+        assert!(fonts.values().any(|f| f
+            .get(b"BaseFont")
+            .unwrap()
+            .as_name()
+            .unwrap()
+            .ends_with(b"+HelveticaNeue-CondensedBold")));
+        assert_eq!(pdf.extract_text(&[1]).unwrap().replace('\n', ""), "AbZ 205");
+    }
 }
 
 #[test]

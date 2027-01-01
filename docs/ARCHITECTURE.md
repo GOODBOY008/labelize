@@ -49,7 +49,7 @@ src/drawers/ ── language-blind layout and rendering
   │
   ├─ raster (default) ─► src/images/ ─► PNG or image-backed PDF
   │
-  └─ vector (opt-in) ──► renderer/scene.rs ─► krilla PDF or tiny-skia PNG
+  └─ vector (opt-in) ──► renderer/scene.rs ─► searchable PDF or tiny-skia PNG
 ```
 
 Text and barcode layout are shared by the raster renderer and the scene.
@@ -61,6 +61,11 @@ for curves and diagonals. Both backends keep barcode modules binary, including
 at fractional scene scales. Monochrome PNG uses the printer dot rendering path.
 Both modes store 8-bit grayscale samples. See [Vector output](VECTOR_OUTPUT.md) for
 searchable text, multipage output and fidelity limits.
+
+The PDF writers share a scene traversal in `renderer/scene/pdf.rs`.
+Single-page labels with simple embedded text can write their TrueType
+subsets directly. The first unsupported operation discards that attempt
+and routes the entire document through krilla.
 
 ### Coordinates and transforms
 

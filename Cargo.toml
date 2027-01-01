@@ -49,6 +49,12 @@ write-fonts = "0.56"
 bwipp-rs = { version = "=0.1.0", default-features = false }
 anyd = { version = "0.3.1", default-features = false, features = ["alloc", "encode", "code11", "code128", "code39", "code93", "code49", "codablockf", "codabar", "ean", "twoof5", "msi", "postal", "databar", "pdf417"] }
 base64 = "0.23"
+sirocco = { version = "0.4.3", optional = true }
+# The single-page font subset writer uses the same crates as krilla.
+pdf-writer = { version = "0.15", optional = true }
+subsetter = { version = "0.2.6", optional = true }
+siphasher = { version = "1", optional = true }
+xmp-writer = { version = "0.3", optional = true }
 krilla = { version = "0.8.2", default-features = false, features = ["raster-images"], optional = true }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 png = { version = "0.18", optional = true }
@@ -83,7 +89,10 @@ serve = ["cli", "playground", "serde", "template-json", "dep:axum", "dep:tokio"]
 skill = []
 # Krilla compresses each font subset, Unicode map and page separately.
 # Select the faster Rust compressor only when building the vector backend.
-vector = ["dep:krilla", "dep:png", "flate2/zlib-rs"]
+vector = [
+    "dep:krilla", "dep:png", "flate2/zlib-rs",
+    "dep:pdf-writer", "dep:subsetter", "dep:siphasher", "dep:xmp-writer", "dep:sirocco",
+]
 
 [[bin]]
 name = "labelize"

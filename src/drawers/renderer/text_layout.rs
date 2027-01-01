@@ -134,12 +134,16 @@ impl PaintFonts {
     }
 }
 
+// Both layout and the PDF writer need to distinguish this immutable outline
+// face from a job's registered font, even if their character coverage matches.
+pub(super) static FLEX: std::sync::LazyLock<std::sync::Arc<[u8]>> =
+    std::sync::LazyLock::new(|| std::sync::Arc::from(crate::assets::FONT_ZERO_LATIN));
+
 impl TextLayout {
     /// Apply after wrapping and shaping, before clipping or painting. The
     /// base glyph ID check excludes ligatures and alternate shaped glyphs.
     pub(super) fn calibrate_latin(&mut self, options: &crate::TextOptions) -> Result<(), String> {
         use crate::tuning::{condensed, FONT0_CAP_SCALE, FONT0_RATIO};
-        use std::sync::{Arc, LazyLock};
         if self.fonts.base != LayoutFont::Resident(FontFace::CondensedBold)
             || !self
                 .glyphs
@@ -148,8 +152,6 @@ impl TextLayout {
         {
             return Ok(());
         }
-        static FLEX: LazyLock<Arc<[u8]>> =
-            LazyLock::new(|| Arc::from(crate::assets::FONT_ZERO_LATIN));
         let (bytes, calibration, snap_small) = match options.fonts.helvetica_neue_condensed_bold() {
             Some(face) if options.is_unicode() => (face, &condensed::HELVETICA_NEUE, false),
             _ => (&*FLEX, &condensed::ROBOTO_FLEX, true),
