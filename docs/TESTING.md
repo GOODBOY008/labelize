@@ -22,6 +22,89 @@ trips. The `serve` feature enables tests that launch the real HTTP server;
 `vector` enables scene/PDF coverage. Ignored bootstrap and diagnostic tests
 are explicit operations, not part of the ordinary passing-test count.
 
+## Engine benchmarks
+
+Use the [Criterion suite](../benches/engine.rs) to measure a single label in
+an already running Rust process. For the time an SDK caller waits for a PNG,
+start with `png/order/zpl`. The input bytes are in memory. Timings exclude file
+I/O, startup, network requests and checks of the finished output.
+
+```sh
+# Run each case once with correctness checks, as in CI.
+cargo test --locked --bench engine --features vector
+
+# Measure all 30 cases in an optimized build. Omit --features vector for 26.
+cargo bench --locked --bench engine --features vector
+
+# Measure just the five order previews.
+cargo bench --locked --bench engine --features vector -- '^png/order/'
+
+# Compare complete vector PDF export with encoding the same prebuilt scene.
+cargo bench --locked --bench engine --features vector -- '^pdf_vector'
+```
+
+| Group | Timed work | Inputs |
+| --- | --- | --- |
+| `parse` | Parse bytes in a known language into labels | All eight jobs |
+| `png_preparsed` | Draw an already parsed label and encode PNG | All eight jobs |
+| `png` | Detect the language, parse, draw and encode PNG | All eight jobs |
+| `pdf_raster` | Convert printer bytes to an image-backed PDF | ZPL order and Amazon |
+| `pdf_vector` | Convert printer bytes to a searchable PDF with the `vector` feature | ZPL order and Amazon |
+| `pdf_vector_encode` | Encode a prebuilt `LabelScene` as a searchable PDF with the `vector` feature | ZPL order and Amazon |
+
+The [first order](../testdata/templates/README.md) prints text, Code 128
+and QR at 800 × 400 dots in ZPL, EPL, TSPL, CPCL and DPL. The DPL job also
+downloads a bitmap. Three larger ZPL jobs use 813 × 1626 dots for the
+[Amazon label](../testdata/labels/amazon.zpl), [DHL Paket graphics](../testdata/labels/dhlpaket.zpl)
+and [Arabic text shaping](../testdata/unit/text_auto_script.zpl). All cases
+use 8 dots/mm and PNG previews use the default antialiasing.
+
+The suite checks the language, single-label count, dimensions and visible
+ink. Both PNG paths must produce identical decoded pixels. Each PDF must
+open with one page of the expected size and contain the raster image or
+searchable fixture text. The prebuilt scenes must produce the same PDF bytes
+as the direct conversion before timing starts. The [golden tests](#raster-goldens)
+check fidelity against the reference images separately.
+
+### Compare revisions
+
+Run the first command on the reference revision, then the second on the
+candidate. Use the same checkout and target directory, an idle machine,
+the same Rust toolchain, features, fixtures and benchmark code. Record both
+commit IDs, CPU model and `rustc -Vv` with results you share.
+
+For tags that predate this suite, use a disposable checkout of each tag.
+Copy the same benchmark, its `Cargo.toml` entries and the eight input files
+into both. Keep the tag's locked dependency versions and adapt the parser call
+to match that tag's file conversion behavior. Give each checkout its own
+Cargo target directory and set `CRITERION_HOME` to one shared absolute path
+for reports. This avoids reusing a different checkout's compiled engine when
+two commits share a package version.
+
+Check that the revisions do comparable work. For example, Labelize 1.14.0
+enabled PNG antialiasing by default. When testing an upgrade across that
+boundary, measure the defaults users will see and repeat with the same
+explicit `antialias` setting in `RenderOptions` and `DrawerOptions` on both
+revisions. Check for changed pixels and barcode payloads before attributing
+a timing difference to the implementation.
+
+```sh
+cargo bench --locked --bench engine --features vector -- --save-baseline main
+cargo bench --locked --bench engine --features vector -- --baseline main
+```
+
+The first command replaces the local `main` baseline. The second preserves it.
+Criterion writes reports under `target/criterion/` by default. Each case
+warms up for one second and collects 30 samples with a three-second target.
+Read the time estimate and its 95% confidence interval per case. One element
+is one label, so `elem/s` is labels per second. Parsing also reports bytes
+per second.
+
+Investigate a slowdown when the time change exceeds 5% in two independent
+comparisons and Criterion reports a regression both times. Rerun any noisy
+comparison on a quiet machine. CI fails on incorrect output and leaves timing
+decisions to the reviewer.
+
 ## Studio compatibility
 
 For changes to printer semantics, run the Studio checks in the

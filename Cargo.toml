@@ -11,6 +11,7 @@ documentation = "https://docs.rs/labelize"
 license = "MIT AND BSD-3-Clause"
 readme = "README.crate.md"
 exclude = [
+    "benches/",
     "testdata/",
     "docs/",
     "examples/",
@@ -88,6 +89,7 @@ name = "labelize"
 required-features = ["cli"]
 
 [dev-dependencies]
+criterion = "0.8"
 # Independently scan rendered Aztec and MaxiCode symbols.
 anyd = { version = "0.3.1", default-features = false, features = ["aztec", "maxicode", "scan"] }
 serde_json = "1"
@@ -103,3 +105,7 @@ rxing = { version = "0.9", default-features = false, features = ["decoders", "da
 [[example]]
 name = "vector_audit"
 required-features = ["vector", "serde"]
+
+[[bench]]
+name = "engine"
+harness = false
