@@ -5,10 +5,9 @@
 The optional `vector` feature compiles a language-neutral drawing scene from
 the existing label IR. Positioned glyphs, barcode modules, curves, clipping,
 rotations and physical dimensions are shared between the PDF and PNG consumers.
-The PDF backend uses krilla with embedded subset fonts and Unicode mappings;
-the PNG backend rasterizes those same coordinates with tiny-skia. It does not
-serialize or reparse SVG, and never changes source parsing resolution to scale
-an output image.
+PDF output embeds font subsets and Unicode mappings. The PNG backend
+rasterizes the same coordinates with tiny-skia. Scaling an image keeps the
+original parsing resolution and requires no SVG conversion.
 
 Raster PNG/PDF remains the default. Existing `render_png`, `render_pdf`,
 `lz_render`, `lz_render_lang` and Android methods retain their contracts.
@@ -16,6 +15,27 @@ The new output functions validate their options before rendering. The release
 build configurations, Docker, WASM and Android include the optional backend;
 Rust library users explicitly enable `features = ["vector"]`. krilla 0.8.2
 requires Rust 1.92 or later.
+
+For a single page of individually positioned, printable ASCII text using
+the built-in font 0 faces and straight paths, Labelize writes the used glyphs
+directly with `subsetter` and `pdf-writer`. It keeps the original hinting
+programs and Unicode mappings. It reuses one Sirocco compressor per page
+for font programs, character maps and up to 32 KiB of drawing commands.
+Longer command streams use the same compression as krilla to keep pages
+with repetitive text compact.
+The encoder never caches order text or user fonts across jobs.
+
+Multipage documents, user fonts, shaped runs, curves and images use krilla
+for the whole document. Both writers follow the same scene traversal for
+clipping, drawing order and searchable text. No new option is required.
+Multipage PDFs share font data and metrics across pages.
+
+Enabling `vector` selects `flate2`'s `zlib-rs` backend for the streams written
+by krilla. Cargo shares this setting with other
+`flate2` users in the build, including raster PDF export. Compressed bytes,
+file sizes and PDF identifiers can differ between builds. The
+[engine benchmarks](TESTING.md#engine-benchmarks) measure encoding and
+complete conversion separately.
 
 ## CLI and HTTP
 

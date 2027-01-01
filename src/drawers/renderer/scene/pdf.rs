@@ -8,6 +8,8 @@ use krilla::tagging::{ContentTag, SpanTag};
 use krilla::text::{Font, GlyphId, KrillaGlyph};
 use krilla::{page::PageSettings, Document};
 
+mod simple;
+
 // Avoid rounding a dot-aligned boundary into the adjacent pixel in PDF viewers.
 const EDGE_GUARD: f32 = 0.000_1;
 
@@ -25,8 +27,18 @@ fn encode(scenes: &[LabelScene], outlined: bool) -> Result<Vec<u8>, LabelizeErro
     if scenes.is_empty() {
         return Err(LabelizeError::Render("no scenes to encode".into()));
     }
+    if let [scene] = scenes
+        && !outlined
+        && let Some(bytes) = simple::encode(scene)
+    {
+        return Ok(bytes);
+    }
+    encode_document(scenes, outlined)
+}
+
+fn encode_document(scenes: &[LabelScene], outlined: bool) -> Result<Vec<u8>, LabelizeError> {
     let mut document = Document::new();
-    let mut fonts = Vec::<(text_layout::LayoutFont, Font)>::new();
+    let mut fonts = Vec::new();
     for scene in scenes {
         let settings =
             PageSettings::from_wh(page_extent(scene.width_mm), page_extent(scene.height_mm))
@@ -37,9 +49,11 @@ fn encode(scenes: &[LabelScene], outlined: bool) -> Result<Vec<u8>, LabelizeErro
         surface.push_transform(&PdfTransform::from_scale(scale, scale));
         let result = draw_ops(
             &scene.ops,
-            &mut surface,
-            &mut fonts,
-            outlined,
+            &mut DocumentPainter {
+                surface: &mut surface,
+                fonts: &mut fonts,
+                outlined,
+            },
             false,
             Some(scene.width),
         );
@@ -100,7 +114,7 @@ fn first_text_line(op: &Op) -> Option<usize> {
 // PDFium can round a solid rectangle outward by one device pixel. Use
 // the same bias on a painted field and its opaque mask. Otherwise a
 // floating-point translation can leave a hairline outside an erased edge.
-fn solid_rect(surface: &mut Surface<'_>, r: Rect, color: u8) -> Result<(), LabelizeError> {
+fn solid_rect(r: Rect) -> Path {
     let inner = Rect::from_ltrb(
         r.left() + EDGE_GUARD,
         r.top() + EDGE_GUARD,
@@ -108,99 +122,170 @@ fn solid_rect(surface: &mut Surface<'_>, r: Rect, color: u8) -> Result<(), Label
         r.bottom() - EDGE_GUARD,
     )
     .unwrap_or(r);
-    surface.set_fill(Some(Fill {
-        paint: krilla::color::rgb::Color::new(color, color, color).into(),
-        ..Fill::default()
-    }));
-    surface.draw_path(&pdf_path(&PathBuilder::from_rect(inner))?);
-    Ok(())
+    PathBuilder::from_rect(inner)
 }
 
-fn draw_ops(
-    ops: &[Op],
-    surface: &mut Surface<'_>,
-    fonts: &mut Vec<(text_layout::LayoutFont, Font)>,
+// Use one traversal for both serializers. Clipping, text extraction order
+// and boundaries between calibrated and unmodified glyphs are layout rules.
+trait Painter<'a> {
+    type Error;
+    type Saved;
+
+    fn fill(&mut self, path: &Path, color: u8, rule: FillRule) -> Result<(), Self::Error>;
+    fn image(&mut self, image: &RgbaImage, x: f32, y: f32) -> Result<(), Self::Error>;
+    fn push(
+        &mut self,
+        transform: Transform,
+        clip: Option<Rect>,
+    ) -> Result<Self::Saved, Self::Error>;
+    fn pop(&mut self, saved: Self::Saved);
+    fn begin_span(&mut self, text: &str);
+    fn end_span(&mut self);
+    fn run(
+        &mut self,
+        face: &'a text_layout::LayoutFont,
+        glyphs: &[text_layout::PlacedGlyph],
+        native: bool,
+    ) -> Result<(), Self::Error>;
+}
+
+struct DocumentPainter<'a, 'page, 'doc> {
+    surface: &'page mut Surface<'doc>,
+    fonts: &'page mut Vec<PdfFont<'a>>,
     outlined: bool,
+}
+
+impl<'a> Painter<'a> for DocumentPainter<'a, '_, '_> {
+    type Error = LabelizeError;
+    type Saved = bool;
+
+    fn fill(&mut self, path: &Path, color: u8, rule: FillRule) -> Result<(), Self::Error> {
+        self.surface.set_fill(Some(Fill {
+            paint: krilla::color::rgb::Color::new(color, color, color).into(),
+            rule: match rule {
+                FillRule::EvenOdd => PdfFillRule::EvenOdd,
+                _ => PdfFillRule::NonZero,
+            },
+            ..Fill::default()
+        }));
+        self.surface.draw_path(&pdf_path(path)?);
+        Ok(())
+    }
+
+    fn image(&mut self, image: &RgbaImage, x: f32, y: f32) -> Result<(), Self::Error> {
+        self.surface
+            .push_transform(&PdfTransform::from_translate(x, y));
+        if let Some(paths) = binary_image_paths(image) {
+            // Local image resampling can change entire rows/columns
+            // even with Interpolate=false. Bilevel pixels have exact
+            // geometry: paint their background once, then their ink.
+            let bounds = Rect::from_xywh(0.0, 0.0, image.width() as f32, image.height() as f32)
+                .ok_or_else(|| LabelizeError::Render("empty image".into()))?;
+            self.fill(&solid_rect(bounds), 255, FillRule::Winding)?;
+            self.surface.set_fill(Some(Fill::default()));
+            for path in paths {
+                self.surface.draw_path(&path);
+            }
+        } else {
+            self.surface.draw_image(
+                krilla::image::Image::from_rgba8(
+                    image.as_raw().clone(),
+                    image.width(),
+                    image.height(),
+                ),
+                Size::from_wh(image.width() as f32, image.height() as f32)
+                    .ok_or_else(|| LabelizeError::Render("empty image".into()))?,
+            );
+        }
+        self.surface.pop();
+        Ok(())
+    }
+
+    fn push(
+        &mut self,
+        transform: Transform,
+        clip: Option<Rect>,
+    ) -> Result<Self::Saved, Self::Error> {
+        self.surface.push_transform(&pdf_transform(transform));
+        if let Some(rect) = clip {
+            self.surface.push_clip_path(
+                &pdf_path(&PathBuilder::from_rect(rect))?,
+                &PdfFillRule::NonZero,
+            );
+        }
+        Ok(clip.is_some())
+    }
+
+    fn pop(&mut self, clipped: bool) {
+        if clipped {
+            self.surface.pop();
+        }
+        self.surface.pop();
+    }
+
+    fn begin_span(&mut self, text: &str) {
+        self.surface.start_tagged(ContentTag::Span(
+            SpanTag::empty().with_actual_text(Some(text)),
+        ));
+    }
+
+    fn end_span(&mut self) {
+        self.surface.end_tagged();
+    }
+
+    fn run(
+        &mut self,
+        face: &'a text_layout::LayoutFont,
+        glyphs: &[text_layout::PlacedGlyph],
+        native: bool,
+    ) -> Result<(), Self::Error> {
+        let font = if let Some(font) = self.fonts.iter().find(|font| font.source == face) {
+            font
+        } else {
+            self.fonts.push(PdfFont::new(face)?);
+            self.fonts.last().unwrap()
+        };
+        draw_run(glyphs, font, self.surface, self.outlined, native)
+    }
+}
+
+fn draw_ops<'a, P: Painter<'a>>(
+    ops: &'a [Op],
+    painter: &mut P,
     in_text_block: bool,
     page_width: Option<u32>,
-) -> Result<(), LabelizeError> {
+) -> Result<(), P::Error> {
     for op in ops {
         match op {
             Op::Path {
                 path, color, rule, ..
-            } => {
-                surface.set_fill(Some(Fill {
-                    paint: krilla::color::rgb::Color::new(*color, *color, *color).into(),
-                    rule: match rule {
-                        FillRule::EvenOdd => PdfFillRule::EvenOdd,
-                        _ => PdfFillRule::NonZero,
-                    },
-                    ..Fill::default()
-                }));
-                surface.draw_path(&pdf_path(path)?);
-            }
+            } => painter.fill(path, *color, *rule)?,
             Op::SolidRect { bounds, color } => {
-                solid_rect(surface, *bounds, *color)?;
+                painter.fill(&solid_rect(*bounds), *color, FillRule::Winding)?
             }
-            Op::Image { image, x, y } => {
-                surface.push_transform(&PdfTransform::from_translate(*x, *y));
-                if let Some(paths) = binary_image_paths(image) {
-                    // Local image resampling can change entire rows/columns
-                    // even with Interpolate=false. Bilevel pixels have exact
-                    // geometry: paint their background once, then their ink.
-                    let bounds =
-                        Rect::from_xywh(0.0, 0.0, image.width() as f32, image.height() as f32)
-                            .ok_or_else(|| LabelizeError::Render("empty image".into()))?;
-                    solid_rect(surface, bounds, 255)?;
-                    surface.set_fill(Some(Fill::default()));
-                    for path in paths {
-                        surface.draw_path(&path);
-                    }
-                } else {
-                    surface.draw_image(
-                        krilla::image::Image::from_rgba8(
-                            image.as_raw().clone(),
-                            image.width(),
-                            image.height(),
-                        ),
-                        Size::from_wh(image.width() as f32, image.height() as f32)
-                            .ok_or_else(|| LabelizeError::Render("empty image".into()))?,
-                    );
-                }
-                surface.pop();
-            }
+            Op::Image { image, x, y } => painter.image(image, *x, *y)?,
             Op::Group {
                 transform,
                 clip,
                 ops,
             } => {
-                surface.push_transform(&pdf_transform(*transform));
-                if let Some(clip) = clip {
-                    // A glyph can start exactly at the printable edge. Rounding
-                    // the clip outwards in points lets Poppler paint a sliver
-                    // in the margin. Guard only the page's print-width clip,
-                    // leaving nested text and symbol clips unchanged.
-                    let bounds = if page_width.is_some_and(|w| clip.width() < w as f32) {
+                let bounds = clip.map(|clip| {
+                    // Guard only the print-width clip against rounding into the margin.
+                    if page_width.is_some_and(|w| clip.width() < w as f32) {
                         Rect::from_ltrb(
                             clip.left() + EDGE_GUARD,
                             clip.top(),
                             clip.right() - EDGE_GUARD,
                             clip.bottom(),
                         )
-                        .unwrap_or(*clip)
+                        .unwrap_or(clip)
                     } else {
-                        *clip
-                    };
-                    surface.push_clip_path(
-                        &pdf_path(&PathBuilder::from_rect(bounds))?,
-                        &PdfFillRule::NonZero,
-                    );
-                }
-                let result = draw_ops(ops, surface, fonts, outlined, in_text_block, None);
-                if clip.is_some() {
-                    surface.pop();
-                }
-                surface.pop();
+                        clip
+                    }
+                });
+                let saved = painter.push(*transform, bounds)?;
+                let result = draw_ops(ops, painter, in_text_block, None);
+                painter.pop(saved);
                 result?;
             }
             Op::TextBlock {
@@ -208,57 +293,43 @@ fn draw_ops(
                 reverse_lines,
                 ops,
             } => {
-                // A word can wrap across lines or span multiple shaped runs.
-                surface.start_tagged(ContentTag::Span(
-                    SpanTag::empty().with_actual_text(Some(logical_text)),
-                ));
-                // Reverse blocks wrap from the end of the source. Emit shaped
-                // lines in reading order so viewers can locate the span even
-                // when each run has its own clipping transform.
+                // Emit reverse blocks in reading order, including wrapped spans.
+                painter.begin_span(logical_text);
                 let result = if *reverse_lines {
                     ops.chunk_by(|a, b| first_text_line(a) == first_text_line(b))
                         .rev()
-                        .try_for_each(|line| draw_ops(line, surface, fonts, outlined, true, None))
+                        .try_for_each(|line| draw_ops(line, painter, true, None))
                 } else {
-                    draw_ops(ops, surface, fonts, outlined, true, None)
+                    draw_ops(ops, painter, true, None)
                 };
-                surface.end_tagged();
+                painter.end_span();
                 result?;
             }
             Op::Text {
-                fonts: faces,
+                fonts,
                 glyphs,
                 native_run,
                 ..
             } => {
                 if in_text_block || *native_run {
-                    draw_line(glyphs, faces, fonts, surface, outlined, *native_run)?;
-                    continue;
-                }
-                let mut rest = glyphs.as_slice();
-                while !rest.is_empty() {
-                    let count = rest
-                        .iter()
-                        .skip(1)
-                        .position(|g| g.line_start)
-                        .map(|i| i + 1)
-                        .unwrap_or(rest.len());
-                    let (line, tail) = rest.split_at(count);
-                    rest = tail;
-                    let text: String = line
-                        .iter()
-                        .map(|g| {
-                            g.extracted
-                                .clone()
-                                .unwrap_or_else(|| g.character.to_string())
-                        })
-                        .collect();
-                    surface.start_tagged(ContentTag::Span(
-                        SpanTag::empty().with_actual_text(Some(&text)),
-                    ));
-                    let result = draw_line(line, faces, fonts, surface, outlined, false);
-                    surface.end_tagged();
-                    result?;
+                    for (face, run) in fonts.runs(glyphs) {
+                        painter.run(face, run, *native_run)?;
+                    }
+                } else {
+                    // Keep one ActualText span across outline switches. Spaces
+                    // and punctuation can share a word with calibrated Latin ink.
+                    for line in glyphs.chunk_by(|_, next| !next.line_start) {
+                        let mut text = String::with_capacity(line.len());
+                        for glyph in line {
+                            append_text(&mut text, glyph);
+                        }
+                        painter.begin_span(&text);
+                        let result = fonts
+                            .runs(line)
+                            .try_for_each(|(face, run)| painter.run(face, run, false));
+                        painter.end_span();
+                        result?;
+                    }
                 }
             }
         }
@@ -330,46 +401,61 @@ fn binary_image_paths(image: &RgbaImage) -> Option<Vec<PdfPath>> {
     Some(builder.finish().into_iter().collect())
 }
 
-// Preserve a single ActualText span across outline switches. In particular,
-// punctuation, spaces and non-ASCII glyphs can share a word with Latin ink.
-fn draw_line(
-    glyphs: &[text_layout::PlacedGlyph],
-    faces: &text_layout::PaintFonts,
-    fonts: &mut Vec<(text_layout::LayoutFont, Font)>,
-    surface: &mut Surface<'_>,
-    outlined: bool,
-    native_run: bool,
-) -> Result<(), LabelizeError> {
-    for (face, run) in faces.runs(glyphs) {
-        let font = if let Some((_, font)) = fonts.iter().find(|(f, _)| f == face) {
-            font.clone()
-        } else {
-            let font = Font::new(face.ttf_data().to_vec().into(), 0)
-                .ok_or_else(|| LabelizeError::Render("embedded font could not be loaded".into()))?;
-            fonts.push((face.clone(), font.clone()));
-            font
+// A line can switch faces at every punctuation mark. Keep both font readers
+// for the lifetime of this document, borrowing metrics from the source scenes.
+struct PdfFont<'a> {
+    source: &'a text_layout::LayoutFont,
+    font: Font,
+    metrics: FontRef<'a>,
+    factor: f32,
+}
+
+impl<'a> PdfFont<'a> {
+    fn new(source: &'a text_layout::LayoutFont) -> Result<Self, LabelizeError> {
+        let data = match source {
+            text_layout::LayoutFont::Resident(face) => face.ttf_data().into(),
+            text_layout::LayoutFont::Supplied(bytes) => {
+                // Krilla owns a sized handle to the shared slice.
+                let shared: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(bytes.clone());
+                shared.into()
+            }
         };
-        let metrics = FontRef::try_from_slice(face.ttf_data())
+        let font = Font::new(data, 0)
+            .ok_or_else(|| LabelizeError::Render("embedded font could not be loaded".into()))?;
+        let metrics = FontRef::try_from_slice(source.ttf_data())
             .map_err(|e| LabelizeError::Render(e.to_string()))?;
         let factor = metrics
             .units_per_em()
             .ok_or_else(|| LabelizeError::Render("font has no em size".into()))?
             / metrics.height_unscaled();
-        draw_run(run, &font, &metrics, factor, surface, outlined, native_run)?;
+        Ok(Self {
+            source,
+            font,
+            metrics,
+            factor,
+        })
     }
-    Ok(())
+}
+
+fn append_text(text: &mut String, glyph: &text_layout::PlacedGlyph) {
+    if let Some(value) = &glyph.extracted {
+        text.push_str(value);
+    } else {
+        text.push(glyph.character);
+    }
 }
 
 fn draw_run(
     glyphs: &[text_layout::PlacedGlyph],
-    font: &Font,
-    metrics: &FontRef,
-    factor: f32,
+    face: &PdfFont<'_>,
     surface: &mut Surface<'_>,
     outlined: bool,
     native_run: bool,
 ) -> Result<(), LabelizeError> {
+    let metrics = &face.metrics;
     let mut rest = glyphs;
+    let mut text = String::new();
+    let mut positioned = Vec::with_capacity(if native_run { rest.len() } else { 1 });
     while let Some(first) = rest.first() {
         // Individually positioned characters can keep their native ink
         // beside a corrected zero. Keep shaped runs together for search.
@@ -384,8 +470,8 @@ fn draw_run(
         let (run, tail) = rest.split_at(count);
         let corrected = run.iter().any(|glyph| glyph.dedot);
         rest = tail;
-        let sx = first.glyph.scale.x * factor;
-        let sy = first.glyph.scale.y * factor;
+        let sx = first.glyph.scale.x * face.factor;
+        let sy = first.glyph.scale.y * face.factor;
         if sx <= 0.0 || sy <= 0.0 {
             continue;
         }
@@ -408,19 +494,13 @@ fn draw_run(
         // Otherwise position each glyph independently to avoid accumulating
         // rounding errors from viewers that use integer CID widths.
         let group_size = if native_run { run.len() } else { 1 };
-        let mut text = String::new();
-        let mut glyphs = Vec::with_capacity(group_size);
         for group in run.chunks(group_size) {
             text.clear();
-            glyphs.clear();
+            positioned.clear();
             let origin = &group[0];
             for (index, g) in group.iter().enumerate() {
                 let start = text.len();
-                if let Some(value) = &g.extracted {
-                    text.push_str(value);
-                } else {
-                    text.push(g.character);
-                }
+                append_text(&mut text, g);
                 let advance = group.get(index + 1).map_or_else(
                     || {
                         metrics.h_advance_unscaled(g.glyph.id)
@@ -428,7 +508,7 @@ fn draw_run(
                     },
                     |next| (next.glyph.position.x - g.glyph.position.x) / sx,
                 );
-                glyphs.push(KrillaGlyph {
+                positioned.push(KrillaGlyph {
                     glyph_id: GlyphId::new(g.glyph.id.0 as u32),
                     text_range: start..text.len(),
                     x_advance: advance,
@@ -443,8 +523,8 @@ fn draw_run(
                     (origin.x as f32 + origin.glyph.position.x) / sx,
                     (origin.y as f32 + origin.glyph.position.y) / sy,
                 ),
-                &glyphs,
-                font.clone(),
+                &positioned,
+                face.font.clone(),
                 &text,
                 1.0,
                 outlined,

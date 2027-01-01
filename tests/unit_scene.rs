@@ -114,6 +114,151 @@ fn multipage_pdf_preserves_individual_page_sizes() {
 }
 
 #[test]
+fn single_page_font_subsets_match_the_multipage_encoder() {
+    // The multipage writer always uses krilla. Compare the actual programs
+    // and Unicode maps, independently of object numbers and compression.
+    #[derive(PartialEq)]
+    struct Subset {
+        program: Vec<u8>,
+        name: Vec<u8>,
+        flags: i64,
+        unicode: Vec<u8>,
+        bounds: Vec<lopdf::Object>,
+    }
+
+    fn subsets(pdf: &lopdf::Document) -> Vec<Subset> {
+        let page = pdf.get_pages()[&1];
+        let mut pairs = Vec::new();
+        for font in pdf.get_page_fonts(page).unwrap().values() {
+            let stream = |dict: &lopdf::Dictionary, key: &[u8]| {
+                dict.get_deref(key, pdf)
+                    .unwrap()
+                    .as_stream()
+                    .unwrap()
+                    .decompressed_content()
+                    .unwrap()
+            };
+            let child = font.get(b"DescendantFonts").unwrap().as_array().unwrap()[0]
+                .as_reference()
+                .unwrap();
+            let descriptor = pdf
+                .get_dictionary(child)
+                .unwrap()
+                .get_deref(b"FontDescriptor", pdf)
+                .unwrap()
+                .as_dict()
+                .unwrap();
+            let program = stream(descriptor, b"FontFile2");
+            if pdf.get_pages().len() == 1 {
+                // The direct serializer records the decoded TrueType length.
+                let file = descriptor
+                    .get_deref(b"FontFile2", pdf)
+                    .unwrap()
+                    .as_stream()
+                    .unwrap();
+                assert_eq!(
+                    file.dict.get(b"Length1").unwrap().as_i64().unwrap(),
+                    program.len() as i64
+                );
+            }
+            pairs.push(Subset {
+                program,
+                name: font.get(b"BaseFont").unwrap().as_name().unwrap().to_vec(),
+                flags: descriptor.get(b"Flags").unwrap().as_i64().unwrap(),
+                unicode: stream(font, b"ToUnicode"),
+                bounds: descriptor
+                    .get(b"FontBBox")
+                    .unwrap()
+                    .as_array()
+                    .unwrap()
+                    .clone(),
+            });
+        }
+        pairs.sort_by(|a, b| a.program.cmp(&b.program));
+        pairs
+    }
+
+    // Exercise both a short stream and more than one DEFLATE window.
+    let repeated = "ID:123-".repeat(64);
+    for text in [
+        "Order: 000123",
+        "987-XYZ /(a) + (a)",
+        "AABBA",
+        " :/.!",
+        "A<-;B%9",
+        repeated.as_str(),
+    ] {
+        let label = scene(&format!("^XA^FO8,8^A0N,32,28^FD{text}^FS^XZ"), 1200.0, 50.0);
+        let one = label.to_pdf().unwrap();
+        let both = encode_scenes_pdf(&[label.clone(), label]).unwrap();
+        let single = lopdf::Document::load_mem(&one).unwrap();
+        let multi = lopdf::Document::load_mem(&both).unwrap();
+        assert_eq!(mapped_text(&single), text);
+        assert_eq!(mapped_text(&multi), text);
+        let commands = single.get_page_content(single.get_pages()[&1]);
+        if text == repeated {
+            assert!(commands.len() > 32 * 1024);
+        }
+        assert!(
+            commands == multi.get_page_content(multi.get_pages()[&1]),
+            "different drawing commands for {text:?}"
+        );
+        let actual = subsets(&single);
+        assert!(!actual.is_empty());
+        assert!(
+            actual == subsets(&multi),
+            "font program, descriptor or character map changed for {text:?}"
+        );
+    }
+}
+
+#[test]
+fn mixed_script_fallback_discards_the_partial_page() {
+    let label = scene(
+        "^XA^CI28^FO8,8^A0N,32,28^FDOrder: 012^FS^FO8,70^AJN,32,32^FD中文^FS^XZ",
+        100.0,
+        50.0,
+    );
+    let pdf = lopdf::Document::load_mem(&label.to_pdf().unwrap()).unwrap();
+    assert_eq!(pdf.get_pages().len(), 1);
+    let reference = encode_scenes_pdf(&[label.clone(), label]).unwrap();
+    let multi = lopdf::Document::load_mem(&reference).unwrap();
+    assert_eq!(mapped_text(&pdf), mapped_text(&multi));
+    assert_eq!(mapped_text(&pdf).trim_end(), "Order: 012中文");
+    assert_eq!(
+        pdf.get_page_content(pdf.get_pages()[&1]),
+        multi.get_page_content(multi.get_pages()[&1]),
+    );
+}
+
+#[test]
+fn multipage_pdf_shares_both_font_zero_faces_and_preserves_each_line() {
+    // Latin letters and digits alternate with the base face for punctuation
+    // and accents. The second page adds glyphs to both subsets.
+    let lines = ["A-1 / B:2", "Café: 90 + Z"];
+    let scenes = lines.map(|line| {
+        scene(
+            &format!("^XA^CI28^FO20,20^A0N,32,28^FD{line}^FS^XZ"),
+            80.0,
+            50.0,
+        )
+    });
+    let pdf = lopdf::Document::load_mem(&encode_scenes_pdf(&scenes).unwrap()).unwrap();
+    let pages = pdf.get_pages();
+    assert_eq!(pages.len(), lines.len());
+    let mut mappings = std::collections::BTreeSet::new();
+    for ((number, id), line) in pages.into_iter().zip(lines) {
+        assert_eq!(pdf.extract_text(&[number]).unwrap().replace('\n', ""), line);
+        let fonts = pdf.get_page_fonts(id).unwrap();
+        assert_eq!(fonts.len(), 2);
+        for font in fonts.values() {
+            mappings.insert(font.get(b"ToUnicode").unwrap().as_reference().unwrap());
+        }
+    }
+    assert_eq!(mappings.len(), 2);
+}
+
+#[test]
 fn pdf_page_boundaries_do_not_add_a_device_pixel_at_printer_resolution() {
     for (width, height) in [
         (100.0, 150.0),

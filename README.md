@@ -77,7 +77,7 @@ Previewing thermal labels today usually means one of three compromises: send you
 - **[ZPL font 0](docs/LANGUAGES.md#zpl-font-0)** uses calibrated Roboto Flex for ASCII letters and digits. If you have a suitable commercial license, you can supply Helvetica Neue Condensed Bold for the closest match in our Labelary text comparison.
 - 🔤 **Embedded fonts** — no runtime font dependencies. [Unicode mode](docs/LANGUAGES.md#unicode-text) adds multilingual fallback, [custom fonts](docs/USAGE.md#custom-fonts) and strict glyph checks across all five languages.
 - **International ZPL fonts** — [Try a Chinese ZPL label](https://labelize.764629910.workers.dev/playground/#f=zpl&w=4&h=2&u=in&m=raster&s=1&p=first&d=8&a=1&c=bXlhBCl5DSTI4Cl5GTzIwLDIwXkFKTiwzNiwzNgpeRkTllYblk4HvvJrkv53muKnmna9eRlMKXlha) with UTF-8 and font J, or [load the optional Noto pack](docs/LANGUAGES.md#labelary-international-fonts) for regional CJK glyphs and the `N`, `J` and `L` font families.
-- ⚡ **~5 ms per render** — no network, no interpreter, no printer
+- ⚡ **In-process rendering** — [measure PNG previews in five printer languages and compare raster and vector PDF exports](docs/TESTING.md#engine-benchmarks) on your hardware
 - 🧪 **Golden-file E2E tests** against reference renders on every push, including eight image-to-code cases
 
 ## 🚀 Quick Start
@@ -560,6 +560,7 @@ cargo test                            # default-feature tests
 cargo test --test 'e2e_*'             # end-to-end suites
 cargo test --test e2e_golden          # per-fixture regression checks
 cargo test --test 'unit_*'            # unit tests
+cargo bench --locked --bench engine --features vector  # local performance measurements
 PATH="$PATH:target/debug" bash e2e/http/test_http.sh   # HTTP integration
 PATH="$PATH:target/debug" bash e2e/cli/test_cli.sh     # CLI integration
 ```

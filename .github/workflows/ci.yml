@@ -68,6 +68,8 @@ jobs:
       - name: Golden diff regression
         run: cargo test --test 'e2e_*' --features vector -- --test-threads=4
         timeout-minutes: 15
+      - name: Check engine benchmarks without collecting timings
+        run: cargo test --locked --bench engine --features vector
       # CLI/HTTP process tests need the feature-gated binary.
       - name: CLI and HTTP output e2e
         run: cargo test --bin labelize --test e2e_cli_encode --test e2e_http_encode --test e2e_vector_output --test e2e_templates --test e2e_text_interfaces --test e2e_png_quality --test e2e_printer --test e2e_quality --features serve,vector -- --test-threads=4

@@ -3,6 +3,7 @@ use super::*;
 use ab_glyph::OutlineCurve;
 use tiny_skia::{FillRule, Mask, Path, PathBuilder, Rect, Transform};
 
+#[cfg(feature = "vector")]
 pub(super) fn transform(p: &LabelPosition) -> Option<Transform> {
     match p.transform {
         FieldTransform::None => None,
