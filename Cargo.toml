@@ -81,8 +81,9 @@ serde = ["dep:serde"]
 template-json = ["dep:serde", "dep:serde_json"]
 serve = ["cli", "playground", "serde", "template-json", "dep:axum", "dep:tokio"]
 skill = []
-# Searchable hybrid PDF and independently scaled scene PNG output.
-vector = ["dep:krilla", "dep:png"]
+# Krilla compresses each font subset, Unicode map and page separately.
+# Select the faster Rust compressor only when building the vector backend.
+vector = ["dep:krilla", "dep:png", "flate2/zlib-rs"]
 
 [[bin]]
 name = "labelize"

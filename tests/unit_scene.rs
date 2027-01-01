@@ -114,6 +114,33 @@ fn multipage_pdf_preserves_individual_page_sizes() {
 }
 
 #[test]
+fn multipage_pdf_shares_both_font_zero_faces_and_preserves_each_line() {
+    // Latin letters and digits alternate with the base face for punctuation
+    // and accents. The second page adds glyphs to both subsets.
+    let lines = ["A-1 / B:2", "Café: 90 + Z"];
+    let scenes = lines.map(|line| {
+        scene(
+            &format!("^XA^CI28^FO20,20^A0N,32,28^FD{line}^FS^XZ"),
+            80.0,
+            50.0,
+        )
+    });
+    let pdf = lopdf::Document::load_mem(&encode_scenes_pdf(&scenes).unwrap()).unwrap();
+    let pages = pdf.get_pages();
+    assert_eq!(pages.len(), lines.len());
+    let mut mappings = std::collections::BTreeSet::new();
+    for ((number, id), line) in pages.into_iter().zip(lines) {
+        assert_eq!(pdf.extract_text(&[number]).unwrap().replace('\n', ""), line);
+        let fonts = pdf.get_page_fonts(id).unwrap();
+        assert_eq!(fonts.len(), 2);
+        for font in fonts.values() {
+            mappings.insert(font.get(b"ToUnicode").unwrap().as_reference().unwrap());
+        }
+    }
+    assert_eq!(mappings.len(), 2);
+}
+
+#[test]
 fn pdf_page_boundaries_do_not_add_a_device_pixel_at_printer_resolution() {
     for (width, height) in [
         (100.0, 150.0),

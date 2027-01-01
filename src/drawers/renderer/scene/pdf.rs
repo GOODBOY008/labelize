@@ -26,7 +26,7 @@ fn encode(scenes: &[LabelScene], outlined: bool) -> Result<Vec<u8>, LabelizeErro
         return Err(LabelizeError::Render("no scenes to encode".into()));
     }
     let mut document = Document::new();
-    let mut fonts = Vec::<(text_layout::LayoutFont, Font)>::new();
+    let mut fonts = Vec::new();
     for scene in scenes {
         let settings =
             PageSettings::from_wh(page_extent(scene.width_mm), page_extent(scene.height_mm))
@@ -116,10 +116,10 @@ fn solid_rect(surface: &mut Surface<'_>, r: Rect, color: u8) -> Result<(), Label
     Ok(())
 }
 
-fn draw_ops(
-    ops: &[Op],
+fn draw_ops<'a>(
+    ops: &'a [Op],
     surface: &mut Surface<'_>,
-    fonts: &mut Vec<(text_layout::LayoutFont, Font)>,
+    fonts: &mut Vec<PdfFont<'a>>,
     outlined: bool,
     in_text_block: bool,
     page_width: Option<u32>,
@@ -245,14 +245,10 @@ fn draw_ops(
                         .unwrap_or(rest.len());
                     let (line, tail) = rest.split_at(count);
                     rest = tail;
-                    let text: String = line
-                        .iter()
-                        .map(|g| {
-                            g.extracted
-                                .clone()
-                                .unwrap_or_else(|| g.character.to_string())
-                        })
-                        .collect();
+                    let mut text = String::with_capacity(line.len());
+                    for g in line {
+                        append_text(&mut text, g);
+                    }
                     surface.start_tagged(ContentTag::Span(
                         SpanTag::empty().with_actual_text(Some(&text)),
                     ));
@@ -330,46 +326,83 @@ fn binary_image_paths(image: &RgbaImage) -> Option<Vec<PdfPath>> {
     Some(builder.finish().into_iter().collect())
 }
 
-// Preserve a single ActualText span across outline switches. In particular,
-// punctuation, spaces and non-ASCII glyphs can share a word with Latin ink.
-fn draw_line(
-    glyphs: &[text_layout::PlacedGlyph],
-    faces: &text_layout::PaintFonts,
-    fonts: &mut Vec<(text_layout::LayoutFont, Font)>,
-    surface: &mut Surface<'_>,
-    outlined: bool,
-    native_run: bool,
-) -> Result<(), LabelizeError> {
-    for (face, run) in faces.runs(glyphs) {
-        let font = if let Some((_, font)) = fonts.iter().find(|(f, _)| f == face) {
-            font.clone()
-        } else {
-            let font = Font::new(face.ttf_data().to_vec().into(), 0)
-                .ok_or_else(|| LabelizeError::Render("embedded font could not be loaded".into()))?;
-            fonts.push((face.clone(), font.clone()));
-            font
+// A line can switch faces at every punctuation mark. Keep both font readers
+// for the lifetime of this document, borrowing metrics from the source scenes.
+struct PdfFont<'a> {
+    source: &'a text_layout::LayoutFont,
+    font: Font,
+    metrics: FontRef<'a>,
+    factor: f32,
+}
+
+impl<'a> PdfFont<'a> {
+    fn new(source: &'a text_layout::LayoutFont) -> Result<Self, LabelizeError> {
+        let data = match source {
+            text_layout::LayoutFont::Resident(face) => face.ttf_data().into(),
+            text_layout::LayoutFont::Supplied(bytes) => {
+                // Krilla owns a sized handle to the shared slice.
+                let shared: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(bytes.clone());
+                shared.into()
+            }
         };
-        let metrics = FontRef::try_from_slice(face.ttf_data())
+        let font = Font::new(data, 0)
+            .ok_or_else(|| LabelizeError::Render("embedded font could not be loaded".into()))?;
+        let metrics = FontRef::try_from_slice(source.ttf_data())
             .map_err(|e| LabelizeError::Render(e.to_string()))?;
         let factor = metrics
             .units_per_em()
             .ok_or_else(|| LabelizeError::Render("font has no em size".into()))?
             / metrics.height_unscaled();
-        draw_run(run, &font, &metrics, factor, surface, outlined, native_run)?;
+        Ok(Self {
+            source,
+            font,
+            metrics,
+            factor,
+        })
+    }
+}
+
+fn append_text(text: &mut String, glyph: &text_layout::PlacedGlyph) {
+    if let Some(value) = &glyph.extracted {
+        text.push_str(value);
+    } else {
+        text.push(glyph.character);
+    }
+}
+
+// Preserve a single ActualText span across outline switches. In particular,
+// punctuation, spaces and non-ASCII glyphs can share a word with Latin ink.
+fn draw_line<'a>(
+    glyphs: &'a [text_layout::PlacedGlyph],
+    faces: &'a text_layout::PaintFonts,
+    fonts: &mut Vec<PdfFont<'a>>,
+    surface: &mut Surface<'_>,
+    outlined: bool,
+    native_run: bool,
+) -> Result<(), LabelizeError> {
+    for (face, run) in faces.runs(glyphs) {
+        let font = if let Some(font) = fonts.iter().find(|font| font.source == face) {
+            font
+        } else {
+            fonts.push(PdfFont::new(face)?);
+            fonts.last().unwrap()
+        };
+        draw_run(run, font, surface, outlined, native_run)?;
     }
     Ok(())
 }
 
 fn draw_run(
     glyphs: &[text_layout::PlacedGlyph],
-    font: &Font,
-    metrics: &FontRef,
-    factor: f32,
+    face: &PdfFont<'_>,
     surface: &mut Surface<'_>,
     outlined: bool,
     native_run: bool,
 ) -> Result<(), LabelizeError> {
+    let metrics = &face.metrics;
     let mut rest = glyphs;
+    let mut text = String::new();
+    let mut positioned = Vec::with_capacity(if native_run { rest.len() } else { 1 });
     while let Some(first) = rest.first() {
         // Individually positioned characters can keep their native ink
         // beside a corrected zero. Keep shaped runs together for search.
@@ -384,8 +417,8 @@ fn draw_run(
         let (run, tail) = rest.split_at(count);
         let corrected = run.iter().any(|glyph| glyph.dedot);
         rest = tail;
-        let sx = first.glyph.scale.x * factor;
-        let sy = first.glyph.scale.y * factor;
+        let sx = first.glyph.scale.x * face.factor;
+        let sy = first.glyph.scale.y * face.factor;
         if sx <= 0.0 || sy <= 0.0 {
             continue;
         }
@@ -408,19 +441,13 @@ fn draw_run(
         // Otherwise position each glyph independently to avoid accumulating
         // rounding errors from viewers that use integer CID widths.
         let group_size = if native_run { run.len() } else { 1 };
-        let mut text = String::new();
-        let mut glyphs = Vec::with_capacity(group_size);
         for group in run.chunks(group_size) {
             text.clear();
-            glyphs.clear();
+            positioned.clear();
             let origin = &group[0];
             for (index, g) in group.iter().enumerate() {
                 let start = text.len();
-                if let Some(value) = &g.extracted {
-                    text.push_str(value);
-                } else {
-                    text.push(g.character);
-                }
+                append_text(&mut text, g);
                 let advance = group.get(index + 1).map_or_else(
                     || {
                         metrics.h_advance_unscaled(g.glyph.id)
@@ -428,7 +455,7 @@ fn draw_run(
                     },
                     |next| (next.glyph.position.x - g.glyph.position.x) / sx,
                 );
-                glyphs.push(KrillaGlyph {
+                positioned.push(KrillaGlyph {
                     glyph_id: GlyphId::new(g.glyph.id.0 as u32),
                     text_range: start..text.len(),
                     x_advance: advance,
@@ -443,8 +470,8 @@ fn draw_run(
                     (origin.x as f32 + origin.glyph.position.x) / sx,
                     (origin.y as f32 + origin.glyph.position.y) / sy,
                 ),
-                &glyphs,
-                font.clone(),
+                &positioned,
+                face.font.clone(),
                 &text,
                 1.0,
                 outlined,

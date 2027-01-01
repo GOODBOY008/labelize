@@ -17,6 +17,14 @@ build configurations, Docker, WASM and Android include the optional backend;
 Rust library users explicitly enable `features = ["vector"]`. krilla 0.8.2
 requires Rust 1.92 or later.
 
+The encoder shares font data and metrics across pages of one document.
+Enabling `vector` selects `flate2`'s `zlib-rs` backend to speed up compression
+of embedded fonts and page content. Cargo shares this setting with other
+`flate2` users in the build, including raster PDF export. Compressed bytes,
+file sizes and PDF identifiers can differ between builds. The
+[engine benchmarks](TESTING.md#engine-benchmarks) measure encoding and
+complete conversion separately.
+
 ## CLI and HTTP
 
 ```sh
